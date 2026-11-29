@@ -189,6 +189,23 @@ int main(void) {
  assert(reader_machine.cop0_status==0x00000401u);
  assert(reader_machine.cop0_cause==0x00000080u);
  assert(reader_machine.cop0_epc==0x80001234u);
+ /* A rejected media descriptor must not unmount or partially replace the
+    already mounted disc. The BIOS must still be able to read its original
+    media after a failed mount attempt.
+ */
+ {
+   PsxDiscImage invalid_disc = reader_disc;
+   invalid_disc.source = NULL;
+   invalid_disc.read_at = NULL;
+   assert(!psx_machine_mount_disc_image(&reader_machine, &invalid_disc));
+   assert(reader_machine.cdrom.disc.mounted);
+   assert(reader_machine.cdrom.disc.read_at == raw_disc_read);
+   assert(reader_machine.cdrom.disc.read_context == raw_disc);
+   assert(reader_machine.cdrom.disc.sector_count == 25u);
+   assert(psx_disc_read_sector(&reader_machine.cdrom.disc, 0u,
+                               sector_data));
+   assert(sector_data[0] == 0x12u && sector_data[3] == 0x78u);
+ }
  { uint32_t reset_instruction=0u;
    assert(psx_bus_read32(&reader_machine.bus,PSX_CPU_RESET_PC,&reset_instruction));
    assert(reset_instruction==0x3c081f80u);
