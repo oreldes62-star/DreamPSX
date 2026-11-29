@@ -62,7 +62,7 @@ int main(void)
      * The whole 2048-byte sector is copied and DMA completion raises IRQ3.
      */
     {
-        static uint8_t disc_image[2u * PSX_CDROM_SECTOR_SIZE];
+        static uint8_t disc_image[3u * PSX_CDROM_SECTOR_SIZE];
         uint32_t first_word = 0u, last_word = 0u;
         memset(disc_image, 0x00, sizeof(disc_image));
         for (size_t i = PSX_CDROM_SECTOR_SIZE;
@@ -85,7 +85,7 @@ int main(void)
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x30u,
                                0x00001000u)); /* DMA3 MADR */
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x34u,
-                               512u)); /* 512 words = one sector */
+                               1024u)); /* two sectors = 4096 bytes */
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x38u,
                                0x11000000u)); /* start + manual trigger */
         assert((psx_dma_queued_mask(&machine.dma) & (1u << 3u)) != 0u);
@@ -94,20 +94,33 @@ int main(void)
 
         assert(psx_machine_advance_system_cycles(
             &machine, PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES));
-        assert(machine.cdrom.data_count == 0u); /* DMA consumed the sector */
+        assert(machine.cdrom.data_count == 0u); /* first sector DMA'd */
         assert(machine.dma.cdrom_words_transferred == 512u);
+        assert(machine.dma.cdrom_words_remaining == 512u);
+        assert(machine.dma.cdrom_request_active);
+        assert((machine.dma.channel[3].chcr & (1u << 24u)) != 0u);
+        assert((psx_dma_queued_mask(&machine.dma) & (1u << 3u)) != 0u);
+        assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) == 0u);
+
+        /* The unfinished DMA3 request sleeps between sectors, then resumes
+         * at the next RAM address without restarting its block count.
+         */
+        assert(psx_machine_advance_system_cycles(
+            &machine, PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES));
+        assert(machine.cdrom.data_count == 0u); /* second sector DMA'd */
+        assert(machine.dma.cdrom_words_transferred == 1024u);
         assert(machine.dma.cdrom_words_remaining == 0u);
         assert(!machine.dma.cdrom_request_active);
         assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
         assert((psx_dma_queued_mask(&machine.dma) & (1u << 3u)) == 0u);
         assert(psx_memory_read32(&machine.memory, 0x1000u, &first_word));
-        assert(psx_memory_read32(&machine.memory, 0x17fcu, &last_word));
+        assert(psx_memory_read32(&machine.memory, 0x1ffcu, &last_word));
         assert(first_word == ((uint32_t)disc_image[PSX_CDROM_SECTOR_SIZE] |
                ((uint32_t)disc_image[PSX_CDROM_SECTOR_SIZE + 1u] << 8u) |
                ((uint32_t)disc_image[PSX_CDROM_SECTOR_SIZE + 2u] << 16u) |
                ((uint32_t)disc_image[PSX_CDROM_SECTOR_SIZE + 3u] << 24u)));
         {
-            const size_t last = 2u * PSX_CDROM_SECTOR_SIZE - 4u;
+            const size_t last = 3u * PSX_CDROM_SECTOR_SIZE - 4u;
             const uint32_t expected_last =
                 (uint32_t)disc_image[last] |
                 ((uint32_t)disc_image[last + 1u] << 8u) |
