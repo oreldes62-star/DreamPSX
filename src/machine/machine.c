@@ -136,7 +136,10 @@ void psx_machine_reset(PsxMachine *machine)
     machine->xa_resample_phase = 0u;
     machine->xa_resample_last_left = 0;
     machine->xa_resample_last_right = 0;
+    machine->xa_resample_next_left = 0;
+    machine->xa_resample_next_right = 0;
     machine->xa_resample_last_valid = false;
+    machine->xa_resample_next_valid = false;
     machine->cop0_status = 0u;
     machine->cop0_cause = 0u;
     machine->cop0_epc = 0u;
@@ -622,6 +625,32 @@ bool psx_machine_step(PsxMachine *machine)
 /* Render in small stack blocks so the 16 MB Dreamcast target does not need
  * a large temporary PCM allocation. Audio timing is supplied by the caller.
  */
+/* Pop one time-eligible XA source frame. A bounded staging block keeps
+ * the CD-ROM FIFO access out of the per-output-sample hot path.
+ */
+static bool psx_machine_xa_pop_source(PsxMachine *machine,
+                                      int16_t *left, int16_t *right)
+{
+    if (!machine || !left || !right) return false;
+    if (machine->xa_resample_index >= machine->xa_resample_count) {
+        size_t frames = 0u;
+        uint16_t reported_rate = 0u;
+        machine->xa_resample_index = 0u;
+        machine->xa_resample_count = 0u;
+        if (machine->cdrom.xa_pcm_sample_rate == 0u ||
+            !psx_cdrom_read_xa_audio_timed(
+                &machine->cdrom, machine->xa_resample_left,
+                machine->xa_resample_right, 128u, &frames,
+                &reported_rate) || frames == 0u)
+            return false;
+        machine->xa_resample_count = (uint16_t)frames;
+    }
+    *left = machine->xa_resample_left[machine->xa_resample_index];
+    *right = machine->xa_resample_right[machine->xa_resample_index];
+    ++machine->xa_resample_index;
+    return true;
+}
+
 bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
                               size_t *frames_queued)
 {
@@ -649,67 +678,82 @@ bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
                 block[i] = (int16_t)mixed;
             }
         }
-        /* Pull only time-eligible XA samples into a small persistent staging
-         * buffer. Keeping the unused tail avoids dropping source samples when
-         * converting 18.9/37.8 kHz to the 44.1 kHz output cadence.
+        /* A source-rate transition is applied only after the previous
+         * staged block has drained, so interpolation never bridges two XA
+         * coding formats or sample clocks.
          */
-        if (machine->xa_resample_index >= machine->xa_resample_count) {
-            size_t xa_frames = 0u;
-            uint16_t source_rate = machine->cdrom.xa_pcm_sample_rate;
-            uint16_t reported_rate = 0u;
-            machine->xa_resample_index = 0u;
-            machine->xa_resample_count = 0u;
-            if (source_rate != 0u &&
-                psx_cdrom_read_xa_audio_timed(
-                    &machine->cdrom, machine->xa_resample_left,
-                    machine->xa_resample_right, 128u, &xa_frames,
-                    &reported_rate) && xa_frames != 0u) {
-                if (machine->xa_resample_rate_hz != source_rate) {
-                    machine->xa_resample_phase = 0u;
-                    machine->xa_resample_rate_hz = source_rate;
-                }
-                machine->xa_resample_count = (uint16_t)xa_frames;
-            }
+        if (machine->xa_resample_index >= machine->xa_resample_count &&
+            machine->cdrom.xa_pcm_sample_rate != 0u &&
+            machine->cdrom.xa_pcm_sample_rate !=
+                machine->xa_resample_rate_hz) {
+            machine->xa_resample_rate_hz =
+                machine->cdrom.xa_pcm_sample_rate;
+            machine->xa_resample_phase = 0u;
+            machine->xa_resample_last_valid = false;
+            machine->xa_resample_next_valid = false;
         }
         for (size_t frame = 0u; frame < rendered; ++frame) {
-            if (machine->xa_resample_rate_hz != 0u) {
-                machine->xa_resample_phase +=
-                    machine->xa_resample_rate_hz;
-                if (machine->xa_resample_phase >= 44100u) {
-                    machine->xa_resample_phase -= 44100u;
-                    if (machine->xa_resample_index <
-                        machine->xa_resample_count) {
-                        machine->xa_resample_last_left =
-                            machine->xa_resample_left[
-                                machine->xa_resample_index];
-                        machine->xa_resample_last_right =
-                            machine->xa_resample_right[
-                                machine->xa_resample_index];
-                        ++machine->xa_resample_index;
-                        machine->xa_resample_last_valid = true;
-                    }
-                }
+            if (!machine->xa_resample_last_valid) {
+                if (psx_machine_xa_pop_source(
+                        machine, &machine->xa_resample_last_left,
+                        &machine->xa_resample_last_right))
+                    machine->xa_resample_last_valid = true;
+            }
+            if (machine->xa_resample_last_valid &&
+                !machine->xa_resample_next_valid) {
+                if (psx_machine_xa_pop_source(
+                        machine, &machine->xa_resample_next_left,
+                        &machine->xa_resample_next_right))
+                    machine->xa_resample_next_valid = true;
             }
             if (machine->xa_resample_last_valid) {
+                int32_t sample_left = machine->xa_resample_last_left;
+                int32_t sample_right = machine->xa_resample_last_right;
+                if (machine->xa_resample_next_valid) {
+                    const int64_t delta_left =
+                        (int64_t)machine->xa_resample_next_left -
+                        machine->xa_resample_last_left;
+                    const int64_t delta_right =
+                        (int64_t)machine->xa_resample_next_right -
+                        machine->xa_resample_last_right;
+                    sample_left += (int32_t)(
+                        delta_left * machine->xa_resample_phase / 44100u);
+                    sample_right += (int32_t)(
+                        delta_right * machine->xa_resample_phase / 44100u);
+                }
                 for (size_t channel = 0u; channel < 2u; ++channel) {
-                    int32_t sample = channel == 0u
-                        ? machine->xa_resample_last_left
-                        : machine->xa_resample_last_right;
-                    int32_t mixed = (int32_t)block[frame * 2u + channel] +
-                                    sample;
+                    const int32_t sample = channel == 0u
+                        ? sample_left : sample_right;
+                    int32_t mixed =
+                        (int32_t)block[frame * 2u + channel] + sample;
                     if (mixed > 32767) mixed = 32767;
                     if (mixed < -32768) mixed = -32768;
                     block[frame * 2u + channel] = (int16_t)mixed;
                 }
             }
+            /* Do not advance the source clock until a look-ahead sample is
+             * available; this prevents underruns from skipping XA data.
+             */
+            if (machine->xa_resample_next_valid &&
+                machine->xa_resample_rate_hz != 0u) {
+                machine->xa_resample_phase +=
+                    machine->xa_resample_rate_hz;
+                if (machine->xa_resample_phase >= 44100u) {
+                    machine->xa_resample_phase -= 44100u;
+                    machine->xa_resample_last_left =
+                        machine->xa_resample_next_left;
+                    machine->xa_resample_last_right =
+                        machine->xa_resample_next_right;
+                    machine->xa_resample_next_valid = false;
+                }
+            }
         }
-        /* Do not leave the final XA sample latched after the CD stream has
-         * ended and every decoded sample has been consumed.
-         */
+        /* Drop the held tail after the XA stream and its staging block end. */
         if (machine->xa_resample_index >= machine->xa_resample_count &&
             machine->cdrom.xa_pcm_count == 0u &&
             machine->cdrom.xa_audio_due_frames == 0u &&
-            !machine->cdrom.read_active) {
+            !machine->cdrom.read_active &&
+            !machine->xa_resample_next_valid) {
             machine->xa_resample_last_valid = false;
             machine->xa_resample_rate_hz = 0u;
             machine->xa_resample_phase = 0u;
