@@ -107,8 +107,8 @@ static bool cdda_queue_sector(PsxCdrom *cdrom)
 
 static void reset_xa_audio(PsxCdrom *cdrom)
 {
-    psx_xa_adpcm_reset(&cdrom->xa_decoder_state[0]);
-    psx_xa_adpcm_reset(&cdrom->xa_decoder_state[1]);
+    memset(cdrom->xa_streams, 0, sizeof(cdrom->xa_streams));
+    cdrom->xa_stream_replace_index = 0u;
     cdrom->xa_pcm_head = 0u;
     cdrom->xa_pcm_count = 0u;
     cdrom->xa_pcm_sample_rate = 0u;
@@ -124,10 +124,45 @@ static bool queue_xa_sector(PsxCdrom *cdrom)
 {
     PsxDiscXaAudioFormat format;
     PsxXaAdpcmState next_state[2];
+    PsxCdromXaStreamContext *stream = NULL;
+    size_t stream_index = 0u;
     size_t frames = 0u;
     size_t tail;
 
     if (!psx_cdrom_get_xa_audio_format(cdrom, &format)) return false;
+    /* XA sectors from different file/channel pairs may be interleaved.
+     * Each stream therefore owns independent ADPCM predictor history.
+     */
+    for (size_t i = 0u; i < PSX_CDROM_XA_STREAM_CONTEXTS; ++i) {
+        PsxCdromXaStreamContext *candidate = &cdrom->xa_streams[i];
+        if (candidate->valid &&
+            candidate->file == cdrom->xa_subheader.file &&
+            candidate->channel == cdrom->xa_subheader.channel) {
+            stream = candidate;
+            stream_index = i;
+            break;
+        }
+        if (!candidate->valid && !stream) {
+            stream = candidate;
+            stream_index = i;
+        }
+    }
+    if (!stream) {
+        stream_index = cdrom->xa_stream_replace_index %
+                       PSX_CDROM_XA_STREAM_CONTEXTS;
+        stream = &cdrom->xa_streams[stream_index];
+        cdrom->xa_stream_replace_index = (uint8_t)(
+            (stream_index + 1u) % PSX_CDROM_XA_STREAM_CONTEXTS);
+    }
+    if (stream->valid && stream->file == cdrom->xa_subheader.file &&
+        stream->channel == cdrom->xa_subheader.channel &&
+        stream->coding == cdrom->xa_subheader.coding) {
+        next_state[0] = stream->decoder_state[0];
+        next_state[1] = stream->decoder_state[1];
+    } else {
+        psx_xa_adpcm_reset(&next_state[0]);
+        psx_xa_adpcm_reset(&next_state[1]);
+    }
     if (cdrom->xa_pcm_count >= PSX_CDROM_XA_PCM_QUEUE_FRAMES) {
         ++cdrom->xa_dropped_sectors;
         return true;
@@ -147,8 +182,6 @@ static bool queue_xa_sector(PsxCdrom *cdrom)
 
     tail = ((size_t)cdrom->xa_pcm_head + cdrom->xa_pcm_count) %
            PSX_CDROM_XA_PCM_QUEUE_FRAMES;
-    next_state[0] = cdrom->xa_decoder_state[0];
-    next_state[1] = cdrom->xa_decoder_state[1];
     if (!psx_xa_adpcm_decode_sector(
             cdrom->sector_data, cdrom->data_count, &format, next_state,
             cdrom->xa_pcm_left + tail, cdrom->xa_pcm_right + tail,
@@ -172,8 +205,12 @@ static bool queue_xa_sector(PsxCdrom *cdrom)
         cdrom->xa_audio_clock_rate_hz = format.sample_rate_hz;
         cdrom->xa_audio_clock_phase = 0u;
     }
-    cdrom->xa_decoder_state[0] = next_state[0];
-    cdrom->xa_decoder_state[1] = next_state[1];
+    stream->file = cdrom->xa_subheader.file;
+    stream->channel = cdrom->xa_subheader.channel;
+    stream->coding = cdrom->xa_subheader.coding;
+    stream->decoder_state[0] = next_state[0];
+    stream->decoder_state[1] = next_state[1];
+    stream->valid = true;
     cdrom->xa_pcm_count = (uint16_t)(cdrom->xa_pcm_count + frames);
     return true;
 }
