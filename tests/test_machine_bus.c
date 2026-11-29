@@ -165,6 +165,42 @@ int main(void)
         assert(event.payload_words == 512u);
     }
 
+    /* DMA3 may be armed before the CD-ROM data-request bit is enabled.
+     * Enabling DRQ must wake the queued request without another DMA write. */
+    {
+        const uint64_t before = psx_dma_cdrom_words_transferred(&machine.dma);
+        psx_cdrom_reset(&machine.cdrom);
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x0eu));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x15u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+        assert(machine.cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR,
+                               (1u << 23u) | (1u << 19u) | (1u << 27u)));
+        assert(psx_bus_write32(&machine.bus, 0x1f8010b0u, 0x00001800u));
+        assert(psx_bus_write32(&machine.bus, 0x1f8010b4u, 512u));
+        assert(psx_bus_write32(&machine.bus, 0x1f8010b8u, 0x11000000u));
+        assert(psx_dma_cdrom_words_transferred(&machine.dma) == before);
+        assert((psx_dma_queued_mask(&machine.dma) & (1u << 3u)) != 0u);
+        assert((machine.dma.channel[3].chcr & (1u << 24u)) != 0u);
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 2u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_dma_cdrom_words_transferred(&machine.dma) == before + 512u);
+        assert(machine.cdrom.data_count == 0u);
+        assert((psx_dma_queued_mask(&machine.dma) & (1u << 3u)) == 0u);
+        assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
+        assert((machine.dma.dicr & (1u << 27u)) != 0u);
+        assert(psx_bus_read32(&machine.bus, 0x00001800u, &word));
+        assert(word == 0x03020100u);
+    }
+
     /* A 1024-word DMA3 request spans two sectors. Re-arm ReadN at sector
      * zero: DMA consumes that sector, retains 512 words, then resumes at the
      * next RAM address when sector one arrives. */
