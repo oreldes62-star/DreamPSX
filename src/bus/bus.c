@@ -223,8 +223,18 @@ bool psx_bus_write32(PsxBus *bus, uint32_t address, uint32_t value)
     }
     if (address == PSX_GPU_GP1_ADDR) {
         const bool ok = psx_gpu_gp1_write(bus->gpu, value);
-        if (ok) psx_irq_set_line(bus->irq, 1u,
-                                 psx_gpu_irq_output(bus->gpu));
+        if (ok) {
+            psx_irq_set_line(bus->irq, 1u,
+                             psx_gpu_irq_output(bus->gpu));
+            /* GP1(04h) changes GPU DMA direction. A queued channel-2
+             * request may become serviceable as a result, so retry it now. */
+            if (bus->dma) {
+                const bool transfer_ok = bus_try_dma(bus);
+                psx_irq_set_line(bus->irq, 3u,
+                                 psx_dma_irq_output(bus->dma));
+                return transfer_ok;
+            }
+        }
         return ok;
     }
     if (psx_irq_mmio_write32(bus->irq, address, value)) return true;
