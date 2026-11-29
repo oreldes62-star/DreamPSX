@@ -131,6 +131,70 @@ int main(void)
         assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) != 0u);
     }
 
+    /* A single large master-clock batch can span several sector
+     * deadlines. If DMA3 drains each FIFO immediately, the scheduler must
+     * deliver every elapsed sector rather than dropping the excess phase.
+     */
+    {
+        static uint8_t disc_image[4u * PSX_CDROM_SECTOR_SIZE];
+        uint32_t first_word = 0u, last_word = 0u;
+        memset(disc_image, 0, sizeof(disc_image));
+        for (size_t i = 0u; i < sizeof(disc_image); ++i)
+            disc_image[i] = (uint8_t)(i * 37u + 19u);
+
+        psx_machine_reset(&machine);
+        assert(psx_cdrom_mount_iso(&machine.cdrom, disc_image,
+                                   sizeof(disc_image)));
+        /* 01:74 advances to LBA 0 on the first sector deadline. */
+        machine.cdrom.location[0] = 0x00u;
+        machine.cdrom.location[1] = 0x01u;
+        machine.cdrom.location[2] = 0x74u;
+        machine.cdrom.read_active = true;
+        machine.cdrom.request |= 0x80u;
+        machine.cdrom_sector_cycle_phase = 0u;
+
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_DPCR_ADDR, 0x00008000u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR,
+                               (1u << 23u) | (1u << 19u)));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x30u,
+                               0x00006000u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x34u,
+                               1536u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x38u,
+                               0x11000000u));
+
+        assert(psx_machine_advance_system_cycles(
+            &machine, 3u * PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES));
+        assert(machine.dma.cdrom_words_transferred == 1536u);
+        assert(machine.dma.cdrom_words_remaining == 0u);
+        assert(!machine.dma.cdrom_request_active);
+        assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
+        assert(machine.cdrom.data_count == 0u);
+        assert(machine.cdrom.location[0] == 0x00u);
+        assert(machine.cdrom.location[1] == 0x02u);
+        assert(machine.cdrom.location[2] == 0x02u);
+        assert(machine.cdrom_sector_cycle_phase == 0u);
+        assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) != 0u);
+
+        assert(psx_memory_read32(&machine.memory, 0x6000u, &first_word));
+        assert(psx_memory_read32(&machine.memory, 0x77fcu, &last_word));
+        {
+            const size_t last = 3u * PSX_CDROM_SECTOR_SIZE - 4u;
+            const uint32_t expected_first =
+                (uint32_t)disc_image[0] |
+                ((uint32_t)disc_image[1] << 8u) |
+                ((uint32_t)disc_image[2] << 16u) |
+                ((uint32_t)disc_image[3] << 24u);
+            const uint32_t expected_last =
+                (uint32_t)disc_image[last] |
+                ((uint32_t)disc_image[last + 1u] << 8u) |
+                ((uint32_t)disc_image[last + 2u] << 16u) |
+                ((uint32_t)disc_image[last + 3u] << 24u);
+            assert(first_word == expected_first);
+            assert(last_word == expected_last);
+        }
+    }
+
     /* A CPU can consume part of a sector before DMA3 is armed. DMA must
      * start at the current FIFO byte, leave a sub-word tail untouched, and
      * continue from the next sector without replaying or skipping DMA words.
