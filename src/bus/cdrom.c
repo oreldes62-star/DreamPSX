@@ -120,7 +120,7 @@ static void reset_xa_audio(PsxCdrom *cdrom)
 }
 
 /* Returns true when the sector is consumed by XA, including a bounded-queue drop. */
-static bool queue_xa_sector(PsxCdrom *cdrom)
+static bool queue_xa_sector(PsxCdrom *cdrom, bool enqueue_audio)
 {
     PsxDiscXaAudioFormat format;
     PsxXaAdpcmState next_state[2];
@@ -169,7 +169,7 @@ static bool queue_xa_sector(PsxCdrom *cdrom)
         frames = format.channels == 1u ? 2016u : 1008u;
 
     {
-        const bool queue_has_room =
+        const bool queue_has_room = enqueue_audio &&
             frames <= PSX_CDROM_XA_PCM_QUEUE_FRAMES - cdrom->xa_pcm_count &&
             (cdrom->xa_pcm_count == 0u ||
              cdrom->xa_pcm_sample_rate == format.sample_rate_hz);
@@ -277,16 +277,18 @@ static bool load_current_sector(PsxCdrom *cdrom)
         cdrom->disc.mounted && sector_mode == PSX_DISC_MODE2_2352 ? 2u : 1u;
     cdrom->current_sector_valid = true;
 
-    /* XA audio+realtime sectors bypass the CPU FIFO when enabled. */
+    /* XA audio+realtime sectors bypass the CPU FIFO when enabled.
+     * Decode even filtered-out streams to keep their ADPCM predictors in
+     * step with the disc's interleaving; only matching sectors enter PCM.
+     */
     if (cdrom->xa_subheader_valid &&
         (cdrom->xa_subheader.submode & 0x44u) == 0x44u) {
-        bool filter_enabled = (cdrom->mode & 0x08u) != 0u;
-        bool filter_match = psx_cdrom_xa_sector_matches_filter(cdrom);
-        if (filter_enabled && !filter_match) {
-            cdrom->data_count = 0u;
-        } else if ((cdrom->mode & 0x40u) != 0u) {
-            if (queue_xa_sector(cdrom)) cdrom->data_count = 0u;
-        } else if (filter_enabled) {
+        const bool filter_enabled = (cdrom->mode & 0x08u) != 0u;
+        const bool filter_match = psx_cdrom_xa_sector_matches_filter(cdrom);
+        if ((cdrom->mode & 0x40u) != 0u) {
+            if (queue_xa_sector(cdrom, !filter_enabled || filter_match))
+                cdrom->data_count = 0u;
+        } else if (filter_enabled && !filter_match) {
             cdrom->data_count = 0u;
         }
     }
