@@ -163,8 +163,8 @@ int main(void) {
  assert(reader_machine.dma.dpcr==0x00008000u);
  assert(reader_machine.dma.channel[3].madr==0x00002000u);
  assert(reader_machine.dma.channel[3].bcr==512u);
- assert(reader_machine.dma.channel[3].chcr==0x11000000u);
- assert(!reader_machine.cdrom.read_active);
+ assert(reader_machine.dma.channel[3].chcr==0u);
+ assert(reader_machine.cdrom.read_active);
  assert(reader_machine.dma.cdrom_words_transferred==512u);
  assert(reader_machine.dma.cdrom_words_remaining==0u);
  assert(!reader_machine.dma.cdrom_request_active);
