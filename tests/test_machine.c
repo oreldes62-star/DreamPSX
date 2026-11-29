@@ -1371,6 +1371,24 @@ int main(void)
         assert(output[1] == 0);
     }
 
+    /* The CD-ROM Mute command's state silences both CD audio paths
+     * while the CD-DA queue continues to drain.
+     */
+    {
+        int16_t output[2] = {1, 1};
+        size_t queued = 0u;
+        psx_machine_reset(&machine);
+        machine.cdrom.audio_muted = true;
+        machine.cdrom.cdda_pcm[0] = 9000;
+        machine.cdrom.cdda_pcm[1] = -9000;
+        machine.cdrom.cdda_pcm_count = 1u;
+        assert(psx_machine_render_audio(&machine, 1u, &queued));
+        assert(queued == 1u);
+        assert(psx_machine_read_audio(&machine, output, 1u) == 1u);
+        assert(output[0] == 0 && output[1] == 0);
+        assert(machine.cdrom.cdda_pcm_count == 0u);
+    }
+
     /* ADPCTL.ADPMUTE silences XA only; it does not stop source-clock
      * consumption or affect the independent CD-DA path.
      */
