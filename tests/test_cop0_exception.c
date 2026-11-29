@@ -27,6 +27,23 @@ int main(void)
     assert(machine.cpu.next_pc == 0x80000084u);
     assert((machine.cop0_status & PSX_COP0_STATUS_EXCEPTION_STACK) == 0x2cu);
 
+    /* Exception entry retires an older pending load before redirecting the
+     * CPU, then clears the pipeline latch so the value cannot be committed
+     * a second time after the handler starts. */
+    machine.cpu.pc = 0x80001100u;
+    machine.cpu.next_pc = 0x80001104u;
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0x11111111u);
+    machine.cpu.load_delay_pending = true;
+    machine.cpu.load_delay_mergeable = true;
+    machine.cpu.load_delay_register = 8u;
+    machine.cpu.load_delay_value = 0x89abcdefu;
+    psx_machine_raise_exception(&machine, PSX_EXCEPTION_OVERFLOW,
+                                0u, false, 0u);
+    assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 0x89abcdefu);
+    assert(!machine.cpu.load_delay_pending);
+    assert(!machine.cpu.load_delay_mergeable);
+    assert(machine.cpu.pc == 0x80000080u);
+
     /* Delay-slot exception records the branch address and sets Cause.BD. */
     machine.cpu.pc = 0x80002004u;
     machine.cop0_status = PSX_COP0_STATUS_BEV | 0x0bu;
