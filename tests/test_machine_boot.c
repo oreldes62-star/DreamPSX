@@ -80,7 +80,7 @@ int main(void) {
  put32(bios,80u,0x350810f0u); /* ori t0, t0, 0x10f0 (DPCR) */
  put32(bios,84u,0x34098000u); /* ori t1, zero, 0x8000 (enable DMA3) */
  put32(bios,88u,0xad090000u); /* sw t1, 0(t0): DPCR */
- put32(bios,92u,0x350810b0u); /* ori t0, t0, 0x10b0 (DMA3 regs) */
+ put32(bios,92u,0x2508ffc0u); /* addiu t0, t0, -64: DMA3 regs */
  put32(bios,96u,0x34092000u); /* ori t1, zero, 0x2000 (RAM destination) */
  put32(bios,100u,0xad090000u); /* sw t1, 0(t0): MADR */
  put32(bios,104u,0x24090200u); /* addiu t1, zero, 512 words */
