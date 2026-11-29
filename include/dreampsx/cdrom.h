@@ -13,6 +13,7 @@
 #define PSX_CDROM_MAX_SECTOR_SIZE PSX_DISC_SECTOR_FORM2_DATA_SIZE
 #define PSX_CDROM_XA_PCM_QUEUE_FRAMES 8192u
 #define PSX_CDROM_CDDA_SECTOR_FRAMES 588u
+#define PSX_CDROM_CDDA_QUEUE_FRAMES 8192u
 #define PSX_CDROM_SYSTEM_CLOCK_HZ 33868800u
 #define PSX_CDROM_XA_PCM_STORAGE_FRAMES \
     (PSX_CDROM_XA_PCM_QUEUE_FRAMES + PSX_XA_ADPCM_MAX_SECTOR_SAMPLES)
@@ -64,6 +65,12 @@ typedef struct {
     uint16_t xa_audio_clock_rate_hz;
     uint32_t xa_audio_due_frames;
     uint32_t xa_audio_underrun_frames;
+    int16_t cdda_pcm[PSX_CDROM_CDDA_QUEUE_FRAMES * 2u];
+    uint16_t cdda_pcm_head;
+    uint16_t cdda_pcm_count;
+    uint32_t cdda_dropped_sectors;
+    uint32_t cdda_sector_cycle_phase;
+    bool cdda_active;
     const uint8_t *iso_data;
     size_t iso_size;
     uint8_t location[3];
@@ -87,6 +94,10 @@ bool psx_cdrom_read_data32(PsxCdrom *cdrom, uint32_t *value);
 bool psx_cdrom_read_cdda_sector(const PsxCdrom *cdrom, size_t lba,
                                 int16_t *interleaved_stereo,
                                 size_t frame_capacity, size_t *frames_read);
+/* Advance CD-DA playback using the PS1 system clock. */
+void psx_cdrom_advance_cdda_cycles(PsxCdrom *cdrom, uint32_t cycles);
+/* Drain queued CD-DA stereo frames; returns frames copied. */
+size_t psx_cdrom_read_cdda_audio(PsxCdrom *cdrom, int16_t *interleaved_stereo, size_t frame_capacity);
 /* Advance asynchronous command completion using PS1 system cycles. */
 void psx_cdrom_advance_cycles(PsxCdrom *cdrom, uint32_t cycles);
 uint32_t psx_cdrom_sector_period_cycles(const PsxCdrom *cdrom);
