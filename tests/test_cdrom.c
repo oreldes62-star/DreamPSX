@@ -425,6 +425,36 @@ int main(void)
         assert(reader_state.reads == 1u);
         psx_cdrom_unmount(&cdrom);
     }
+    /* CD-ROM interrupt flags are latched independently from their enable
+     * mask. Enabling a pending source asserts IRQ; acknowledging one source
+     * must leave other pending enabled sources asserted. */
+    psx_cdrom_reset(&cdrom);
+    select_bank(&cdrom, 0u);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x01u));
+    assert((cdrom.interrupt_flags & (1u << 2u)) != 0u); /* INT3 */
+    assert(!psx_cdrom_irq_output(&cdrom));
+    select_bank(&cdrom, 1u);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u,
+                            (1u << 2u) | (1u << 4u)));
+    assert(psx_cdrom_irq_output(&cdrom));
+    select_bank(&cdrom, 0u);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0xffu));
+    assert((cdrom.interrupt_flags & (1u << 4u)) != 0u); /* INT5 */
+    assert(psx_cdrom_irq_output(&cdrom));
+    select_bank(&cdrom, 1u);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u,
+                            (1u << 2u)));
+    assert((cdrom.interrupt_flags & (1u << 2u)) == 0u);
+    assert((cdrom.interrupt_flags & (1u << 4u)) != 0u);
+    assert(psx_cdrom_irq_output(&cdrom));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u,
+                            (1u << 4u)));
+    assert(!psx_cdrom_irq_output(&cdrom));
+    /* Re-enable INT3 after acknowledgement: no stale IRQ may reappear. */
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u,
+                            (1u << 2u)));
+    assert(!psx_cdrom_irq_output(&cdrom));
+
     puts("cdrom tests passed");
     return 0;
 }
