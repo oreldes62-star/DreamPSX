@@ -131,6 +131,7 @@ static bool queue_xa_sector(PsxCdrom *cdrom)
 
 static bool load_current_sector(PsxCdrom *cdrom)
 {
+    PsxDiscTrackMode sector_mode = PSX_DISC_MODE1_2048;
     const unsigned minute = (unsigned)(cdrom->location[0] >> 4u) * 10u +
                             (unsigned)(cdrom->location[0] & 0x0fu);
     const unsigned second = (unsigned)(cdrom->location[1] >> 4u) * 10u +
@@ -147,7 +148,9 @@ static bool load_current_sector(PsxCdrom *cdrom)
     offset = (size_t)(absolute_frame - 150u);
     cdrom->xa_subheader_valid = false;
     if (cdrom->disc.mounted) {
-        if (cdrom->disc.mode == PSX_DISC_MODE2_2352 &&
+        if (!psx_disc_get_track_mode(&cdrom->disc, offset, &sector_mode))
+            return false;
+        if (sector_mode == PSX_DISC_MODE2_2352 &&
             psx_disc_read_sector_form2_ex(&cdrom->disc, offset,
                                           cdrom->sector_data,
                                           &cdrom->xa_subheader)) {
@@ -169,8 +172,8 @@ static bool load_current_sector(PsxCdrom *cdrom)
         cdrom->data_count = PSX_CDROM_SECTOR_SIZE;
     }
     cdrom->data_index = 0u;
-    cdrom->current_sector_mode = cdrom->disc.mounted &&
-        cdrom->disc.mode == PSX_DISC_MODE2_2352 ? 2u : 1u;
+    cdrom->current_sector_mode =
+        cdrom->disc.mounted && sector_mode == PSX_DISC_MODE2_2352 ? 2u : 1u;
     cdrom->current_sector_valid = true;
 
     /* XA audio+realtime sectors bypass the CPU FIFO when enabled. */
