@@ -53,6 +53,8 @@ int main(void) {
   memcpy(raw + 16u, iso_image + (size_t)sector * PSX_ISO9660_SECTOR_SIZE,
          PSX_ISO9660_SECTOR_SIZE);
  }
+ /* Known instruction at the BIOS reset vector for the BIOS-led path test. */
+ put32(bios,0u,0x2402002au); /* addiu v0, zero, 42 */
  assert(psx_machine_init(&machine,ram,sizeof(ram),bios,sizeof(bios),vram,1024u*512u));
  assert(psx_machine_boot_from_cue(&machine,cue,sizeof(cue)-1u,
                                   raw_disc,sizeof(raw_disc),&config));
@@ -94,6 +96,16 @@ int main(void) {
  assert(psx_disc_read_sector(&reader_machine.cdrom.disc,0u,sector_data));
  assert(sector_data[0]==0x12u && sector_data[1]==0x34u &&
         sector_data[2]==0x56u && sector_data[3]==0x78u);
+ /* Genuine BIOS-led startup mounts the same reader but leaves the CPU at
+    the hardware reset vector instead of loading SYSTEM.CNF's PS-X EXE. */
+ psx_machine_reset(&reader_machine);
+ assert(psx_machine_mount_disc_image(&reader_machine,&reader_disc));
+ assert(reader_machine.cdrom.disc.mounted);
+ assert(reader_machine.cpu.pc==PSX_CPU_RESET_PC);
+ assert(reader_machine.cpu.next_pc==PSX_CPU_RESET_PC+4u);
+ assert(psx_machine_step(&reader_machine));
+ assert(psx_cpu_read_gpr(&reader_machine.cpu,2u)==42u);
+ assert(reader_machine.cpu.pc==PSX_CPU_RESET_PC+4u);
  puts("machine CUE and random-access file-backed boot tests: OK");
  return 0;
 }
