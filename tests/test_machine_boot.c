@@ -205,6 +205,21 @@ int main(void) {
    assert(psx_disc_read_sector(&reader_machine.cdrom.disc, 0u,
                                sector_data));
    assert(sector_data[0] == 0x12u && sector_data[3] == 0x78u);
+
+   /* A rejected mount must not disturb an already asserted CD-ROM IRQ
+      source or its latched I_STAT bit. */
+   reader_machine.cdrom.interrupt_enable = 0x01u;
+   reader_machine.cdrom.interrupt_flags = 0x01u;
+   psx_machine_refresh_interrupts(&reader_machine);
+   assert((reader_machine.irq.source_level & 0x0004u) != 0u);
+   assert((psx_irq_read_stat(&reader_machine.irq) & 0x0004u) != 0u);
+   assert(!psx_machine_mount_disc_image(&reader_machine, &invalid_disc));
+   assert((reader_machine.irq.source_level & 0x0004u) != 0u);
+   assert((psx_irq_read_stat(&reader_machine.irq) & 0x0004u) != 0u);
+   reader_machine.cdrom.interrupt_flags = 0u;
+   reader_machine.cdrom.interrupt_enable = 0u;
+   psx_machine_refresh_interrupts(&reader_machine);
+   assert((reader_machine.irq.source_level & 0x0004u) == 0u);
  }
  { uint32_t reset_instruction=0u;
    assert(psx_bus_read32(&reader_machine.bus,PSX_CPU_RESET_PC,&reset_instruction));
