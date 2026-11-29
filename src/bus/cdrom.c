@@ -169,6 +169,9 @@ static bool load_current_sector(PsxCdrom *cdrom)
         cdrom->data_count = PSX_CDROM_SECTOR_SIZE;
     }
     cdrom->data_index = 0u;
+    cdrom->current_sector_mode = cdrom->disc.mounted &&
+        cdrom->disc.mode == PSX_DISC_MODE2_2352 ? 2u : 1u;
+    cdrom->current_sector_valid = true;
 
     /* XA audio+realtime sectors bypass the CPU FIFO when enabled. */
     if (cdrom->xa_subheader_valid &&
@@ -313,6 +316,14 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         (void)push_response(cdrom, cdrom->drive_status);
         command_complete(cdrom, 3u);
         break;
+    case 0x0fu: /* Getparam: status, mode, reserved, XA file, XA channel. */
+        (void)push_response(cdrom, cdrom->drive_status);
+        (void)push_response(cdrom, cdrom->mode);
+        (void)push_response(cdrom, 0u);
+        (void)push_response(cdrom, cdrom->xa_filter_file);
+        (void)push_response(cdrom, cdrom->xa_filter_channel);
+        command_complete(cdrom, 3u);
+        break;
     case 0x0eu: /* Setmode */
         {
             uint8_t old_mode = cdrom->mode;
@@ -329,7 +340,27 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         (void)push_response(cdrom, cdrom->drive_status);
         command_complete(cdrom, 3u);
         break;
-    case 0x11u: /* GetlocL requires sector-header decoding, not implemented. */
+    case 0x10u: /* GetlocL: current sector MSF, mode and XA subheader. */
+        if (!cdrom->current_sector_valid ||
+            cdrom->response_count > PSX_CDROM_FIFO_CAPACITY - 8u) {
+            command_error(cdrom);
+            break;
+        }
+        (void)push_response(cdrom, cdrom->location[0]);
+        (void)push_response(cdrom, cdrom->location[1]);
+        (void)push_response(cdrom, cdrom->location[2]);
+        (void)push_response(cdrom, cdrom->current_sector_mode);
+        (void)push_response(cdrom, cdrom->xa_subheader_valid
+            ? cdrom->xa_subheader.file : 0u);
+        (void)push_response(cdrom, cdrom->xa_subheader_valid
+            ? cdrom->xa_subheader.channel : 0u);
+        (void)push_response(cdrom, cdrom->xa_subheader_valid
+            ? cdrom->xa_subheader.submode : 0u);
+        (void)push_response(cdrom, cdrom->xa_subheader_valid
+            ? cdrom->xa_subheader.coding : 0u);
+        command_complete(cdrom, 3u);
+        break;
+    case 0x11u: /* GetlocP needs subchannel-Q decoding; not implemented. */
     default:
         command_error(cdrom);
         break;
@@ -359,6 +390,8 @@ void psx_cdrom_reset(PsxCdrom *cdrom)
     cdrom->drive_status = 0u;
     cdrom->data_index = 0u;
     cdrom->data_count = 0u;
+    cdrom->current_sector_mode = 0u;
+    cdrom->current_sector_valid = false;
     cdrom->read_active = false;
     cdrom->mode = 0u;
     cdrom->xa_filter_file = 0u;
@@ -395,6 +428,8 @@ bool psx_cdrom_mount_disc(PsxCdrom *cdrom, const PsxDiscImage *disc)
     cdrom->iso_size = 0u;
     cdrom->data_index = 0u;
     cdrom->data_count = 0u;
+    cdrom->current_sector_mode = 0u;
+    cdrom->current_sector_valid = false;
     cdrom->read_active = false;
     reset_xa_audio(cdrom);
     cdrom->drive_status &= (uint8_t)~0x01u;
@@ -419,6 +454,8 @@ void psx_cdrom_unmount(PsxCdrom *cdrom)
     psx_disc_unmount(&cdrom->disc);
     cdrom->data_index = 0u;
     cdrom->data_count = 0u;
+    cdrom->current_sector_mode = 0u;
+    cdrom->current_sector_valid = false;
     cdrom->read_active = false;
     reset_xa_audio(cdrom);
     cdrom->drive_status |= 0x01u;
