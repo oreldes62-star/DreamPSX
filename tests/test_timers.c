@@ -92,6 +92,24 @@ int main(void)
                                     2u, &irq));
     assert(irq == 0u);
 
+    /* A single 0xffff -> 0 tick can match target zero and overflow.
+     * Both status flags must latch, while the timer emits one IRQ event.
+     */
+    psx_timers_reset(&timers);
+    irq = 0u;
+    assert(psx_timers_write16(&timers, PSX_TIMER_BASE_ADDR, 0xffffu));
+    assert(psx_timers_write16(&timers, PSX_TIMER_BASE_ADDR + 8u, 0u));
+    assert(psx_timers_write16(&timers, PSX_TIMER_BASE_ADDR + 4u,
+        (uint16_t)(PSX_TIMER_MODE_IRQ_TARGET |
+                   PSX_TIMER_MODE_IRQ_OVERFLOW |
+                   PSX_TIMER_MODE_IRQ_REPEAT)));
+    assert(psx_timers_advance_clock(&timers, 0u, PSX_TIMER_CLOCK_SYSTEM,
+                                    1u, &irq));
+    assert(irq == 1u);
+    assert(psx_timers_read16(&timers, PSX_TIMER_BASE_ADDR + 4u, &half));
+    assert((half & PSX_TIMER_MODE_REACHED_TARGET) != 0u);
+    assert((half & PSX_TIMER_MODE_REACHED_OVERFLOW) != 0u);
+
     /* Sync mode 0 pauses the system clock during blanking. */
     psx_timers_reset(&timers);
     assert(psx_timers_write16(&timers, PSX_TIMER_BASE_ADDR + 4u,
