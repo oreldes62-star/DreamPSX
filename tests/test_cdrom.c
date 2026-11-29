@@ -481,6 +481,51 @@ int main(void)
     }
     assert(cdrom.response_count == 0u);
 
+    /* Pause/Stop return an immediate INT3 acknowledgement, then a
+     * separate INT2 completion only after their mechanical delay expires. */
+    psx_cdrom_reset(&cdrom);
+    select_bank(&cdrom, 0u);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x09u));
+    assert(cdrom.pending_command == 0x09u);
+    assert(cdrom.command_cycles_remaining == PSX_CDROM_PAUSE_NORMAL_CYCLES);
+    assert(cdrom.response_count == 1u);
+    assert((cdrom.interrupt_flags & (1u << 2u)) != 0u);
+    assert((cdrom.interrupt_flags & (1u << 1u)) == 0u);
+    psx_cdrom_advance_cycles(&cdrom,
+                             PSX_CDROM_PAUSE_NORMAL_CYCLES - 1u);
+    assert(cdrom.pending_command == 0x09u);
+    assert(cdrom.response_count == 1u);
+    assert((cdrom.interrupt_flags & (1u << 1u)) == 0u);
+    psx_cdrom_advance_cycles(&cdrom, 1u);
+    assert(cdrom.pending_command == 0u);
+    assert(cdrom.command_cycles_remaining == 0u);
+    assert(cdrom.response_count == 2u);
+    assert((cdrom.drive_status & 0x02u) != 0u);
+    assert((cdrom.interrupt_flags & (1u << 1u)) != 0u);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
+    assert(value == 0u);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
+    assert(value == 0x02u);
+
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x08u));
+    assert(cdrom.pending_command == 0x08u);
+    assert(cdrom.command_cycles_remaining == PSX_CDROM_STOP_NORMAL_CYCLES);
+    assert(cdrom.response_count == 1u);
+    assert((cdrom.interrupt_flags & (1u << 2u)) != 0u);
+    assert((cdrom.interrupt_flags & (1u << 1u)) == 0u);
+    psx_cdrom_advance_cycles(&cdrom,
+                             PSX_CDROM_STOP_NORMAL_CYCLES);
+    assert(cdrom.pending_command == 0u);
+    assert(cdrom.response_count == 2u);
+    assert((cdrom.drive_status & 0x02u) == 0u);
+    assert((cdrom.drive_status & 0x20u) == 0u);
+    assert((cdrom.interrupt_flags & (1u << 1u)) != 0u);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
+    assert(value == 0u);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
+    assert(value == 0u);
+
     puts("cdrom tests passed");
     return 0;
 }
