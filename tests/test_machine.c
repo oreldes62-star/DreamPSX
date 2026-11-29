@@ -1297,6 +1297,28 @@ int main(void)
     assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) !=
            ((uint32_t)PSX_EXCEPTION_TRAP << PSX_COP0_CAUSE_EXCCODE_SHIFT));
 
+    /* CD-DA samples are consumed by the machine mixer and reach the
+     * same output queue as SPU voices, even when the SPU itself is silent. */
+    {
+        int16_t output[4] = {0, 0, 0, 0};
+        size_t queued = 0u;
+        psx_machine_reset(&machine);
+        machine.cdrom.cdda_pcm[0] = 0x1234;
+        machine.cdrom.cdda_pcm[1] = (int16_t)0xedccu;
+        machine.cdrom.cdda_pcm[2] = -1200;
+        machine.cdrom.cdda_pcm[3] = 2400;
+        machine.cdrom.cdda_pcm_head = 0u;
+        machine.cdrom.cdda_pcm_count = 2u;
+        assert(psx_machine_render_audio(&machine, 2u, &queued));
+        assert(queued == 2u);
+        assert(psx_machine_read_audio(&machine, output, 2u) == 2u);
+        assert(output[0] == 0x1234);
+        assert(output[1] == (int16_t)0xedccu);
+        assert(output[2] == -1200);
+        assert(output[3] == 2400);
+        assert(machine.cdrom.cdda_pcm_count == 0u);
+    }
+
     free(gpu_vram);
     free(bios);
     free(ram);
