@@ -311,6 +311,59 @@ int main(void)
         }
     }
 
+    /* If the disc ends while ReadN is resumed after Pause, CD-ROM must
+     * raise INT5 while DMA3 remains pending; it must not fake DMA completion.
+     */
+    {
+        static uint8_t one_sector[PSX_CDROM_SECTOR_SIZE];
+        psx_machine_reset(&machine);
+        memset(one_sector, 0x6bu, sizeof(one_sector));
+        assert(psx_cdrom_mount_iso(&machine.cdrom, one_sector,
+                                   sizeof(one_sector)));
+        machine.cdrom.location[0] = 0x00u;
+        machine.cdrom.location[1] = 0x01u;
+        machine.cdrom.location[2] = 0x74u;
+        machine.cdrom.read_active = true;
+        machine.cdrom.request |= 0x80u;
+        machine.cdrom_sector_cycle_phase = 0u;
+
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_DPCR_ADDR, 0x00008000u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR,
+                               (1u << 23u) | (1u << 19u)));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x30u,
+                               0x00005000u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x34u,
+                               1024u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x38u,
+                               0x11000000u));
+        assert(psx_machine_advance_system_cycles(
+            &machine, PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES));
+        assert(machine.dma.cdrom_words_transferred == 512u);
+        assert(machine.dma.cdrom_words_remaining == 512u);
+        assert(machine.dma.cdrom_request_active);
+        assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) == 0u);
+
+        /* Pause the stream and wait for its asynchronous completion. */
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x09u));
+        assert((machine.cdrom.interrupt_flags & (1u << 2u)) != 0u);
+        assert(psx_machine_advance_system_cycles(
+            &machine, PSX_CDROM_PAUSE_NORMAL_CYCLES));
+        assert(!machine.cdrom.read_active);
+        assert((machine.cdrom.interrupt_flags & (1u << 1u)) != 0u);
+
+        /* Resume attempts LBA 1, which is outside this one-sector image. */
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+        assert(!machine.cdrom.read_active);
+        assert((machine.cdrom.drive_status & 0x01u) != 0u);
+        assert((machine.cdrom.interrupt_flags & (1u << 4u)) != 0u);
+        assert(machine.dma.cdrom_words_transferred == 512u);
+        assert(machine.dma.cdrom_words_remaining == 512u);
+        assert(machine.dma.cdrom_request_active);
+        assert((machine.dma.channel[3].chcr & (1u << 24u)) != 0u);
+        assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) == 0u);
+    }
+
     /* End-of-image after a partial DMA3 transfer must report the CD error
      * without fabricating DMA completion or discarding the remaining count.
      */
