@@ -174,6 +174,8 @@ bool psx_machine_cdrom_advance_sector(PsxMachine *machine)
     bool advanced;
     if (!machine) return false;
     advanced = psx_cdrom_advance_sector(&machine->cdrom);
+    /* A newly filled data FIFO can satisfy a previously queued DMA3 request. */
+    (void)psx_bus_retry_dma(&machine->bus);
     /* Even an end-of-image event can raise INT5, so always refresh IRQ2. */
     psx_irq_set_line(&machine->irq, 2u,
                      psx_cdrom_irq_output(&machine->cdrom));
