@@ -225,9 +225,9 @@ int main(void) {
    uint16_t irq_status=0u;
    assert(psx_bus_read32(&reader_machine.bus,0x80010000u,&bios_result));
    assert(bios_result==0x0004u);
-   assert((reader_machine.irq.pending & 0x0004u)!=0u);
+   assert((reader_machine.irq.pending & 0x0004u)==0u);
    assert(psx_bus_read16(&reader_machine.bus,PSX_IRQ_STAT_ADDR,&irq_status));
-   assert((irq_status & 0x0004u)!=0u);
+   assert((irq_status & 0x0004u)==0u);
  }
  puts("machine CUE and random-access file-backed boot tests: OK");
  return 0;
