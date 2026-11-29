@@ -451,6 +451,55 @@ int main(void)
         psx_cdrom_unmount(&cdrom);
     }
 
+    /* Filtered-out XA sectors still advance their own decoder history,
+     * but must not be appended to the audible PCM queue.
+     */
+    {
+        static uint8_t filtered[2u * 2352u];
+        static const char filtered_cue[] =
+            "FILE \"filtered.bin\" BINARY\n"
+            "TRACK 01 MODE2/2352\n"
+            "INDEX 01 00:00:00\n";
+        size_t stream_slot = PSX_CDROM_XA_STREAM_CONTEXTS;
+        int32_t before;
+        for (unsigned sector = 0u; sector < 2u; ++sector) {
+            uint8_t *raw = filtered + sector * 2352u;
+            for (i = 1u; i <= 10u; ++i) raw[i] = 0xffu;
+            raw[15] = 2u;
+            raw[16] = 1u;
+            raw[17] = (uint8_t)(sector == 0u ? 3u : 2u);
+            raw[18] = 0x64u;
+            raw[19] = 0x04u;
+            memcpy(raw + 20u, raw + 16u, 4u);
+            memset(raw + 24u, (int)(0x33u + sector * 0x22u),
+                   2352u - 24u);
+        }
+        assert(psx_cdrom_mount_cue(&cdrom, filtered_cue,
+            sizeof(filtered_cue) - 1u, filtered, sizeof(filtered)));
+        select_bank(&cdrom, 0u);
+        /* Enable XA decoding and file/channel filtering; select file 1/channel 2. */
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 1u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 2u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x0du));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x48u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x0eu));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+        for (size_t slot = 0u; slot < PSX_CDROM_XA_STREAM_CONTEXTS; ++slot) {
+            const PsxCdromXaStreamContext *stream = &cdrom.xa_streams[slot];
+            if (stream->valid && stream->file == 1u && stream->channel == 3u)
+                stream_slot = slot;
+        }
+        assert(stream_slot < PSX_CDROM_XA_STREAM_CONTEXTS);
+        before = cdrom.xa_streams[stream_slot].decoder_state[0].history_1;
+        assert(cdrom.xa_pcm_count == 0u);
+        assert(psx_cdrom_advance_sector(&cdrom));
+        assert(cdrom.xa_streams[stream_slot].decoder_state[0].history_1 !=
+               before);
+        assert(cdrom.xa_pcm_count == 0u);
+        psx_cdrom_unmount(&cdrom);
+    }
+
     /* Interleaved XA file/channel streams retain independent ADPCM
      * predictor histories, even when the same stream resumes later.
      */
