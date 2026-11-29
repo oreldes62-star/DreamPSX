@@ -131,6 +131,98 @@ int main(void)
         assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) != 0u);
     }
 
+    /* A CPU can consume part of a sector before DMA3 is armed. DMA must
+     * start at the current FIFO byte, leave a sub-word tail untouched, and
+     * continue from the next sector without replaying or skipping DMA words.
+     */
+    {
+        static uint8_t two_sectors[2u * PSX_CDROM_SECTOR_SIZE];
+        uint32_t first_dma_word = 0u, last_dma_word = 0u;
+        uint8_t tail_byte = 0u;
+        memset(two_sectors, 0, sizeof(two_sectors));
+        for (size_t i = 0u; i < sizeof(two_sectors); ++i)
+            two_sectors[i] = (uint8_t)(i * 29u + 11u);
+
+        psx_machine_reset(&machine);
+        assert(psx_cdrom_mount_iso(&machine.cdrom, two_sectors,
+                                   sizeof(two_sectors)));
+        /* 01:74 advances to LBA 0 (absolute 02:00). */
+        machine.cdrom.location[0] = 0x00u;
+        machine.cdrom.location[1] = 0x01u;
+        machine.cdrom.location[2] = 0x74u;
+        machine.cdrom.read_active = true;
+        machine.cdrom.request |= 0x80u;
+        assert(psx_cdrom_advance_sector(&machine.cdrom));
+        assert(machine.cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+
+        /* The CPU consumes bytes 0..2; DMA starts at byte offset 3. */
+        for (unsigned i = 0u; i < 3u; ++i) {
+            uint8_t value = 0u;
+            assert(psx_cdrom_read8(&machine.cdrom,
+                                   PSX_CDROM_BASE_ADDR + 2u, &value));
+            assert(value == two_sectors[i]);
+        }
+
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_DPCR_ADDR, 0x00008000u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x30u,
+                               0x00003000u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x34u,
+                               512u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x38u,
+                               0x11000000u));
+
+        /* 2045 bytes remain: DMA transfers 511 complete words and preserves
+         * the final byte rather than reading beyond the FIFO.
+         */
+        assert(machine.dma.cdrom_words_transferred == 511u);
+        assert(machine.dma.cdrom_words_remaining == 1u);
+        assert(machine.cdrom.data_count == 1u);
+        assert(machine.cdrom.data_index == PSX_CDROM_SECTOR_SIZE - 1u);
+        assert(psx_memory_read32(&machine.memory, 0x3000u, &first_dma_word));
+        {
+            const uint32_t expected =
+                (uint32_t)two_sectors[3u] |
+                ((uint32_t)two_sectors[4u] << 8u) |
+                ((uint32_t)two_sectors[5u] << 16u) |
+                ((uint32_t)two_sectors[6u] << 24u);
+            assert(first_dma_word == expected);
+        }
+        assert(psx_memory_read32(&machine.memory, 0x37f8u, &last_dma_word));
+        {
+            const size_t last = PSX_CDROM_SECTOR_SIZE - 5u;
+            const uint32_t expected =
+                (uint32_t)two_sectors[last] |
+                ((uint32_t)two_sectors[last + 1u] << 8u) |
+                ((uint32_t)two_sectors[last + 2u] << 16u) |
+                ((uint32_t)two_sectors[last + 3u] << 24u);
+            assert(last_dma_word == expected);
+        }
+
+        /* CPU drains the one-byte tail. On the next sector deadline DMA3
+         * resumes at MADR+511*4 and consumes exactly one word from LBA 1.
+         */
+        assert(psx_cdrom_read8(&machine.cdrom,
+                               PSX_CDROM_BASE_ADDR + 2u, &tail_byte));
+        assert(tail_byte == two_sectors[PSX_CDROM_SECTOR_SIZE - 1u]);
+        assert(machine.cdrom.data_count == 0u);
+        assert(psx_machine_advance_system_cycles(
+            &machine, PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES));
+        assert(machine.dma.cdrom_words_transferred == 512u);
+        assert(machine.dma.cdrom_words_remaining == 0u);
+        assert(machine.cdrom.data_count == 0u);
+        assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
+        assert(psx_memory_read32(&machine.memory, 0x37fcu, &last_dma_word));
+        {
+            const size_t start = PSX_CDROM_SECTOR_SIZE;
+            const uint32_t expected =
+                (uint32_t)two_sectors[start] |
+                ((uint32_t)two_sectors[start + 1u] << 8u) |
+                ((uint32_t)two_sectors[start + 2u] << 16u) |
+                ((uint32_t)two_sectors[start + 3u] << 24u);
+            assert(last_dma_word == expected);
+        }
+    }
+
     /* End-of-image after a partial DMA3 transfer must report the CD error
      * without fabricating DMA completion or discarding the remaining count.
      */
