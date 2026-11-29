@@ -1295,6 +1295,33 @@ int main(void)
     assert(machine.cpu.hi == 0x12345678u);
     assert(machine.cpu.lo == 0x9abcdef0u);
 
+    /* A pending hardware interrupt must remain deferred until RFE restores
+     * the previous interrupt-enable bit, then be taken at the next boundary. */
+    psx_cpu_reset(&machine.cpu);
+    psx_irq_reset(&machine.irq);
+    machine.cop0_cause = 0u;
+    machine.cop0_status = 0x00000404u; /* IM2 enabled, IEp set, IEc clear */
+    psx_irq_write_mask(&machine.irq, (uint16_t)(1u << 1u));
+    psx_irq_set_line(&machine.irq, 1u, true);
+    psx_machine_refresh_interrupts(&machine);
+    put_word(ram, 0x6a0u, 0x42000010u); /* RFE */
+    put_word(ram, 0x6a4u, 0x24020001u); /* instruction must not execute */
+    machine.cpu.pc = 0x6a0u;
+    machine.cpu.next_pc = 0x6a4u;
+    assert(psx_machine_step(&machine)); /* RFE restores IEc */
+    assert((machine.cop0_status & 1u) != 0u);
+    assert(machine.cpu.pc == 0x6a4u);
+    assert(psx_machine_step(&machine)); /* interrupt before next instruction */
+    assert(machine.cop0_epc == 0x6a4u);
+    assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) ==
+           ((uint32_t)PSX_EXCEPTION_INTERRUPT <<
+            PSX_COP0_CAUSE_EXCCODE_SHIFT));
+    assert(machine.cpu.pc == 0x80000080u);
+    assert(psx_cpu_read_gpr(&machine.cpu, 2u) == 0u);
+    psx_irq_set_line(&machine.irq, 1u, false);
+    psx_irq_write_mask(&machine.irq, 0u);
+    psx_machine_refresh_interrupts(&machine);
+
     free(bios); free(ram);
     puts("DreamPSX R3000A execution tests: OK");
     return 0;
