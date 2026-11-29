@@ -12,6 +12,7 @@
 #define PSX_CDROM_SECTOR_SIZE 2048u
 #define PSX_CDROM_MAX_SECTOR_SIZE PSX_DISC_SECTOR_FORM2_DATA_SIZE
 #define PSX_CDROM_XA_PCM_QUEUE_FRAMES 8192u
+#define PSX_CDROM_CDDA_SECTOR_FRAMES 588u
 #define PSX_CDROM_SYSTEM_CLOCK_HZ 33868800u
 #define PSX_CDROM_XA_PCM_STORAGE_FRAMES \
     (PSX_CDROM_XA_PCM_QUEUE_FRAMES + PSX_XA_ADPCM_MAX_SECTOR_SAMPLES)
@@ -82,6 +83,10 @@ void psx_cdrom_unmount(PsxCdrom *cdrom);
 bool psx_cdrom_advance_sector(PsxCdrom *cdrom);
 /* Read one little-endian word from the data FIFO for CD-ROM DMA. */
 bool psx_cdrom_read_data32(PsxCdrom *cdrom, uint32_t *value);
+/* Decode one raw CD-DA sector (588 stereo frames, signed 16-bit LE). */
+bool psx_cdrom_read_cdda_sector(const PsxCdrom *cdrom, size_t lba,
+                                int16_t *interleaved_stereo,
+                                size_t frame_capacity, size_t *frames_read);
 /* Advance asynchronous command completion using PS1 system cycles. */
 void psx_cdrom_advance_cycles(PsxCdrom *cdrom, uint32_t cycles);
 uint32_t psx_cdrom_sector_period_cycles(const PsxCdrom *cdrom);
