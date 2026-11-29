@@ -80,6 +80,8 @@ int main(void)
         machine.cdrom_sector_cycle_phase = 0u;
 
         assert(psx_bus_write32(&machine.bus, PSX_DMA_DPCR_ADDR, 0x00008000u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR,
+                               (1u << 23u) | (1u << 19u)));
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x30u,
                                0x00001000u)); /* DMA3 MADR */
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x34u,
@@ -100,10 +102,10 @@ int main(void)
         assert((psx_dma_queued_mask(&machine.dma) & (1u << 3u)) == 0u);
         assert(psx_memory_read32(&machine.memory, 0x1000u, &first_word));
         assert(psx_memory_read32(&machine.memory, 0x17fcu, &last_word));
-        assert(first_word == (uint32_t)disc_image[PSX_CDROM_SECTOR_SIZE] |
+        assert(first_word == ((uint32_t)disc_image[PSX_CDROM_SECTOR_SIZE] |
                ((uint32_t)disc_image[PSX_CDROM_SECTOR_SIZE + 1u] << 8u) |
                ((uint32_t)disc_image[PSX_CDROM_SECTOR_SIZE + 2u] << 16u) |
-               ((uint32_t)disc_image[PSX_CDROM_SECTOR_SIZE + 3u] << 24u));
+               ((uint32_t)disc_image[PSX_CDROM_SECTOR_SIZE + 3u] << 24u)));
         {
             const size_t last = 2u * PSX_CDROM_SECTOR_SIZE - 4u;
             const uint32_t expected_last =
