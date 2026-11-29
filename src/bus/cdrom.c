@@ -213,7 +213,8 @@ static bool queue_xa_sector(PsxCdrom *cdrom, bool enqueue_audio)
                 cdrom->xa_audio_clock_rate_hz = format.sample_rate_hz;
                 cdrom->xa_audio_clock_phase = 0u;
             }
-        } else {
+            cdrom->xa_pcm_count = (uint16_t)(cdrom->xa_pcm_count + frames);
+        } else if (enqueue_audio) {
             ++cdrom->xa_dropped_sectors;
         }
     }
@@ -223,10 +224,6 @@ static bool queue_xa_sector(PsxCdrom *cdrom, bool enqueue_audio)
     stream->decoder_state[0] = next_state[0];
     stream->decoder_state[1] = next_state[1];
     stream->valid = true;
-    if (frames <= PSX_CDROM_XA_PCM_QUEUE_FRAMES - cdrom->xa_pcm_count &&
-        (cdrom->xa_pcm_count == 0u ||
-         cdrom->xa_pcm_sample_rate == format.sample_rate_hz))
-        cdrom->xa_pcm_count = (uint16_t)(cdrom->xa_pcm_count + frames);
     return true;
 }
 
