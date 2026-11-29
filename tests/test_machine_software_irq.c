@@ -54,13 +54,15 @@ int main(void)
      * Clearing one source must not erase the other, and RFE must expose the
      * still-pending hardware request after the first exception. */
     psx_machine_reset(&machine);
-    assert(psx_bus_write32(&machine.bus, 0x80u, 0x42000010u)); /* RFE */
+    assert(psx_bus_write32(&machine.bus, 0x80u, 0x40886800u)); /* MTC0 t0,Cause */
+    assert(psx_bus_write32(&machine.bus, 0x84u, 0x42000010u)); /* RFE */
     psx_irq_write_mask(&machine.irq, (uint16_t)(1u << 1u));
     psx_irq_set_line(&machine.irq, 1u, true);
     machine.cpu.pc = 0x80003000u;
     machine.cpu.next_pc = 0x80003004u;
     machine.cop0_status = PSX_COP0_STATUS_IEC | (1u << 8u) | (1u << 10u);
     machine.cop0_cause = (1u << 8u);
+    psx_cpu_write_gpr(&machine.cpu, 8u, (1u << 10u)); /* preserve IP2 only */
     psx_machine_refresh_interrupts(&machine);
     assert((machine.cop0_cause & ((1u << 8u) | (1u << 10u))) ==
            ((1u << 8u) | (1u << 10u)));
@@ -72,9 +74,8 @@ int main(void)
     assert((machine.cop0_cause & ((1u << 8u) | (1u << 10u))) ==
            ((1u << 8u) | (1u << 10u)));
 
-    /* Simulate software clearing IP0 through MTC0 Cause while IP2 remains
-     * asserted by the external IRQ controller. */
-    machine.cop0_cause &= ~(1u << 8u);
+    /* MTC0 Cause clears software IP0 while preserving hardware IP2. */
+    assert(psx_machine_step(&machine)); /* MTC0 t0,Cause */
     psx_machine_refresh_interrupts(&machine);
     assert((machine.cop0_cause & (1u << 8u)) == 0u);
     assert((machine.cop0_cause & (1u << 10u)) != 0u);
