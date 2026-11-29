@@ -769,6 +769,9 @@ int main(void)
     assert((cdrom.interrupt_flags & (1u << 1u)) == 0u);
     psx_cdrom_advance_cycles(&cdrom, 1u);
     assert(cdrom.pending_command == 0u);
+    /* Consume the asynchronous completion status before issuing GetlocL. */
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
+    assert(value == cdrom.drive_status);
     assert((cdrom.drive_status & 0x02u) != 0u);
     assert((cdrom.interrupt_flags & (1u << 1u)) != 0u);
     assert(cdrom.location[2] == 0x01u);
@@ -814,6 +817,8 @@ int main(void)
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x10u));
     psx_cdrom_advance_cycles(&cdrom, PSX_CDROM_SEEK_APPROX_CYCLES);
     assert(cdrom.pending_command == 0u);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
+    assert(value == cdrom.drive_status);
 
     /* A second seek type uses the same deterministic timing model and
      * leaves audio playback stopped until a future Play implementation. */
