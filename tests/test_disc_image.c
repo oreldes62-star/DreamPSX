@@ -68,6 +68,7 @@ int main(void)
     {
         uint8_t track_number = 0u;
         size_t track_lba = SIZE_MAX;
+        PsxDiscTrackMode track_mode = PSX_DISC_MODE1_2048;
         make_raw(raw + 7056u, 2u, 0x70u);
         assert(psx_disc_mount_cue(&disc, cue_multi, sizeof(cue_multi) - 1u,
                                   raw, sizeof(raw)));
@@ -81,6 +82,11 @@ int main(void)
         assert(track_number == 1u && track_lba == 0u);
         assert(psx_disc_get_track_position(&disc, 2u, &track_number, &track_lba));
         assert(track_number == 2u && track_lba == 0u);
+        assert(psx_disc_get_track_mode(&disc, 0u, &track_mode));
+        assert(track_mode == PSX_DISC_MODE1_2352);
+        assert(psx_disc_get_track_mode(&disc, 2u, &track_mode));
+        assert(track_mode == PSX_DISC_MODE2_2352);
+        assert(!psx_disc_get_track_mode(&disc, 3u, &track_mode));
         assert(psx_disc_read_sector(&disc, 2u, output));
         assert(output[0] == 0x70u);
         assert(!psx_disc_get_track_position(&disc, 3u, &track_number, &track_lba));
@@ -153,6 +159,27 @@ int main(void)
         assert(!psx_disc_mount_cue(&disc, multi_file_cue,
                                    sizeof(multi_file_cue) - 1u,
                                    plain, sizeof(plain)));
+    }
+    {
+        static const char mixed_sector_sizes[] =
+            "FILE \"mixed.bin\" BINARY\n"
+            "TRACK 01 MODE1/2048\n"
+            "INDEX 01 00:00:00\n"
+            "TRACK 02 MODE1/2352\n"
+            "INDEX 01 00:00:01\n";
+        static const char pregap_cue[] =
+            "FILE \"pregap.bin\" BINARY\n"
+            "TRACK 01 MODE1/2352\n"
+            "INDEX 01 00:00:00\n"
+            "TRACK 02 MODE1/2352\n"
+            "INDEX 00 00:00:01\n"
+            "INDEX 01 00:00:02\n";
+        assert(!psx_disc_mount_cue(&disc, mixed_sector_sizes,
+                                   sizeof(mixed_sector_sizes) - 1u,
+                                   plain, sizeof(plain)));
+        assert(!psx_disc_mount_cue(&disc, pregap_cue,
+                                   sizeof(pregap_cue) - 1u,
+                                   raw, sizeof(raw)));
     }
     /* Large sparse image: only the requested sector is fetched. */
     {
