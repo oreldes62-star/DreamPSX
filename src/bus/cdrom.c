@@ -213,6 +213,35 @@ static void increment_location(PsxCdrom *cdrom)
     cdrom->location[2] = (uint8_t)(((frame / 10u) << 4u) | (frame % 10u));
 }
 
+static bool location_is_on_disc(const PsxCdrom *cdrom)
+{
+    unsigned minute, second, frame;
+    size_t sector_count;
+    uint64_t absolute_frame, lba;
+
+    if (!cdrom || !bcd_valid(cdrom->location[0], 99u) ||
+        !bcd_valid(cdrom->location[1], 59u) ||
+        !bcd_valid(cdrom->location[2], 74u))
+        return false;
+    minute = (unsigned)(cdrom->location[0] >> 4u) * 10u +
+             (unsigned)(cdrom->location[0] & 0x0fu);
+    second = (unsigned)(cdrom->location[1] >> 4u) * 10u +
+             (unsigned)(cdrom->location[1] & 0x0fu);
+    frame = (unsigned)(cdrom->location[2] >> 4u) * 10u +
+            (unsigned)(cdrom->location[2] & 0x0fu);
+    absolute_frame = (uint64_t)minute * 60u * 75u +
+                     (uint64_t)second * 75u + frame;
+    if (absolute_frame < 150u) return false;
+    lba = absolute_frame - 150u;
+    if (cdrom->disc.mounted)
+        sector_count = cdrom->disc.sector_count;
+    else if (cdrom->iso_data)
+        sector_count = cdrom->iso_size / PSX_CDROM_SECTOR_SIZE;
+    else
+        return false;
+    return lba < sector_count;
+}
+
 static void execute_command(PsxCdrom *cdrom, uint8_t command)
 {
     switch (command) {
@@ -362,6 +391,27 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
             ? cdrom->xa_subheader.coding : 0u);
         command_complete(cdrom, 3u);
         break;
+    case 0x15u: /* SeekL: data-sector seek, then Pause-like completion. */
+    case 0x16u: { /* SeekP: subchannel-position seek (data-track approximation). */
+        if (cdrom->pending_command != 0u || !location_is_on_disc(cdrom)) {
+            command_error(cdrom);
+            break;
+        }
+        /* The mounted image layer currently exposes data tracks only. Both
+         * commands can move the logical head within that track; real CD-DA
+         * Subchannel-Q seeking remains outside this backend's capabilities. */
+        cdrom->read_active = false;
+        cdrom->data_index = 0u;
+        cdrom->data_count = 0u;
+        cdrom->current_sector_mode = 0u;
+        cdrom->current_sector_valid = false;
+        cdrom->drive_status &= (uint8_t)~0xa0u; /* not reading or playing */
+        cdrom->pending_command = command;
+        cdrom->command_cycles_remaining = PSX_CDROM_SEEK_APPROX_CYCLES;
+        (void)push_response(cdrom, cdrom->drive_status);
+        command_complete(cdrom, 3u);
+        break;
+    }
     case 0x11u: /* GetlocP needs subchannel-Q decoding; not implemented. */
     default:
         command_error(cdrom);
@@ -506,7 +556,11 @@ void psx_cdrom_advance_cycles(PsxCdrom *cdrom, uint32_t cycles)
     }
 
     cdrom->command_cycles_remaining = 0u;
-    if (cdrom->pending_command == 0x09u) {
+    if (cdrom->pending_command == 0x15u ||
+        cdrom->pending_command == 0x16u) {
+        cdrom->drive_status &= (uint8_t)~0x20u;
+        cdrom->drive_status |= 0x02u; /* stopped at the requested position */
+    } else if (cdrom->pending_command == 0x09u) {
         cdrom->read_active = false;
         cdrom->drive_status &= (uint8_t)~0x20u;
         cdrom->drive_status |= 0x02u;
