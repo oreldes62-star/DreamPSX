@@ -1319,6 +1319,68 @@ int main(void)
         assert(machine.cdrom.cdda_pcm_count == 0u);
     }
 
+    /* XA samples are time-gated and converted to the 44.1 kHz mixer.
+     * At 18.9 kHz, one source sample spans about 2.33 output frames;
+     * staged samples must survive the boundary between render calls.
+     */
+    {
+        int16_t output[8] = {0};
+        size_t queued = 0u;
+        psx_machine_reset(&machine);
+        machine.cdrom.xa_pcm_sample_rate = 18900u;
+        machine.cdrom.xa_audio_clock_rate_hz = 18900u;
+        machine.cdrom.xa_pcm_count = 3u;
+        machine.cdrom.xa_audio_due_frames = 3u;
+        machine.cdrom.xa_pcm_left[0] = 1000;
+        machine.cdrom.xa_pcm_left[1] = 2000;
+        machine.cdrom.xa_pcm_left[2] = 3000;
+        machine.cdrom.xa_pcm_right[0] = -1000;
+        machine.cdrom.xa_pcm_right[1] = -2000;
+        machine.cdrom.xa_pcm_right[2] = -3000;
+        assert(psx_machine_render_audio(&machine, 2u, &queued));
+        assert(queued == 2u);
+        assert(psx_machine_read_audio(&machine, output, 2u) == 2u);
+        assert(output[0] == 0 && output[1] == 0);
+        assert(machine.xa_resample_count == 3u);
+        assert(machine.xa_resample_index == 0u);
+        assert(psx_machine_render_audio(&machine, 2u, &queued));
+        assert(psx_machine_read_audio(&machine, output, 2u) == 2u);
+        assert(output[0] == 1000 && output[1] == -1000);
+        assert(output[2] == 1000 && output[3] == -1000);
+        assert(machine.xa_resample_index == 1u);
+    }
+
+    /* The 37.8 kHz XA mode consumes samples faster while retaining stereo
+     * polarity and saturating the combined SPU/XA output without overflow.
+     */
+    {
+        int16_t output[4] = {0};
+        size_t queued = 0u;
+        psx_machine_reset(&machine);
+        machine.cdrom.xa_pcm_sample_rate = 37800u;
+        machine.cdrom.xa_audio_clock_rate_hz = 37800u;
+        machine.cdrom.xa_pcm_count = 3u;
+        machine.cdrom.xa_audio_due_frames = 3u;
+        machine.cdrom.xa_pcm_left[0] = 30000;
+        machine.cdrom.xa_pcm_left[1] = 30000;
+        machine.cdrom.xa_pcm_left[2] = 30000;
+        machine.cdrom.xa_pcm_right[0] = -30000;
+        machine.cdrom.xa_pcm_right[1] = -30000;
+        machine.cdrom.xa_pcm_right[2] = -30000;
+        machine.spu.voices[0].current_sample = 10000;
+        machine.spu.voices[0].current_sample_valid = true;
+        machine.spu.voices[0].envelope_level = PSX_SPU_ENVELOPE_MAX;
+        machine.spu.voices[0].envelope_phase = PSX_SPU_ADSR_SUSTAIN;
+        machine.spu.voices[0].adsr2 = 0x1fc0u;
+        machine.spu.active_voices = 1u;
+        assert(psx_machine_render_audio(&machine, 2u, &queued));
+        assert(psx_machine_read_audio(&machine, output, 2u) == 2u);
+        assert(output[0] == 32767);
+        assert(output[1] == -30000);
+        assert(output[2] == 32767);
+        assert(output[3] == -30000);
+    }
+
     free(gpu_vram);
     free(bios);
     free(ram);
