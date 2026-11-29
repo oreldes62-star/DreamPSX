@@ -223,6 +223,19 @@ int main(void)
     assert(machine.cop0_badvaddr == 0xdeadbeefu);
     assert(machine.cpu.pc == 0x80000080u);
 
+    /* PRId is also read-only: MTC0 to register 15 must raise RI and
+     * leave the fixed processor identifier unaffected. */
+    psx_machine_reset(&machine);
+    assert(psx_bus_write32(&machine.bus, 0x2c0u, 0x40887800u)); /* MTC0 t0,PRId */
+    machine.cpu.pc = 0x2c0u;
+    machine.cpu.next_pc = 0x2c4u;
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0xffffffffu);
+    assert(psx_machine_step(&machine));
+    assert(machine.cop0_epc == 0x2c0u);
+    assert(((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) >>
+            PSX_COP0_CAUSE_EXCCODE_SHIFT) == PSX_EXCEPTION_RESERVED_INSTRUCTION);
+    assert(machine.cpu.pc == 0x80000080u);
+
     free(vram);
     free(bios);
     free(ram);
