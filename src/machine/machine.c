@@ -465,17 +465,29 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
             psx_cdrom_sector_period_cycles(&machine->cdrom);
         uint64_t phase = (uint64_t)machine->cdrom_sector_cycle_phase +
                          (uint64_t)cycles;
-        if (sector_period != 0u && phase >= sector_period)
-            phase = sector_period;
-        machine->cdrom_sector_cycle_phase = (uint32_t)phase;
-        if (sector_period != 0u &&
-            machine->cdrom_sector_cycle_phase >= sector_period &&
-            machine->cdrom.data_count == 0u) {
-            if (psx_machine_cdrom_advance_sector(machine))
-                machine->cdrom_sector_cycle_phase = 0u;
-            else if (!machine->cdrom.read_active)
-                machine->cdrom_sector_cycle_phase = 0u;
+
+        /* A large clock batch may span several sector deadlines. Preserve
+         * the remainder and deliver every sector whose FIFO can be drained
+         * immediately (for example by an armed DMA3 request). If PIO leaves
+         * a sector in the FIFO, hold the phase at one elapsed deadline so
+         * the next sector is delivered as soon as software drains it.
+         */
+        while (sector_period != 0u && phase >= sector_period &&
+               machine->cdrom.read_active &&
+               machine->cdrom.data_count == 0u) {
+            phase -= sector_period;
+            if (!psx_machine_cdrom_advance_sector(machine)) {
+                phase = 0u;
+                break;
+            }
         }
+
+        if (sector_period != 0u && machine->cdrom.read_active &&
+            machine->cdrom.data_count != 0u && phase >= sector_period)
+            phase = sector_period;
+        if (!machine->cdrom.read_active)
+            phase = 0u;
+        machine->cdrom_sector_cycle_phase = (uint32_t)phase;
     } else {
         machine->cdrom_sector_cycle_phase = 0u;
     }
