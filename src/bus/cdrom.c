@@ -234,6 +234,10 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
     case 0x06u: /* ReadN starts or resumes a continuous sector stream. */
         cdrom->read_active = true;
         if (cdrom->data_count == 0u) {
+            /* If software drained the preserved FIFO while paused, resume at
+             * the following sector rather than replaying the exhausted one. */
+            if ((cdrom->drive_status & 0x02u) != 0u)
+                increment_location(cdrom);
             if (!load_current_sector(cdrom)) {
                 cdrom->read_active = false;
                 command_error(cdrom);
