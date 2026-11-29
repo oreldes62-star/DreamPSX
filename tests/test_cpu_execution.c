@@ -81,6 +81,22 @@ int main(void)
     assert(psx_cpu_read_gpr(&machine.cpu, 13u) == 42u);
 
 
+    /* An unaligned LW in a branch delay slot records the effective
+     * BadVAddr while EPC points back to the branch and Cause.BD is set. */
+    psx_machine_reset(&machine);
+    put_word(ram, 0x5b0u, 0x10000001u); /* BEQ zero,zero,+1 */
+    put_word(ram, 0x5b4u, 0x8d090000u); /* delay slot: LW t1,0(t0) */
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0x601u);
+    machine.cpu.pc = 0x5b0u;
+    machine.cpu.next_pc = 0x5b4u;
+    assert(psx_machine_step(&machine));
+    assert(machine.cpu.delay_slot_pending);
+    assert(psx_machine_step(&machine));
+    assert(machine.cop0_badvaddr == 0x601u);
+    assert(machine.cop0_epc == 0x5b0u);
+    assert((machine.cop0_cause & 0x80000000u) != 0u);
+    assert(((machine.cop0_cause >> 2u) & 31u) == PSX_EXCEPTION_ADDRESS_LOAD);
+
     /* REGIMM branches: BLTZ/BGEZ, link-on-taken, and delay slots. */
     put_word(ram, 0x400u, (0x01u << 26) | (8u << 21) | (0u << 16) | 2u);  /* BLTZ t0,+2 */
     put_word(ram, 0x404u, 0x240b0001u); /* delay slot */
