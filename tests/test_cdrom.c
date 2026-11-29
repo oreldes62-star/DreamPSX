@@ -769,6 +769,18 @@ int main(void)
     assert((cdrom.drive_status & 0x02u) != 0u);
     assert((cdrom.interrupt_flags & (1u << 1u)) != 0u);
     assert(cdrom.location[2] == 0x01u);
+    assert(cdrom.current_sector_valid && cdrom.current_sector_mode == 1u);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x10u));
+    {
+        static const uint8_t seek_locl[8] = {
+            0x00u, 0x02u, 0x01u, 0x01u, 0u, 0u, 0u, 0u
+        };
+        for (i = 0u; i < sizeof(seek_locl); ++i) {
+            assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u,
+                                   &value));
+            assert(value == seek_locl[i]);
+        }
+    }
 
     /* A second seek type uses the same deterministic timing model and
      * leaves audio playback stopped until a future Play implementation. */
