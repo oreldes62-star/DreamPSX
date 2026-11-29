@@ -656,13 +656,14 @@ bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
         if (machine->xa_resample_index >= machine->xa_resample_count) {
             size_t xa_frames = 0u;
             uint16_t source_rate = machine->cdrom.xa_pcm_sample_rate;
+            uint16_t reported_rate = 0u;
             machine->xa_resample_index = 0u;
             machine->xa_resample_count = 0u;
             if (source_rate != 0u &&
                 psx_cdrom_read_xa_audio_timed(
                     &machine->cdrom, machine->xa_resample_left,
                     machine->xa_resample_right, 128u, &xa_frames,
-                    &source_rate) && xa_frames != 0u) {
+                    &reported_rate) && xa_frames != 0u) {
                 if (machine->xa_resample_rate_hz != source_rate) {
                     machine->xa_resample_phase = 0u;
                     machine->xa_resample_rate_hz = source_rate;
