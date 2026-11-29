@@ -1003,14 +1003,27 @@ int main(void)
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x03u));
         assert(cdrom.cdda_active);
         assert((cdrom.drive_status & 0x80u) != 0u);
-        psx_cdrom_advance_cdda_cycles(&cdrom,
-                                      PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES);
+        /* Sector cadence is exact: one cycle short must not enqueue early. */
+        psx_cdrom_advance_cdda_cycles(
+            &cdrom, PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES - 1u);
+        assert(cdrom.cdda_pcm_count == 0u);
+        assert(cdrom.cdda_active);
+        psx_cdrom_advance_cdda_cycles(&cdrom, 1u);
         assert(cdrom.cdda_pcm_count == PSX_CDROM_CDDA_SECTOR_FRAMES);
         assert(psx_cdrom_read_cdda_audio(&cdrom, output,
                                          PSX_CDROM_CDDA_SECTOR_FRAMES) ==
                PSX_CDROM_CDDA_SECTOR_FRAMES);
         assert(output[0] == 0x2211);
         assert(output[1] == 0x4433);
+        assert(cdrom.cdda_pcm_count == 0u);
+
+        /* The following tick reaches the data/end boundary: playback stops
+         * without trying to decode the following non-audio sector. */
+        psx_cdrom_advance_cdda_cycles(
+            &cdrom, PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES);
+        assert(!cdrom.cdda_active);
+        assert((cdrom.drive_status & 0x80u) == 0u);
+        assert((cdrom.drive_status & 0x02u) != 0u);
         assert(cdrom.cdda_pcm_count == 0u);
         psx_cdrom_unmount(&cdrom);
     }
