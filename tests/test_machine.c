@@ -131,6 +131,57 @@ int main(void)
         assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) != 0u);
     }
 
+    /* End-of-image after a partial DMA3 transfer must report the CD error
+     * without fabricating DMA completion or discarding the remaining count.
+     */
+    {
+        static uint8_t one_sector[PSX_CDROM_SECTOR_SIZE];
+        psx_machine_reset(&machine);
+        memset(one_sector, 0x5au, sizeof(one_sector));
+        assert(psx_cdrom_mount_iso(&machine.cdrom, one_sector,
+                                   sizeof(one_sector)));
+        machine.cdrom.location[0] = 0x00u;
+        machine.cdrom.location[1] = 0x02u;
+        machine.cdrom.location[2] = 0x00u;
+        machine.cdrom.read_active = true;
+        machine.cdrom.request |= 0x80u;
+        machine.cdrom_sector_cycle_phase = 0u;
+
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_DPCR_ADDR, 0x00008000u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR,
+                               (1u << 23u) | (1u << 19u)));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x30u,
+                               0x00002000u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x34u,
+                               1024u)); /* request two sectors */
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x38u,
+                               0x11000000u));
+        assert(psx_machine_advance_system_cycles(
+            &machine, PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES));
+        assert(machine.dma.cdrom_words_transferred == 512u);
+        assert(machine.dma.cdrom_words_remaining == 512u);
+        assert(machine.dma.cdrom_request_active);
+        assert((machine.dma.channel[3].chcr & (1u << 24u)) != 0u);
+        assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) == 0u);
+
+        assert(psx_machine_advance_system_cycles(
+            &machine, PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES));
+        assert(!machine.cdrom.read_active);
+        assert(machine.cdrom.data_count == 0u);
+        assert(machine.dma.cdrom_words_transferred == 512u);
+        assert(machine.dma.cdrom_words_remaining == 512u);
+        assert(machine.dma.cdrom_request_active);
+        assert((machine.dma.channel[3].chcr & (1u << 24u)) != 0u);
+        assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) == 0u);
+        assert((machine.cdrom.interrupt_flags & (1u << 4u)) != 0u);
+
+        /* Software cancellation must retire the stalled DMA request. */
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x38u, 0u));
+        assert(!machine.dma.cdrom_request_active);
+        assert(machine.dma.cdrom_words_remaining == 0u);
+        assert((psx_dma_queued_mask(&machine.dma) & (1u << 3u)) == 0u);
+    }
+
     /* Timer 0 receives a rational GPU video clock, then the selected
      * horizontal-resolution divider. Both fractional phases survive batching.
      */
