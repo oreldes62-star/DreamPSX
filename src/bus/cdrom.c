@@ -268,6 +268,9 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         cdrom->location[0] = minute;
         cdrom->location[1] = second;
         cdrom->location[2] = frame;
+        cdrom->current_sector_valid = false;
+        cdrom->current_sector_mode = 0u;
+        cdrom->xa_subheader_valid = false;
         (void)push_response(cdrom, cdrom->drive_status);
         command_complete(cdrom, 3u);
         break;
@@ -560,6 +563,10 @@ void psx_cdrom_advance_cycles(PsxCdrom *cdrom, uint32_t cycles)
         cdrom->pending_command == 0x16u) {
         cdrom->drive_status &= (uint8_t)~0x20u;
         cdrom->drive_status |= 0x02u; /* stopped at the requested position */
+        cdrom->current_sector_mode = cdrom->disc.mounted &&
+            cdrom->disc.mode == PSX_DISC_MODE2_2352 ? 2u : 1u;
+        cdrom->current_sector_valid = true;
+        cdrom->xa_subheader_valid = false;
     } else if (cdrom->pending_command == 0x09u) {
         cdrom->read_active = false;
         cdrom->drive_status &= (uint8_t)~0x20u;
