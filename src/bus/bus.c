@@ -188,6 +188,16 @@ static bool bus_try_dma(PsxBus *bus)
     return transfer_ok;
 }
 
+bool psx_bus_retry_dma(PsxBus *bus)
+{
+    bool transfer_ok;
+    if (!bus || !bus->initialized) return false;
+    if (!bus->dma) return true;
+    transfer_ok = bus_try_dma(bus);
+    psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(bus->dma));
+    return transfer_ok;
+}
+
 bool psx_bus_write32(PsxBus *bus, uint32_t address, uint32_t value)
 {
     if (!bus || !bus->initialized) return false;
