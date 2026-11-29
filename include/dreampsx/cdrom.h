@@ -64,6 +64,11 @@ typedef struct {
     bool xa_subheader_valid;
     uint8_t xa_filter_file;
     uint8_t xa_filter_channel;
+    /* CD decoder audio matrix: ATV0..ATV3, active and pending copies. */
+    uint8_t audio_volume[4];
+    uint8_t audio_volume_pending[4];
+    bool audio_muted;
+    bool audio_adpcm_muted;
     PsxCdromXaStreamContext xa_streams[PSX_CDROM_XA_STREAM_CONTEXTS];
     uint8_t xa_stream_replace_index;
     int16_t xa_pcm_left[PSX_CDROM_XA_PCM_STORAGE_FRAMES];
