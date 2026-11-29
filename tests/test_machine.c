@@ -1403,10 +1403,6 @@ int main(void)
         uint16_t stat = 0u;
         uint16_t mask = 0u;
         const uint16_t gpu_dma_mask = (uint16_t)((1u << 1) | (1u << 3));
-        assert(psx_bus_write16(&machine.bus, PSX_IRQ_MASK_ADDR,
-                               gpu_dma_mask));
-        assert(psx_bus_read16(&machine.bus, PSX_IRQ_MASK_ADDR, &mask));
-        assert(mask == gpu_dma_mask);
         psx_irq_set_line(&machine.irq, 1u, true);
         psx_irq_set_line(&machine.irq, 3u, true);
         psx_machine_refresh_interrupts(&machine);
@@ -1414,6 +1410,16 @@ int main(void)
         assert((stat & gpu_dma_mask) == gpu_dma_mask);
         machine.cop0_status = PSX_COP0_STATUS_IEC | PSX_COP0_CAUSE_IP2;
         psx_machine_refresh_interrupts(&machine);
+        assert((machine.cop0_cause & PSX_COP0_CAUSE_IP2) == 0u);
+        assert(!psx_machine_interrupt_eligible(&machine));
+
+        /* I_STAT latches masked events; enabling them later asserts IP2. */
+        assert(psx_bus_write16(&machine.bus, PSX_IRQ_MASK_ADDR,
+                               gpu_dma_mask));
+        assert(psx_bus_read16(&machine.bus, PSX_IRQ_MASK_ADDR, &mask));
+        assert(mask == gpu_dma_mask);
+        psx_machine_refresh_interrupts(&machine);
+        assert((machine.cop0_cause & PSX_COP0_CAUSE_IP2) != 0u);
         assert(psx_machine_interrupt_eligible(&machine));
 
         assert(psx_bus_write16(&machine.bus, PSX_IRQ_STAT_ADDR,
