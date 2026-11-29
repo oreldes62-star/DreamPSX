@@ -163,47 +163,59 @@ static bool queue_xa_sector(PsxCdrom *cdrom)
         psx_xa_adpcm_reset(&next_state[0]);
         psx_xa_adpcm_reset(&next_state[1]);
     }
-    if (cdrom->xa_pcm_count >= PSX_CDROM_XA_PCM_QUEUE_FRAMES) {
-        ++cdrom->xa_dropped_sectors;
-        return true;
-    }
-
     if (format.bits_per_sample == 4u)
         frames = format.channels == 1u ? 4032u : 2016u;
     else if (format.bits_per_sample == 8u)
         frames = format.channels == 1u ? 2016u : 1008u;
 
-    if (frames > PSX_CDROM_XA_PCM_QUEUE_FRAMES - cdrom->xa_pcm_count ||
-        (cdrom->xa_pcm_count != 0u &&
-         cdrom->xa_pcm_sample_rate != format.sample_rate_hz)) {
-        ++cdrom->xa_dropped_sectors;
-        return true;
-    }
+    {
+        const bool queue_has_room =
+            frames <= PSX_CDROM_XA_PCM_QUEUE_FRAMES - cdrom->xa_pcm_count &&
+            (cdrom->xa_pcm_count == 0u ||
+             cdrom->xa_pcm_sample_rate == format.sample_rate_hz);
+        /* Decode overflow sectors into the reserved scratch tail. Even when
+         * PCM cannot be queued, predictor history must advance so the next
+         * sector of this stream starts from the correct ADPCM state.
+         */
+        int16_t *decode_left;
+        int16_t *decode_right;
+        if (queue_has_room) {
+            tail = ((size_t)cdrom->xa_pcm_head + cdrom->xa_pcm_count) %
+                   PSX_CDROM_XA_PCM_QUEUE_FRAMES;
+            decode_left = cdrom->xa_pcm_left + tail;
+            decode_right = cdrom->xa_pcm_right + tail;
+        } else {
+            tail = PSX_CDROM_XA_PCM_QUEUE_FRAMES;
+            decode_left = cdrom->xa_pcm_left + tail;
+            decode_right = cdrom->xa_pcm_right + tail;
+        }
+        if (!psx_xa_adpcm_decode_sector(
+                cdrom->sector_data, cdrom->data_count, &format, next_state,
+                decode_left, decode_right,
+                PSX_CDROM_XA_PCM_STORAGE_FRAMES - tail, &frames))
+            return false;
 
-    tail = ((size_t)cdrom->xa_pcm_head + cdrom->xa_pcm_count) %
-           PSX_CDROM_XA_PCM_QUEUE_FRAMES;
-    if (!psx_xa_adpcm_decode_sector(
-            cdrom->sector_data, cdrom->data_count, &format, next_state,
-            cdrom->xa_pcm_left + tail, cdrom->xa_pcm_right + tail,
-            PSX_CDROM_XA_PCM_STORAGE_FRAMES - tail, &frames))
-        return false;
-
-    /* The storage arrays include one sector of mirrored tail room, allowing
-       a contiguous decode even when the ring write wraps around. */
-    if (tail + frames > PSX_CDROM_XA_PCM_QUEUE_FRAMES) {
-        size_t wrapped = tail + frames - PSX_CDROM_XA_PCM_QUEUE_FRAMES;
-        memcpy(cdrom->xa_pcm_left,
-               cdrom->xa_pcm_left + PSX_CDROM_XA_PCM_QUEUE_FRAMES,
-               wrapped * sizeof(cdrom->xa_pcm_left[0]));
-        memcpy(cdrom->xa_pcm_right,
-               cdrom->xa_pcm_right + PSX_CDROM_XA_PCM_QUEUE_FRAMES,
-               wrapped * sizeof(cdrom->xa_pcm_right[0]));
-    }
-
-    if (cdrom->xa_pcm_count == 0u) {
-        cdrom->xa_pcm_sample_rate = format.sample_rate_hz;
-        cdrom->xa_audio_clock_rate_hz = format.sample_rate_hz;
-        cdrom->xa_audio_clock_phase = 0u;
+        if (queue_has_room) {
+            /* The storage arrays include one sector of mirrored tail room,
+             * allowing a contiguous decode even when the ring write wraps.
+             */
+            if (tail + frames > PSX_CDROM_XA_PCM_QUEUE_FRAMES) {
+                size_t wrapped = tail + frames - PSX_CDROM_XA_PCM_QUEUE_FRAMES;
+                memcpy(cdrom->xa_pcm_left,
+                       cdrom->xa_pcm_left + PSX_CDROM_XA_PCM_QUEUE_FRAMES,
+                       wrapped * sizeof(cdrom->xa_pcm_left[0]));
+                memcpy(cdrom->xa_pcm_right,
+                       cdrom->xa_pcm_right + PSX_CDROM_XA_PCM_QUEUE_FRAMES,
+                       wrapped * sizeof(cdrom->xa_pcm_right[0]));
+            }
+            if (cdrom->xa_pcm_count == 0u) {
+                cdrom->xa_pcm_sample_rate = format.sample_rate_hz;
+                cdrom->xa_audio_clock_rate_hz = format.sample_rate_hz;
+                cdrom->xa_audio_clock_phase = 0u;
+            }
+        } else {
+            ++cdrom->xa_dropped_sectors;
+        }
     }
     stream->file = cdrom->xa_subheader.file;
     stream->channel = cdrom->xa_subheader.channel;
@@ -211,7 +223,10 @@ static bool queue_xa_sector(PsxCdrom *cdrom)
     stream->decoder_state[0] = next_state[0];
     stream->decoder_state[1] = next_state[1];
     stream->valid = true;
-    cdrom->xa_pcm_count = (uint16_t)(cdrom->xa_pcm_count + frames);
+    if (frames <= PSX_CDROM_XA_PCM_QUEUE_FRAMES - cdrom->xa_pcm_count &&
+        (cdrom->xa_pcm_count == 0u ||
+         cdrom->xa_pcm_sample_rate == format.sample_rate_hz))
+        cdrom->xa_pcm_count = (uint16_t)(cdrom->xa_pcm_count + frames);
     return true;
 }
 
