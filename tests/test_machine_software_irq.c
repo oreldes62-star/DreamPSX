@@ -192,6 +192,37 @@ int main(void)
     assert(psx_machine_step(&machine));
     assert(psx_cpu_read_gpr(&machine.cpu, 10u) == PSX_COP0_PRID_R3000A);
 
+    /* BadVAddr is readable through MFC0 with the same delayed-transfer
+     * semantics as the other COP0 registers. A write to it is reserved. */
+    psx_machine_reset(&machine);
+    machine.cop0_badvaddr = 0xdeadbeefu;
+    assert(psx_bus_write32(&machine.bus, 0x280u, 0x40084000u)); /* MFC0 t0,BadVAddr */
+    assert(psx_bus_write32(&machine.bus, 0x284u, 0x24090000u)); /* ADDIU t1,t0,0 */
+    assert(psx_bus_write32(&machine.bus, 0x288u, 0x240a0000u)); /* ADDIU t2,t0,0 */
+    machine.cpu.pc = 0x280u;
+    machine.cpu.next_pc = 0x284u;
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0x12345678u);
+    assert(psx_machine_step(&machine));
+    assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 0x12345678u);
+    assert(psx_machine_step(&machine));
+    assert(psx_cpu_read_gpr(&machine.cpu, 9u) == 0x12345678u);
+    assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 0xdeadbeefu);
+    assert(psx_machine_step(&machine));
+    assert(psx_cpu_read_gpr(&machine.cpu, 10u) == 0xdeadbeefu);
+
+    psx_machine_reset(&machine);
+    machine.cop0_badvaddr = 0xdeadbeefu;
+    assert(psx_bus_write32(&machine.bus, 0x2a0u, 0x40884000u)); /* MTC0 t0,BadVAddr */
+    machine.cpu.pc = 0x2a0u;
+    machine.cpu.next_pc = 0x2a4u;
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0x01020304u);
+    assert(psx_machine_step(&machine));
+    assert(machine.cop0_epc == 0x2a0u);
+    assert(((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) >>
+            PSX_COP0_CAUSE_EXCCODE_SHIFT) == PSX_EXCEPTION_RESERVED_INSTRUCTION);
+    assert(machine.cop0_badvaddr == 0xdeadbeefu);
+    assert(machine.cpu.pc == 0x80000080u);
+
     free(vram);
     free(bios);
     free(ram);
