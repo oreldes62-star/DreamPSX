@@ -959,8 +959,10 @@ bool psx_cdrom_read8(PsxCdrom *cdrom, uint32_t address, uint8_t *value)
         }
         return true;
     case 3u:
-        *value = cdrom->index == 1u
-            ? (uint8_t)(cdrom->interrupt_flags | 0xe0u) : 0u;
+        if (cdrom->index == 0u || cdrom->index == 2u)
+            *value = (uint8_t)(cdrom->interrupt_enable | 0xe0u);
+        else
+            *value = (uint8_t)(cdrom->interrupt_flags | 0xe0u);
         return true;
     default:
         return false;
@@ -1005,6 +1007,10 @@ bool psx_cdrom_write8(PsxCdrom *cdrom, uint32_t address, uint8_t value)
         return true;
     case 3u:
         if (cdrom->index == 0u) {
+            /* HCHPCTL: host requests data-buffer reads/writes. */
+            cdrom->request = (uint8_t)(value & 0xe0u);
+        } else if (cdrom->index == 1u) {
+            /* HCLRCTL: acknowledge HC05 interrupt reasons and clear FIFO. */
             cdrom->interrupt_flags &= (uint8_t)~(value & 0x1fu);
             if ((value & 0x40u) != 0u) {
                 cdrom->parameter_head = 0u;
