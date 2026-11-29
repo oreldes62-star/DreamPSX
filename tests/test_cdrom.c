@@ -743,6 +743,55 @@ int main(void)
            cdrom.location[1] == 0x02u &&
            cdrom.location[2] == 0x15u);
 
+    /* SeekL and SeekP both acknowledge immediately with INT3, then
+     * complete asynchronously with INT2. Their fixed latency is explicitly
+     * an emulator approximation, not a measured hardware timing. */
+    psx_cdrom_reset(&cdrom);
+    assert(psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso)));
+    select_bank(&cdrom, 0u);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x05u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x15u));
+    assert(cdrom.pending_command == 0x15u);
+    assert(cdrom.command_cycles_remaining == PSX_CDROM_SEEK_APPROX_CYCLES);
+    assert((cdrom.interrupt_flags & (1u << 2u)) != 0u);
+    assert(!cdrom.read_active && cdrom.data_count == 0u);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
+    assert(value == cdrom.drive_status);
+    psx_cdrom_advance_cycles(&cdrom, PSX_CDROM_SEEK_APPROX_CYCLES - 1u);
+    assert(cdrom.pending_command == 0x15u);
+    assert((cdrom.interrupt_flags & (1u << 1u)) == 0u);
+    psx_cdrom_advance_cycles(&cdrom, 1u);
+    assert(cdrom.pending_command == 0u);
+    assert((cdrom.drive_status & 0x02u) != 0u);
+    assert((cdrom.interrupt_flags & (1u << 1u)) != 0u);
+    assert(cdrom.location[2] == 0x05u);
+
+    /* A second seek type uses the same deterministic timing model and
+     * leaves audio playback stopped until a future Play implementation. */
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x06u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x16u));
+    assert(cdrom.pending_command == 0x16u);
+    assert((cdrom.interrupt_flags & (1u << 2u)) != 0u);
+    psx_cdrom_advance_cycles(&cdrom, PSX_CDROM_SEEK_APPROX_CYCLES);
+    assert(cdrom.pending_command == 0u);
+    assert((cdrom.interrupt_flags & (1u << 1u)) != 0u);
+
+    /* Seeking outside the mounted image is rejected without scheduling a
+     * completion event or changing the requested location. */
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x06u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x10u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x15u));
+    assert(cdrom.pending_command == 0u);
+    assert((cdrom.drive_status & 0x01u) != 0u);
+    assert((cdrom.interrupt_flags & (1u << 4u)) != 0u);
+
     puts("cdrom tests passed");
     return 0;
 }
