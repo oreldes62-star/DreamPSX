@@ -651,6 +651,34 @@ static bool psx_machine_xa_pop_source(PsxMachine *machine,
     return true;
 }
 
+static void psx_machine_mix_cdrom_sample(PsxMachine *machine,
+                                               int16_t *block,
+                                               size_t frame,
+                                               int16_t cd_left,
+                                               int16_t cd_right,
+                                               bool adpcm)
+{
+    int32_t left, right, mixed;
+    if (!machine || !block || machine->cdrom.audio_muted ||
+        (adpcm && machine->cdrom.audio_adpcm_muted))
+        return;
+
+    left = ((int32_t)cd_left * machine->cdrom.audio_volume[0] +
+            (int32_t)cd_right * machine->cdrom.audio_volume[3]) / 128;
+    right = ((int32_t)cd_left * machine->cdrom.audio_volume[1] +
+             (int32_t)cd_right * machine->cdrom.audio_volume[2]) / 128;
+
+    mixed = (int32_t)block[frame * 2u] + left;
+    if (mixed > 32767) mixed = 32767;
+    if (mixed < -32768) mixed = -32768;
+    block[frame * 2u] = (int16_t)mixed;
+
+    mixed = (int32_t)block[frame * 2u + 1u] + right;
+    if (mixed > 32767) mixed = 32767;
+    if (mixed < -32768) mixed = -32768;
+    block[frame * 2u + 1u] = (int16_t)mixed;
+}
+
 bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
                               size_t *frames_queued)
 {
@@ -671,12 +699,10 @@ bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
             int16_t cdda[128u * PSX_AUDIO_CHANNEL_COUNT];
             const size_t cdda_frames = psx_cdrom_read_cdda_audio(
                 &machine->cdrom, cdda, rendered);
-            for (size_t i = 0u; i < cdda_frames * 2u; ++i) {
-                int32_t mixed = (int32_t)block[i] + (int32_t)cdda[i];
-                if (mixed > 32767) mixed = 32767;
-                if (mixed < -32768) mixed = -32768;
-                block[i] = (int16_t)mixed;
-            }
+            for (size_t frame = 0u; frame < cdda_frames; ++frame)
+                psx_machine_mix_cdrom_sample(
+                    machine, block, frame, cdda[frame * 2u],
+                    cdda[frame * 2u + 1u], false);
         }
         /* A source-rate transition is applied only after the previous
          * staged block has drained, so interpolation never bridges two XA
@@ -721,15 +747,9 @@ bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
                     sample_right += (int32_t)(
                         delta_right * machine->xa_resample_phase / 44100u);
                 }
-                for (size_t channel = 0u; channel < 2u; ++channel) {
-                    const int32_t sample = channel == 0u
-                        ? sample_left : sample_right;
-                    int32_t mixed =
-                        (int32_t)block[frame * 2u + channel] + sample;
-                    if (mixed > 32767) mixed = 32767;
-                    if (mixed < -32768) mixed = -32768;
-                    block[frame * 2u + channel] = (int16_t)mixed;
-                }
+                psx_machine_mix_cdrom_sample(
+                    machine, block, frame, (int16_t)sample_left,
+                    (int16_t)sample_right, true);
             }
             /* Do not advance the source clock until a look-ahead sample is
              * available; this prevents underruns from skipping XA data.
