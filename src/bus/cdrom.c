@@ -56,6 +56,55 @@ static void command_error(PsxCdrom *cdrom)
 }
 
 
+static void reset_cdda_audio(PsxCdrom *cdrom)
+{
+    cdrom->cdda_pcm_head = 0u;
+    cdrom->cdda_pcm_count = 0u;
+    cdrom->cdda_dropped_sectors = 0u;
+    cdrom->cdda_sector_cycle_phase = 0u;
+    cdrom->cdda_active = false;
+}
+
+static bool cdda_queue_sector(PsxCdrom *cdrom)
+{
+    int16_t samples[PSX_CDROM_CDDA_SECTOR_FRAMES * 2u];
+    size_t frames = 0u;
+    unsigned minute = (unsigned)(cdrom->location[0] >> 4u) * 10u + (unsigned)(cdrom->location[0] & 0x0fu);
+    unsigned second = (unsigned)(cdrom->location[1] >> 4u) * 10u + (unsigned)(cdrom->location[1] & 0x0fu);
+    unsigned frame = (unsigned)(cdrom->location[2] >> 4u) * 10u + (unsigned)(cdrom->location[2] & 0x0fu);
+    unsigned absolute = minute * 60u * 75u + second * 75u + frame;
+    size_t lba, tail;
+    PsxDiscTrackMode mode;
+    if (absolute < 150u) return false;
+    lba = absolute - 150u;
+    if (!psx_disc_get_track_mode(&cdrom->disc, lba, &mode) || mode != PSX_DISC_AUDIO_2352)
+        return false;
+    if (cdrom->cdda_pcm_count > PSX_CDROM_CDDA_QUEUE_FRAMES - PSX_CDROM_CDDA_SECTOR_FRAMES) {
+        ++cdrom->cdda_dropped_sectors;
+    } else {
+        if (!psx_cdrom_read_cdda_sector(cdrom, lba, samples, PSX_CDROM_CDDA_SECTOR_FRAMES, &frames) ||
+            frames != PSX_CDROM_CDDA_SECTOR_FRAMES) return false;
+        tail = ((size_t)cdrom->cdda_pcm_head + cdrom->cdda_pcm_count) % PSX_CDROM_CDDA_QUEUE_FRAMES;
+        for (size_t i = 0u; i < frames; ++i) {
+            const size_t slot = (tail + i) % PSX_CDROM_CDDA_QUEUE_FRAMES;
+            cdrom->cdda_pcm[slot * 2u] = samples[i * 2u];
+            cdrom->cdda_pcm[slot * 2u + 1u] = samples[i * 2u + 1u];
+        }
+        cdrom->cdda_pcm_count = (uint16_t)(cdrom->cdda_pcm_count + frames);
+    }
+    {
+        unsigned next = absolute + 1u;
+        unsigned mm = next / (60u * 75u);
+        unsigned ss = (next / 75u) % 60u;
+        unsigned ff = next % 75u;
+        if (mm > 99u) return false;
+        cdrom->location[0] = (uint8_t)(((mm / 10u) << 4u) | (mm % 10u));
+        cdrom->location[1] = (uint8_t)(((ss / 10u) << 4u) | (ss % 10u));
+        cdrom->location[2] = (uint8_t)(((ff / 10u) << 4u) | (ff % 10u));
+    }
+    return true;
+}
+
 static void reset_xa_audio(PsxCdrom *cdrom)
 {
     psx_xa_adpcm_reset(&cdrom->xa_decoder_state[0]);
@@ -252,6 +301,63 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         (void)push_response(cdrom, cdrom->drive_status);
         command_complete(cdrom, 3u);
         break;
+    case 0x03u: { /* Play: begin CD-DA at current position or selected track. */
+        size_t start_lba;
+        PsxDiscTrackMode track_mode;
+        if (!cdrom->disc.mounted || cdrom->pending_command != 0u ||
+            cdrom->parameter_count > 1u) {
+            command_error(cdrom);
+            break;
+        }
+        if (cdrom->parameter_count == 1u) {
+            uint8_t requested_track;
+            if (!pop_parameter(cdrom, &requested_track) ||
+                !bcd_valid(requested_track, 99u)) {
+                command_error(cdrom);
+                break;
+            }
+            requested_track = (uint8_t)((requested_track >> 4u) * 10u + (requested_track & 0x0fu));
+            if (requested_track == 0u || requested_track > cdrom->disc.track_count ||
+                cdrom->disc.tracks[requested_track - 1u].number != requested_track) {
+                command_error(cdrom);
+                break;
+            }
+            start_lba = cdrom->disc.tracks[requested_track - 1u].start_lba;
+            {
+                unsigned absolute = (unsigned)(start_lba + 150u);
+                unsigned mm = absolute / (60u * 75u);
+                unsigned ss = (absolute / 75u) % 60u;
+                unsigned ff = absolute % 75u;
+                if (mm > 99u) { command_error(cdrom); break; }
+                cdrom->location[0] = (uint8_t)(((mm / 10u) << 4u) | (mm % 10u));
+                cdrom->location[1] = (uint8_t)(((ss / 10u) << 4u) | (ss % 10u));
+                cdrom->location[2] = (uint8_t)(((ff / 10u) << 4u) | (ff % 10u));
+            }
+        } else {
+            unsigned absolute =
+                ((unsigned)(cdrom->location[0] >> 4u) * 10u + (unsigned)(cdrom->location[0] & 0x0fu)) * 60u * 75u +
+                ((unsigned)(cdrom->location[1] >> 4u) * 10u + (unsigned)(cdrom->location[1] & 0x0fu)) * 75u +
+                (unsigned)(cdrom->location[2] >> 4u) * 10u + (unsigned)(cdrom->location[2] & 0x0fu);
+            if (absolute < 150u) { command_error(cdrom); break; }
+            start_lba = absolute - 150u;
+        }
+        if (!psx_disc_get_track_mode(&cdrom->disc, start_lba, &track_mode) ||
+            track_mode != PSX_DISC_AUDIO_2352) {
+            command_error(cdrom);
+            break;
+        }
+        cdrom->read_active = false;
+        cdrom->data_count = 0u;
+        cdrom->current_sector_valid = false;
+        cdrom->current_sector_mode = 0u;
+        reset_cdda_audio(cdrom);
+        cdrom->cdda_active = true;
+        cdrom->drive_status &= (uint8_t)~0x21u;
+        cdrom->drive_status |= 0x80u;
+        (void)push_response(cdrom, cdrom->drive_status);
+        command_complete(cdrom, 3u);
+        break;
+    }
     case 0x02u: { /* Setloc: three BCD MSF bytes. */
         uint8_t minute;
         uint8_t second;
@@ -315,6 +421,7 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
                 ? PSX_CDROM_STOP_DOUBLE_CYCLES
                 : PSX_CDROM_STOP_NORMAL_CYCLES;
         }
+        cdrom->cdda_active = false;
         cdrom->pending_command = command;
         cdrom->command_cycles_remaining = delay;
         (void)push_response(cdrom, cdrom->drive_status);
@@ -407,6 +514,7 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
          * commands can move the logical head within that track; real CD-DA
          * Subchannel-Q seeking remains outside this backend's capabilities. */
         cdrom->read_active = false;
+        cdrom->cdda_active = false;
         cdrom->data_index = 0u;
         cdrom->data_count = 0u;
         cdrom->current_sector_mode = 0u;
@@ -502,6 +610,7 @@ void psx_cdrom_reset(PsxCdrom *cdrom)
     cdrom->xa_filter_file = 0u;
     cdrom->xa_filter_channel = 0u;
     reset_xa_audio(cdrom);
+    reset_cdda_audio(cdrom);
     cdrom->pending_command = 0u;
     cdrom->command_cycles_remaining = 0u;
     cdrom->location[0] = 0u;
@@ -675,6 +784,40 @@ bool psx_cdrom_read_cdda_sector(const PsxCdrom *cdrom, size_t lba,
     }
     *frames_read = PSX_CDROM_CDDA_SECTOR_FRAMES;
     return true;
+}
+
+void psx_cdrom_advance_cdda_cycles(PsxCdrom *cdrom, uint32_t cycles)
+{
+    uint64_t phase;
+    if (!cdrom || !cdrom->initialized || !cdrom->cdda_active) return;
+    phase = (uint64_t)cdrom->cdda_sector_cycle_phase + cycles;
+    while (phase >= PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES) {
+        phase -= PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES;
+        if (!cdda_queue_sector(cdrom)) {
+            cdrom->cdda_active = false;
+            cdrom->drive_status &= (uint8_t)~0x80u;
+            cdrom->drive_status |= 0x02u;
+            break;
+        }
+    }
+    cdrom->cdda_sector_cycle_phase = (uint32_t)phase;
+}
+
+size_t psx_cdrom_read_cdda_audio(PsxCdrom *cdrom, int16_t *interleaved_stereo,
+                                 size_t frame_capacity)
+{
+    size_t count;
+    if (!cdrom || !cdrom->initialized || (!interleaved_stereo && frame_capacity != 0u))
+        return 0u;
+    count = frame_capacity < cdrom->cdda_pcm_count ? frame_capacity : cdrom->cdda_pcm_count;
+    for (size_t i = 0u; i < count; ++i) {
+        const size_t slot = ((size_t)cdrom->cdda_pcm_head + i) % PSX_CDROM_CDDA_QUEUE_FRAMES;
+        interleaved_stereo[i * 2u] = cdrom->cdda_pcm[slot * 2u];
+        interleaved_stereo[i * 2u + 1u] = cdrom->cdda_pcm[slot * 2u + 1u];
+    }
+    cdrom->cdda_pcm_head = (uint16_t)(((size_t)cdrom->cdda_pcm_head + count) % PSX_CDROM_CDDA_QUEUE_FRAMES);
+    cdrom->cdda_pcm_count = (uint16_t)(cdrom->cdda_pcm_count - count);
+    return count;
 }
 
 bool psx_cdrom_read_data32(PsxCdrom *cdrom, uint32_t *value)
