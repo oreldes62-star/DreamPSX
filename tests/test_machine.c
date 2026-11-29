@@ -1314,7 +1314,7 @@ int main(void)
     assert(machine.cpu.pc == 0x80000000u);
     assert(!machine.cpu.delay_slot_pending);
     assert((machine.cop0_status & PSX_COP0_STATUS_IEC) != 0u);
-    assert((machine.cop0_status & PSX_COP0_STATUS_KUc) == 0u);
+    assert((machine.cop0_status & PSX_COP0_STATUS_KUC) == 0u);
 
     /* Clear the latched source before testing unrelated synchronous faults. */
     psx_irq_set_line(&machine.irq, 2u, false);
