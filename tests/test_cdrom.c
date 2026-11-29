@@ -283,7 +283,7 @@ int main(void)
             for (unsigned j = 1u; j <= 10u; ++j) sector[j] = 0xffu;
             sector[15] = 2u;
             sector[16] = 1u; sector[17] = 0u;
-            sector[18] = 0u; sector[19] = 0u;
+            sector[18] = 0x20u; sector[19] = 0u;
             memcpy(sector + 20u, sector + 16u, 4u);
             sector[24] = (uint8_t)(0x70u + i);
         }
@@ -296,11 +296,11 @@ int main(void)
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
-        assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+        assert(cdrom.data_count == PSX_DISC_SECTOR_FORM2_DATA_SIZE);
         assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, &value));
         assert(value == 0x72u);
-        /* Drain remaining sector bytes before issuing GetlocP. */
-        for (i = 1u; i < PSX_CDROM_SECTOR_SIZE; ++i)
+        /* Drain remaining sector bytes before issuing metadata commands. */
+        for (i = 1u; i < PSX_DISC_SECTOR_FORM2_DATA_SIZE; ++i)
             assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, &value));
         select_bank(&cdrom, 0u);
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x11u));
@@ -312,6 +312,19 @@ int main(void)
                 assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u,
                                        &value));
                 assert(value == expected_multi_locp[i]);
+            }
+        }
+        /* GetlocL reports the mode and XA subheader from track 2, not
+         * the first track's MODE1 format. */
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x10u));
+        {
+            static const uint8_t expected_multi_locl[8] = {
+                0x00u, 0x02u, 0x02u, 0x02u, 0x01u, 0x00u, 0x20u, 0x00u
+            };
+            for (i = 0u; i < sizeof(expected_multi_locl); ++i) {
+                assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u,
+                                       &value));
+                assert(value == expected_multi_locl[i]);
             }
         }
         psx_cdrom_unmount(&cdrom);
