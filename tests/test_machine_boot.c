@@ -53,10 +53,14 @@ int main(void) {
   memcpy(raw + 16u, iso_image + (size_t)sector * PSX_ISO9660_SECTOR_SIZE,
          PSX_ISO9660_SECTOR_SIZE);
  }
- /* Known instruction at the BIOS reset vector for the BIOS-led path test. */
- put32(bios,0u,0x2402002au); /* addiu v0, zero, 42 */
- /* Synthetic BIOS instruction used to prove reset-vector fetch and execute. */
- put32(bios,0u,0x2402002au); /* addiu v0, zero, 42 */
+ /* Synthetic BIOS program: exercise I_MASK through CPU bus loads/stores. */
+ put32(bios,0u,0x3c081f80u); /* lui t0, 0x1f80 */
+ put32(bios,4u,0x35081074u); /* ori t0, t0, 0x1074 (I_MASK) */
+ put32(bios,8u,0x24090004u); /* addiu t1, zero, 4 */
+ put32(bios,12u,0xad090000u); /* sw t1, 0(t0) */
+ put32(bios,16u,0x8d0a0000u); /* lw t2, 0(t0) */
+ put32(bios,20u,0x3c0b8001u); /* lui t3, 0x8001 */
+ put32(bios,24u,0xad6a0000u); /* sw t2, 0(t3) */
  assert(psx_machine_init(&machine,ram,sizeof(ram),bios,sizeof(bios),vram,1024u*512u));
  assert(psx_machine_boot_from_cue(&machine,cue,sizeof(cue)-1u,
                                   raw_disc,sizeof(raw_disc),&config));
@@ -107,11 +111,17 @@ int main(void) {
  assert(reader_machine.cpu.next_pc==PSX_CPU_RESET_PC+4u);
  { uint32_t reset_instruction=0u;
    assert(psx_bus_read32(&reader_machine.bus,PSX_CPU_RESET_PC,&reset_instruction));
-   assert(reset_instruction==0x2402002au);
+   assert(reset_instruction==0x3c081f80u);
  }
- assert(psx_machine_step(&reader_machine));
- assert(psx_cpu_read_gpr(&reader_machine.cpu,2u)==42u);
- assert(reader_machine.cpu.pc==PSX_CPU_RESET_PC+4u);
+ /* Execute the synthetic BIOS stub through the real CPU and MMIO bus. */
+ for (unsigned step=0u; step<7u; ++step)
+   assert(psx_machine_step(&reader_machine));
+ assert(reader_machine.irq.mask==0x0004u);
+ assert(psx_cpu_read_gpr(&reader_machine.cpu,10u)==0x0004u);
+ { uint32_t bios_result=0u;
+   assert(psx_bus_read32(&reader_machine.bus,0x80010000u,&bios_result));
+   assert(bios_result==0x0004u);
+ }
  puts("machine CUE and random-access file-backed boot tests: OK");
  return 0;
 }
