@@ -765,7 +765,7 @@ int main(void)
      * against the previous format or use the previous source clock.
      */
     {
-        int16_t output[4] = {0};
+        int16_t output[6] = {0};
         size_t queued = 0u;
         psx_machine_reset(&machine);
         machine.xa_resample_count = 1u;
@@ -785,11 +785,12 @@ int main(void)
         machine.cdrom.xa_pcm_left[1] = 8000;
         machine.cdrom.xa_pcm_right[0] = -4000;
         machine.cdrom.xa_pcm_right[1] = -8000;
-        assert(psx_machine_render_audio(&machine, 2u, &queued));
-        assert(queued == 2u);
-        assert(psx_machine_read_audio(&machine, output, 2u) == 2u);
+        assert(psx_machine_render_audio(&machine, 3u, &queued));
+        assert(queued == 3u);
+        assert(psx_machine_read_audio(&machine, output, 3u) == 3u);
         assert(output[0] == 1000 && output[1] == -1000);
-        assert(output[2] == 4000 && output[3] == -4000);
+        assert(output[2] == 1428 && output[3] == -1428);
+        assert(output[4] == 4000 && output[5] == -4000);
         assert(machine.xa_resample_rate_hz == 37800u);
         assert(machine.xa_resample_phase == 0u);
         assert(machine.xa_resample_stage_rate_hz == 37800u);
