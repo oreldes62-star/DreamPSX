@@ -427,6 +427,7 @@ bool psx_cdrom_advance_sector(PsxCdrom *cdrom)
         cdrom->read_active = false;
         cdrom->drive_status |= 0x01u;
         cdrom->drive_status &= (uint8_t)~0x20u;
+        (void)push_response(cdrom, cdrom->drive_status);
         command_complete(cdrom, 5u);
         return false;
     }
