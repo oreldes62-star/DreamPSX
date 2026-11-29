@@ -426,6 +426,7 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
     /* CD-ROM command completion, XA audio and sector cadence share the PS1 clock. */
     psx_cdrom_advance_cycles(&machine->cdrom, cycles);
     psx_cdrom_advance_xa_audio_cycles(&machine->cdrom, cycles);
+    psx_cdrom_advance_cdda_cycles(&machine->cdrom, cycles);
     psx_irq_set_line(&machine->irq, 2u,
                      psx_cdrom_irq_output(&machine->cdrom));
     psx_machine_refresh_interrupts(machine);
@@ -624,6 +625,17 @@ bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
         if (!psx_spu_mix_block(&machine->spu, block, chunk, &rendered) ||
             rendered != chunk)
             return false;
+        {
+            int16_t cdda[128u * PSX_AUDIO_CHANNEL_COUNT];
+            const size_t cdda_frames = psx_cdrom_read_cdda_audio(
+                &machine->cdrom, cdda, rendered);
+            for (size_t i = 0u; i < cdda_frames * 2u; ++i) {
+                int32_t mixed = (int32_t)block[i] + (int32_t)cdda[i];
+                if (mixed > 32767) mixed = 32767;
+                if (mixed < -32768) mixed = -32768;
+                block[i] = (int16_t)mixed;
+            }
+        }
         queued += psx_audio_buffer_write(&machine->audio_output, block,
                                          rendered);
         frame_count -= rendered;
