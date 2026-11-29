@@ -475,7 +475,6 @@ int main(void)
     for (i = 0u; i < PSX_CDROM_FIFO_CAPACITY; ++i)
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x01u));
     assert(cdrom.response_count == PSX_CDROM_FIFO_CAPACITY);
-    assert(!psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value) == false);
     for (i = 0u; i < PSX_CDROM_FIFO_CAPACITY; ++i) {
         assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
         assert(value == cdrom.drive_status);
