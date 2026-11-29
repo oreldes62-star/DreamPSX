@@ -415,7 +415,7 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         command_complete(cdrom, 3u);
         break;
     }
-    case 0x11u: /* GetlocP: synthesized Q position for the mounted single data track. */
+    case 0x11u: /* GetlocP: synthesized Q position for mounted data tracks. */
         if (!cdrom->current_sector_valid ||
             cdrom->response_count > PSX_CDROM_FIFO_CAPACITY - 8u ||
             !bcd_valid(cdrom->location[0], 99u) ||
@@ -430,19 +430,28 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
                                  (unsigned)(cdrom->location[1] & 0x0fu)) * 75u +
                                 (unsigned)(cdrom->location[2] >> 4u) * 10u +
                                 (unsigned)(cdrom->location[2] & 0x0fu);
-            unsigned relative = absolute >= 150u ? absolute - 150u : 0u;
-            unsigned rel_min = relative / (60u * 75u);
-            unsigned rel_sec = (relative / 75u) % 60u;
-            unsigned rel_frame = relative % 75u;
+            unsigned disc_lba = absolute >= 150u ? absolute - 150u : 0u;
+            size_t track_lba = 0u;
+            uint8_t track_number = 0u;
+            unsigned rel_min, rel_sec, rel_frame;
             unsigned abs_min = absolute / (60u * 75u);
             unsigned abs_sec = (absolute / 75u) % 60u;
             unsigned abs_frame = absolute % 75u;
-            if (abs_min > 99u || rel_min > 99u) {
+            if (abs_min > 99u ||
+                !psx_disc_get_track_position(&cdrom->disc, disc_lba,
+                                             &track_number, &track_lba)) {
+                command_error(cdrom);
+                break;
+            }
+            rel_min = (unsigned)(track_lba / (60u * 75u));
+            rel_sec = (unsigned)((track_lba / 75u) % 60u);
+            rel_frame = (unsigned)(track_lba % 75u);
+            if (rel_min > 99u || track_number == 0u) {
                 command_error(cdrom);
                 break;
             }
 #define PSX_CDROM_TO_BCD(v) ((uint8_t)((((v) / 10u) << 4u) | ((v) % 10u)))
-            (void)push_response(cdrom, 0x01u); /* track 1 */
+            (void)push_response(cdrom, PSX_CDROM_TO_BCD(track_number));
             (void)push_response(cdrom, 0x01u); /* index 1 */
             (void)push_response(cdrom, PSX_CDROM_TO_BCD(rel_min));
             (void)push_response(cdrom, PSX_CDROM_TO_BCD(rel_sec));
