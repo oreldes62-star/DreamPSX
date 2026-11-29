@@ -87,6 +87,12 @@ int main(void) {
  put32(bios,108u,0xad090004u); /* sw t1, 4(t0): BCR */
  put32(bios,112u,0x3c091100u); /* lui t1, 0x1100 */
  put32(bios,116u,0xad090008u); /* sw t1, 8(t0): CHCR start + trigger */
+ /* BIOS issues ReadN after Setloc has completed. */
+ put32(bios,120u,0x3c081f80u); /* lui t0, 0x1f80 */
+ put32(bios,124u,0x35081800u); /* ori t0, t0, 0x1800 */
+ put32(bios,128u,0xa1000000u); /* sb zero, 0(t0): select bank 0 */
+ put32(bios,132u,0x24090006u); /* addiu t1, zero, 6 (ReadN) */
+ put32(bios,136u,0xa1090001u); /* sb t1, 1(t0): issue ReadN */
 
  assert(psx_machine_init(&machine,ram,sizeof(ram),bios,sizeof(bios),vram,1024u*512u));
  assert(psx_machine_boot_from_cue(&machine,cue,sizeof(cue)-1u,
@@ -141,14 +147,34 @@ int main(void) {
    assert(reset_instruction==0x3c081f80u);
  }
  /* Execute the synthetic BIOS stub through the real CPU and MMIO bus. */
- for (unsigned step=0u; step<30u; ++step)
+ /* Let the BIOS-issued Setloc seek finish before ReadN. */
+ for (unsigned step=0u; step<19u; ++step)
    assert(psx_machine_step(&reader_machine));
+ assert(reader_machine.cdrom.pending_command==0x15u);
+ assert(psx_machine_advance_system_cycles(
+     &reader_machine, PSX_CDROM_SEEK_APPROX_CYCLES));
+ assert(reader_machine.cdrom.pending_command==0u);
+ for (unsigned step=19u; step<35u; ++step)
+   assert(psx_machine_step(&reader_machine));
+ assert(reader_machine.cdrom.read_active);
+ assert(psx_machine_advance_system_cycles(
+     &reader_machine, PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES));
  assert(reader_machine.irq.mask==0x0004u);
  assert(reader_machine.dma.dpcr==0x00008000u);
  assert(reader_machine.dma.channel[3].madr==0x00002000u);
  assert(reader_machine.dma.channel[3].bcr==512u);
  assert(reader_machine.dma.channel[3].chcr==0x11000000u);
- assert((psx_dma_queued_mask(&reader_machine.dma)&(1u<<3u))!=0u);
+ assert(!reader_machine.cdrom.read_active);
+ assert(reader_machine.dma.cdrom_words_transferred==512u);
+ assert(reader_machine.dma.cdrom_words_remaining==0u);
+ assert(!reader_machine.dma.cdrom_request_active);
+ assert((psx_dma_queued_mask(&reader_machine.dma)&(1u<<3u))==0u);
+ { uint32_t first_word=0u, last_word=0u;
+   assert(psx_memory_read32(&reader_machine.memory,0x2000u,&first_word));
+   assert(psx_memory_read32(&reader_machine.memory,0x27fcu,&last_word));
+   assert(first_word==0x78563412u);
+   assert(last_word==0u);
+ }
  assert(psx_cpu_read_gpr(&reader_machine.cpu,10u)==0x0004u);
  { uint32_t bios_result=0u;
    uint16_t irq_status=0u;
