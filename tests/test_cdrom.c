@@ -574,6 +574,37 @@ int main(void)
     assert((cdrom.request & 0x80u) == 0u);
     assert((cdrom.drive_status & 0x02u) == 0u);
 
+    /* Continuous ReadN advances MSF exactly once after the current sector
+     * is fully consumed, then exposes the next sector's first bytes. */
+    psx_cdrom_reset(&cdrom);
+    assert(psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso)));
+    select_bank(&cdrom, 0u);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+    select_bank(&cdrom, 2u);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+    select_bank(&cdrom, 0u);
+    for (i = 0u; i < PSX_CDROM_SECTOR_SIZE; ++i) {
+        assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, &value));
+        assert(value == (uint8_t)i);
+    }
+    assert(cdrom.data_count == 0u);
+    assert(psx_cdrom_advance_sector(&cdrom));
+    assert(cdrom.location[0] == 0x00u);
+    assert(cdrom.location[1] == 0x02u);
+    assert(cdrom.location[2] == 0x01u);
+    assert(cdrom.data_index == 0u);
+    assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+    for (i = 0u; i < 4u; ++i) {
+        assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, &value));
+        assert(value == (uint8_t)(0x40u + i));
+    }
+    assert(cdrom.data_index == 4u);
+    assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE - 4u);
+
     puts("cdrom tests passed");
     return 0;
 }
