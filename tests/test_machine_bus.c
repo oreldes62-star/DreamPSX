@@ -165,6 +165,27 @@ int main(void)
         assert(event.payload_words == 512u);
     }
 
+    /* A DMA3 request armed while the data FIFO is empty must release
+     * the bus, remain queued, and resume automatically when the next sector
+     * arrives. The first sector above was drained by DMA3. */
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR,
+                           (1u << 23u) | (1u << 19u) | (1u << 27u)));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010b0u, 0x00002000u));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010b4u, 512u));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010b8u, 0x11000000u));
+    assert((psx_dma_active_mask(&machine.dma) & (1u << 3u)) == 0u);
+    assert((psx_dma_queued_mask(&machine.dma) & (1u << 3u)) != 0u);
+    assert((machine.dma.channel[3].chcr & (1u << 24u)) != 0u);
+    assert((machine.dma.dicr & (1u << 27u)) == 0u);
+    assert(psx_machine_cdrom_advance_sector(&machine));
+    assert(machine.cdrom.data_count == 0u);
+    assert(psx_dma_cdrom_words_transferred(&machine.dma) == 1024u);
+    assert((psx_dma_queued_mask(&machine.dma) & (1u << 3u)) == 0u);
+    assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
+    assert((machine.dma.dicr & (1u << 27u)) != 0u);
+    assert(psx_bus_read32(&machine.bus, 0x00002000u, &word));
+    assert(word == 0x43424140u);
+
     /* CD-ROM sector cadence is now driven by the PS1 system clock:
      * 150 sectors/s at double speed, independent of cycle-call chunking. */
     assert(psx_machine_advance_system_cycles(
