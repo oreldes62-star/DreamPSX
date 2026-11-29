@@ -290,6 +290,54 @@ static void test_mixed_timer_clock_batch_invariance(void)
     free(bulk_ram);
 }
 
+static void test_timer_toggle_irq_edges(PsxMachine *machine)
+{
+    const uint32_t timer2 = PSX_TIMER_BASE_ADDR + 2u * PSX_TIMER_STRIDE;
+    const uint16_t irq_bit = (uint16_t)(1u << 6u);
+    const uint16_t mode = (uint16_t)(
+        PSX_TIMER_MODE_IRQ_TARGET | PSX_TIMER_MODE_IRQ_REPEAT |
+        PSX_TIMER_MODE_IRQ_TOGGLE);
+
+    psx_machine_reset(machine);
+    assert(psx_bus_write16(&machine->bus, PSX_IRQ_MASK_ADDR, irq_bit));
+    assert(psx_bus_write16(&machine->bus, timer2 + 8u, 1u));
+    assert(psx_bus_write16(&machine->bus, timer2 + 4u, mode));
+
+    /* Each target match toggles the timer output. I_STAT latches only the
+     * low-to-high edge, and its W0C acknowledgement is independent.
+     */
+    assert(psx_machine_timer_advance_clock(
+        machine, 2u, PSX_TIMER_CLOCK_SYSTEM, 1u));
+    assert(machine->timers.timer[2].irq_toggle_state);
+    assert((psx_irq_read_stat(&machine->irq) & irq_bit) != 0u);
+
+    assert(psx_bus_write16(&machine->bus, PSX_IRQ_STAT_ADDR,
+                           (uint16_t)~irq_bit));
+    assert((psx_irq_read_stat(&machine->irq) & irq_bit) == 0u);
+
+    assert(psx_machine_timer_advance_clock(
+        machine, 2u, PSX_TIMER_CLOCK_SYSTEM, 1u));
+    assert(!machine->timers.timer[2].irq_toggle_state);
+    assert((psx_irq_read_stat(&machine->irq) & irq_bit) == 0u);
+
+    assert(psx_machine_timer_advance_clock(
+        machine, 2u, PSX_TIMER_CLOCK_SYSTEM, 1u));
+    assert(machine->timers.timer[2].irq_toggle_state);
+    assert((psx_irq_read_stat(&machine->irq) & irq_bit) != 0u);
+
+    /* A batched pair of events returns the toggle output to its starting
+     * level but still contains a rising edge that must latch I_STAT.
+     */
+    psx_machine_reset(machine);
+    assert(psx_bus_write16(&machine->bus, PSX_IRQ_MASK_ADDR, irq_bit));
+    assert(psx_bus_write16(&machine->bus, timer2 + 8u, 1u));
+    assert(psx_bus_write16(&machine->bus, timer2 + 4u, mode));
+    assert(psx_machine_timer_advance_clock(
+        machine, 2u, PSX_TIMER_CLOCK_SYSTEM, 2u));
+    assert(!machine->timers.timer[2].irq_toggle_state);
+    assert((psx_irq_read_stat(&machine->irq) & irq_bit) != 0u);
+}
+
 static void test_timer_irq_mmio_round_trip(PsxMachine *machine)
 {
     const uint16_t irq_mask = (uint16_t)(
@@ -347,6 +395,7 @@ int main(void)
     test_shared_clock_batch_invariance();
     test_mixed_timer_clock_batch_invariance();
     test_timer_irq_mmio_round_trip(&machine);
+    test_timer_toggle_irq_edges(&machine);
     test_timer2_div8_instruction_boundaries(&machine);
 
     /* Timer 1 synchronization is driven by VBlank, while its selected
