@@ -138,6 +138,23 @@ int main(void)
     assert(machine.cop0_epc == 4u);
     assert(psx_cpu_read_gpr(&machine.cpu, 11u) == 0u);
 
+    /* MTC0 Cause can assert software IP1; the machine samples it at the
+     * next instruction boundary, before the following instruction runs. */
+    psx_machine_reset(&machine);
+    assert(psx_bus_write32(&machine.bus, 0x100u, 0x40886800u)); /* MTC0 t0,Cause */
+    assert(psx_bus_write32(&machine.bus, 0x104u, 0x240b000bu)); /* ADDIU t3,zero,11 */
+    machine.cpu.pc = 0x100u;
+    machine.cpu.next_pc = 0x104u;
+    machine.cop0_status = PSX_COP0_STATUS_IEC | (1u << 9u);
+    psx_cpu_write_gpr(&machine.cpu, 8u, (1u << 9u));
+    assert(psx_machine_step(&machine));
+    assert((machine.cop0_cause & (1u << 9u)) != 0u);
+    assert(machine.cpu.pc == 0x104u && machine.cpu.next_pc == 0x108u);
+    assert(psx_machine_step(&machine));
+    assert(machine.cop0_epc == 0x104u);
+    assert(machine.cpu.pc == 0x80000080u);
+    assert(psx_cpu_read_gpr(&machine.cpu, 11u) == 0u);
+
     free(vram);
     free(bios);
     free(ram);
