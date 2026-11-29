@@ -72,51 +72,54 @@ int main(void) {
  put32(bios,40u,0xa1090000u); /* sb t1, 0(t0): select bank 0 */
  put32(bios,44u,0x24090000u); /* addiu t1, zero, 0 (minute) */
  put32(bios,48u,0xa1090002u); /* sb t1, 2(t0): parameter */
- put32(bios,52u,0x24090002u); /* addiu t1, zero, 2 (second) */
+ put32(bios,52u,0x24090001u); /* addiu t1, zero, 1 (second) */
  put32(bios,56u,0xa1090002u); /* sb t1, 2(t0): parameter */
- put32(bios,60u,0x24090000u); /* addiu t1, zero, 0 (frame) */
+ put32(bios,60u,0x24090074u); /* addiu t1, zero, 0x74 (frame 74) */
  put32(bios,64u,0xa1090002u); /* sb t1, 2(t0): parameter */
  put32(bios,68u,0x24090002u); /* addiu t1, zero, 2 (Setloc) */
  put32(bios,72u,0xa1090001u); /* sb t1, 1(t0): issue command */
 
+ /* BIOS starts SeekL at the Setloc address before preparing DMA3. */
+ put32(bios,76u,0x24090015u); /* addiu t1, zero, 0x15 (SeekL) */
+ put32(bios,80u,0xa1090001u); /* sb t1, 1(t0): issue SeekL */
  /* BIOS programs DMA3 for a two-sector CD-ROM transfer. */
- put32(bios,76u,0x3c081f80u); /* lui t0, 0x1f80 */
- put32(bios,80u,0x350810f0u); /* ori t0, t0, 0x10f0 (DPCR) */
- put32(bios,84u,0x34098000u); /* ori t1, zero, 0x8000 (enable DMA3) */
- put32(bios,88u,0xad090000u); /* sw t1, 0(t0): DPCR */
- put32(bios,92u,0x25080004u); /* addiu t0, t0, 4: DICR */
- put32(bios,96u,0x3c090088u); /* lui t1, 0x0088: master + DMA3 IRQ */
- put32(bios,100u,0xad090000u); /* sw t1, 0(t0): enable DMA3 IRQ */
- put32(bios,104u,0x2508ffbcu); /* addiu t0, t0, -68: DMA3 regs */
- put32(bios,108u,0x34092000u); /* ori t1, zero, 0x2000 (RAM destination) */
- put32(bios,112u,0xad090000u); /* sw t1, 0(t0): MADR */
- put32(bios,116u,0x24090400u); /* addiu t1, zero, 1024 words */
- put32(bios,120u,0xad090004u); /* sw t1, 4(t0): BCR */
- put32(bios,124u,0x3c091100u); /* lui t1, 0x1100 */
- put32(bios,128u,0xad090008u); /* sw t1, 8(t0): CHCR start + trigger */
+ put32(bios,84u,0x3c081f80u); /* lui t0, 0x1f80 */
+ put32(bios,88u,0x350810f0u); /* ori t0, t0, 0x10f0 (DPCR) */
+ put32(bios,92u,0x34098000u); /* ori t1, zero, 0x8000 (enable DMA3) */
+ put32(bios,96u,0xad090000u); /* sw t1, 0(t0): DPCR */
+ put32(bios,100u,0x25080004u); /* addiu t0, t0, 4: DICR */
+ put32(bios,104u,0x3c090088u); /* lui t1, 0x0088: master + DMA3 IRQ */
+ put32(bios,108u,0xad090000u); /* sw t1, 0(t0): enable DMA3 IRQ */
+ put32(bios,112u,0x2508ffbcu); /* addiu t0, t0, -68: DMA3 regs */
+ put32(bios,116u,0x34092000u); /* ori t1, zero, 0x2000 (RAM destination) */
+ put32(bios,120u,0xad090000u); /* sw t1, 0(t0): MADR */
+ put32(bios,124u,0x24090400u); /* addiu t1, zero, 1024 words */
+ put32(bios,128u,0xad090004u); /* sw t1, 4(t0): BCR */
+ put32(bios,132u,0x3c091100u); /* lui t1, 0x1100 */
+ put32(bios,136u,0xad090008u); /* sw t1, 8(t0): CHCR start + trigger */
  /* BIOS issues ReadN after Setloc has completed. */
- put32(bios,132u,0x3c081f80u); /* lui t0, 0x1f80 */
- put32(bios,136u,0x35081800u); /* ori t0, t0, 0x1800 */
- put32(bios,140u,0xa1000000u); /* sb zero, 0(t0): select bank 0 */
- put32(bios,144u,0x24090006u); /* addiu t1, zero, 6 (ReadN) */
- put32(bios,148u,0xa1090001u); /* sb t1, 1(t0): issue ReadN */
+ put32(bios,140u,0x3c081f80u); /* lui t0, 0x1f80 */
+ put32(bios,144u,0x35081800u); /* ori t0, t0, 0x1800 */
+ put32(bios,148u,0xa1000000u); /* sb zero, 0(t0): select bank 0 */
+ put32(bios,152u,0x24090006u); /* addiu t1, zero, 6 (ReadN) */
+ put32(bios,156u,0xa1090001u); /* sb t1, 1(t0): issue ReadN */
  /* BIOS enables CD-ROM IRQs, samples the latched causes, and acknowledges
     both the CD-ROM source and the interrupt-controller line. */
- put32(bios,152u,0x3c081f80u); /* lui t0, 0x1f80 */
- put32(bios,156u,0x35081800u); /* ori t0, t0, 0x1800 */
- put32(bios,160u,0x24090001u); /* addiu t1, zero, 1: bank 1 */
- put32(bios,164u,0xa1090000u); /* sb t1, 0(t0): select bank 1 */
- put32(bios,168u,0x2409001eu); /* enable CD-ROM INT1..INT5 */
- put32(bios,172u,0xa1090002u); /* sb t1, 2(t0): interrupt enable */
- put32(bios,176u,0x910a0003u); /* lbu t2, 3(t0): read IRQ flags */
- put32(bios,180u,0x3c0b8001u); /* lui t3, 0x8001 */
- put32(bios,184u,0xad6a0004u); /* sw t2, 4(t3): preserve sampled flags */
- put32(bios,188u,0xa1000000u); /* sb zero, 0(t0): select bank 0 */
- put32(bios,192u,0xa10a0003u); /* sb t2, 3(t0): acknowledge CD-ROM flags */
- put32(bios,196u,0x3c081f80u); /* lui t0, 0x1f80 */
- put32(bios,200u,0x35081070u); /* ori t0, t0, 0x1070: I_STAT */
- put32(bios,204u,0x24090004u); /* addiu t1, zero, 4: acknowledge IRQ2 */
- put32(bios,208u,0xad090000u); /* sw t1, 0(t0): acknowledge I_STAT */
+ put32(bios,160u,0x3c081f80u); /* lui t0, 0x1f80 */
+ put32(bios,164u,0x35081800u); /* ori t0, t0, 0x1800 */
+ put32(bios,168u,0x24090001u); /* addiu t1, zero, 1: bank 1 */
+ put32(bios,172u,0xa1090000u); /* sb t1, 0(t0): select bank 1 */
+ put32(bios,176u,0x2409001eu); /* enable CD-ROM INT1..INT5 */
+ put32(bios,180u,0xa1090002u); /* sb t1, 2(t0): interrupt enable */
+ put32(bios,184u,0x910a0003u); /* lbu t2, 3(t0): read IRQ flags */
+ put32(bios,188u,0x3c0b8001u); /* lui t3, 0x8001 */
+ put32(bios,192u,0xad6a0004u); /* sw t2, 4(t3): preserve sampled flags */
+ put32(bios,196u,0xa1000000u); /* sb zero, 0(t0): select bank 0 */
+ put32(bios,200u,0xa10a0003u); /* sb t2, 3(t0): acknowledge CD-ROM flags */
+ put32(bios,204u,0x3c081f80u); /* lui t0, 0x1f80 */
+ put32(bios,208u,0x35081070u); /* ori t0, t0, 0x1070: I_STAT */
+ put32(bios,212u,0x24090004u); /* addiu t1, zero, 4: acknowledge IRQ2 */
+ put32(bios,216u,0xad090000u); /* sw t1, 0(t0): acknowledge I_STAT */
 
  assert(psx_machine_init(&machine,ram,sizeof(ram),bios,sizeof(bios),vram,1024u*512u));
  assert(psx_machine_boot_from_cue(&machine,cue,sizeof(cue)-1u,
@@ -178,7 +181,7 @@ int main(void) {
  assert(psx_machine_advance_system_cycles(
      &reader_machine, PSX_CDROM_SEEK_APPROX_CYCLES));
  assert(reader_machine.cdrom.pending_command==0u);
- for (unsigned step=0u; step<15u; ++step)
+ for (unsigned step=0u; step<17u; ++step)
    assert(psx_machine_step(&reader_machine));
  assert(reader_machine.cdrom.read_active);
  assert(psx_machine_advance_system_cycles(
