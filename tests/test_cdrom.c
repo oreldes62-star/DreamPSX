@@ -153,6 +153,45 @@ int main(void)
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
     assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+    /* Drain ReadN's immediate status response before probing metadata. */
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
+    assert(value == cdrom.drive_status);
+    /* Getparam (0Fh) and GetlocL (10h) use their documented command IDs and
+     * return the current ISO sector metadata in FIFO order. */
+    select_bank(&cdrom, 0u);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x0fu));
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
+    assert(value == cdrom.drive_status);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
+    assert(value == cdrom.mode);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
+    assert(value == 0u);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
+    assert(value == cdrom.xa_filter_file);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
+    assert(value == cdrom.xa_filter_channel);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x10u));
+    {
+        static const uint8_t expected_locl[8] = {
+            0x00u, 0x02u, 0x00u, 0x01u, 0u, 0u, 0u, 0u
+        };
+        for (i = 0u; i < sizeof(expected_locl); ++i) {
+            assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u,
+                                   &value));
+            assert(value == expected_locl[i]);
+        }
+    }
+    /* 11h is GetlocP, not GetlocL; it remains an explicit unsupported error
+     * until subchannel-Q data is provided by the disc layer. */
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x11u));
+    select_bank(&cdrom, 1u);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, &value));
+    assert((value & 0x1fu) == 0x10u);
+    select_bank(&cdrom, 0u);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
+    assert((value & 0x01u) != 0u);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x10u));
     select_bank(&cdrom, 2u);
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
     select_bank(&cdrom, 0u);
