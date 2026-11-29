@@ -1593,6 +1593,44 @@ int main(void)
     psx_irq_write_mask(&machine.irq, 0u);
     psx_machine_refresh_interrupts(&machine);
 
+    /* A real CD-ROM INT3 request must propagate through IRQ source 2 to
+     * the R3000A external IP2 pin and enter the exception vector. */
+    psx_cpu_reset(&machine.cpu);
+    psx_irq_reset(&machine.irq);
+    machine.cop0_cause = 0u;
+    machine.cop0_status = 0x00000401u; /* IEc + hardware IP2 mask */
+    psx_irq_write_mask(&machine.irq, (uint16_t)(1u << 2u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 1u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x04u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x15u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+    assert((machine.irq.source_level & (1u << 2u)) != 0u);
+    put_word(ram, 0x710u, 0x2402002au); /* must not execute before IRQ */
+    machine.cpu.pc = 0x710u;
+    machine.cpu.next_pc = 0x714u;
+    assert(psx_machine_step(&machine));
+    assert(machine.cop0_epc == 0x710u);
+    assert((machine.cop0_cause & PSX_COP0_CAUSE_IP2) != 0u);
+    assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) ==
+           ((uint32_t)PSX_EXCEPTION_INTERRUPT <<
+            PSX_COP0_CAUSE_EXCCODE_SHIFT));
+    assert(machine.cpu.pc == 0x80000080u);
+    assert(psx_cpu_read_gpr(&machine.cpu, 2u) == 0u);
+
+    /* Acknowledge the CD-ROM source, then clear the separately latched I_STAT.
+     * With the device line low, a later RFE must not immediately retrigger. */
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+    assert((machine.irq.source_level & (1u << 2u)) == 0u);
+    assert(psx_bus_write16(&machine.bus, PSX_IRQ_STAT_ADDR,
+                           (uint16_t)~(1u << 2u)));
+    psx_machine_refresh_interrupts(&machine);
+    assert((machine.cop0_cause & PSX_COP0_CAUSE_IP2) == 0u);
+    psx_irq_write_mask(&machine.irq, 0u);
+    machine.cop0_status = 0u;
+
     free(bios); free(ram);
     puts("DreamPSX R3000A execution tests: OK");
     return 0;
