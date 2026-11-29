@@ -161,7 +161,7 @@ int main(void) {
  assert(psx_machine_advance_system_cycles(
      &reader_machine, PSX_CDROM_SEEK_APPROX_CYCLES));
  assert(reader_machine.cdrom.pending_command==0u);
- for (unsigned step=23u; step<39u; ++step)
+ for (unsigned step=0u; step<19u; ++step)
    assert(psx_machine_step(&reader_machine));
  assert(reader_machine.cdrom.read_active);
  assert(psx_machine_advance_system_cycles(
