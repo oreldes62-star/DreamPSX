@@ -8,6 +8,7 @@
 #define PSX_DISC_SECTOR_DATA_SIZE 2048u
 #define PSX_DISC_SECTOR_FORM2_DATA_SIZE 2324u
 #define PSX_DISC_CUE_LINE_MAX 256u
+#define PSX_DISC_MAX_TRACKS 99u
 
 typedef enum {
     PSX_DISC_MODE1_2048 = 0,
@@ -32,6 +33,16 @@ typedef struct {
 typedef bool (*PsxDiscReadAt)(void *context, size_t offset, uint8_t *destination, size_t size);
 
 typedef struct {
+    uint8_t number;
+    size_t start_lba;
+    size_t source_start_sector;
+    size_t sector_count;
+    uint16_t source_sector_size;
+    uint16_t user_data_offset;
+    PsxDiscTrackMode mode;
+} PsxDiscTrack;
+
+typedef struct {
     const uint8_t *source;
     PsxDiscReadAt read_at;
     void *read_context;
@@ -41,18 +52,24 @@ typedef struct {
     uint16_t source_sector_size;
     uint16_t user_data_offset;
     PsxDiscTrackMode mode;
+    PsxDiscTrack tracks[PSX_DISC_MAX_TRACKS];
+    size_t track_count;
     bool mounted;
 } PsxDiscImage;
 
-/* Parses a single-file, single-track CUE sheet against caller-owned BIN
- * bytes. Track 01 and INDEX 01 are required; only BINARY data tracks in
- * MODE1/2048, MODE1/2352 or MODE2/2352 are accepted. */
+/* Parses one BINARY file with up to 99 data tracks against caller-owned BIN
+ * bytes. INDEX 01 is required for every track. All tracks must use the same
+ * sector size; audio tracks and pregaps are not yet supported. */
 bool psx_disc_mount_cue(PsxDiscImage *disc, const char *cue_text,
                         size_t cue_size, const uint8_t *bin_data,
                         size_t bin_size);
 bool psx_disc_mount_reader(PsxDiscImage *disc, size_t source_size, PsxDiscTrackMode mode, PsxDiscReadAt read_at, void *read_context);
 void psx_disc_unmount(PsxDiscImage *disc);
-/* Reads one 2048-byte user-data sector relative to INDEX 01. */
+/* Returns the track containing a disc LBA and its zero-based position within
+ * that track. Returns false when the LBA is outside the mounted image. */
+bool psx_disc_get_track_position(const PsxDiscImage *disc, size_t lba,
+                                 uint8_t *track_number, size_t *track_lba);
+/* Reads one 2048-byte user-data sector relative to the disc's first INDEX 01. */
 bool psx_disc_read_sector(const PsxDiscImage *disc, size_t lba,
                           uint8_t destination[PSX_DISC_SECTOR_DATA_SIZE]);
 /* Reads the 2324-byte payload of a validated MODE2/XA Form 2 sector. */
