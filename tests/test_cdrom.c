@@ -956,7 +956,7 @@ int main(void)
     assert(value == cdrom.drive_status);
 
     /* A second seek type uses the same deterministic timing model and
-     * leaves audio playback stopped until a future Play implementation. */
+     * leaves CD-DA playback stopped until an explicit Play command. */
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x06u));
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x16u));
     assert(cdrom.pending_command == 0x16u);
