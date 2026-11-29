@@ -228,6 +228,40 @@ int main(void)
     assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, &value));
     assert((value & 0x10u) != 0u); /* INT5 reports end-of-image error. */
 
+    /* CD-DA sectors decode as 588 interleaved signed 16-bit stereo frames. */
+    {
+        static uint8_t audio_raw[2u * PSX_DISC_AUDIO_SECTOR_SIZE];
+        static const char audio_cue[] =
+            "FILE \"audio.bin\" BINARY\n"
+            "TRACK 01 MODE1/2352\n"
+            "INDEX 01 00:00:00\n"
+            "TRACK 02 AUDIO\n"
+            "INDEX 01 00:00:01\n";
+        int16_t pcm[PSX_CDROM_CDDA_SECTOR_FRAMES * 2u];
+        size_t frames = 0u;
+        memset(audio_raw, 0, sizeof(audio_raw));
+        audio_raw[PSX_DISC_AUDIO_SECTOR_SIZE] = 0x34u;
+        audio_raw[PSX_DISC_AUDIO_SECTOR_SIZE + 1u] = 0x12u;
+        audio_raw[PSX_DISC_AUDIO_SECTOR_SIZE + 2u] = 0xccu;
+        audio_raw[PSX_DISC_AUDIO_SECTOR_SIZE + 3u] = 0xedu;
+        assert(psx_cdrom_mount_cue(&cdrom, audio_cue,
+                                   sizeof(audio_cue) - 1u,
+                                   audio_raw, sizeof(audio_raw)));
+        assert(psx_cdrom_read_cdda_sector(&cdrom, 1u, pcm,
+                                          PSX_CDROM_CDDA_SECTOR_FRAMES,
+                                          &frames));
+        assert(frames == PSX_CDROM_CDDA_SECTOR_FRAMES);
+        assert(pcm[0] == 0x1234);
+        assert(pcm[1] == (int16_t)0xedccu);
+        assert(!psx_cdrom_read_cdda_sector(&cdrom, 0u, pcm,
+                                           PSX_CDROM_CDDA_SECTOR_FRAMES,
+                                           &frames));
+        assert(!psx_cdrom_read_cdda_sector(&cdrom, 1u, pcm,
+                                           PSX_CDROM_CDDA_SECTOR_FRAMES - 1u,
+                                           &frames));
+        psx_cdrom_unmount(&cdrom);
+    }
+
     /* A raw MODE1/2352 CUE track now feeds the same ReadN FIFO. */
     {
         static uint8_t raw_track[2352u];
