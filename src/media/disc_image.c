@@ -208,6 +208,7 @@ bool psx_disc_mount_reader(PsxDiscImage *disc, size_t source_size, PsxDiscTrackM
     if (mode == PSX_DISC_MODE1_2048) { sector_size = 2048u; data_offset = 0u; }
     else if (mode == PSX_DISC_MODE1_2352) { sector_size = 2352u; data_offset = 16u; }
     else if (mode == PSX_DISC_MODE2_2352) { sector_size = 2352u; data_offset = 24u; }
+    else if (mode == PSX_DISC_AUDIO_2352) { sector_size = 2352u; data_offset = 0u; }
     else return false;
     if (source_size % sector_size != 0u) return false;
     disc->source_size = source_size; disc->source_sector_size = sector_size;
