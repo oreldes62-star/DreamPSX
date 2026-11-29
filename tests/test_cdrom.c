@@ -704,7 +704,7 @@ int main(void)
     assert((cdrom.interrupt_flags & (1u << 1u)) != 0u);
 
     /* Stop has its own measured completion interval and clears buffered data. */
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+    acknowledge(&cdrom, 0x1fu);
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x08u));
     assert(cdrom.pending_command == 0x08u);
     assert(cdrom.command_cycles_remaining ==
@@ -715,7 +715,7 @@ int main(void)
     assert((cdrom.drive_status & 0x02u) == 0u);
 
     /* Returning to normal speed doubles the sector interval. */
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+    acknowledge(&cdrom, 0x1fu);
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x0eu));
     assert(psx_cdrom_sector_period_cycles(&cdrom) ==
@@ -828,7 +828,7 @@ int main(void)
     assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
     assert(value == 0x02u);
 
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+    acknowledge(&cdrom, 0x1fu);
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x08u));
     assert(cdrom.pending_command == 0x08u);
     assert(cdrom.command_cycles_remaining == PSX_CDROM_STOP_NORMAL_CYCLES);
