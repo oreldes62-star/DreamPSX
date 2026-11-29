@@ -1351,7 +1351,7 @@ int main(void)
     }
 
     /* The 37.8 kHz XA mode consumes samples faster while retaining stereo
-     * polarity and saturating the combined SPU/XA output without overflow.
+     * polarity and exact source-to-output cadence.
      */
     {
         int16_t output[8] = {0};
