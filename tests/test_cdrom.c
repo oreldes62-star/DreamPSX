@@ -1155,6 +1155,37 @@ int main(void)
         psx_cdrom_unmount(&cdrom);
     }
 
+    /* Bank 2/3 CD audio attenuators are shadowed until ADPCTL.CHNGATV. */
+    {
+        assert(cdrom.audio_volume[0] == 0x80u);
+        assert(cdrom.audio_volume[1] == 0u);
+        assert(cdrom.audio_volume[2] == 0x80u);
+        assert(cdrom.audio_volume[3] == 0u);
+        select_bank(&cdrom, 2u);
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x40u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x20u));
+        select_bank(&cdrom, 3u);
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x10u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x30u));
+        assert(cdrom.audio_volume[0] == 0x80u);
+        assert(cdrom.audio_volume[1] == 0u);
+        assert(cdrom.audio_volume[2] == 0x80u);
+        assert(cdrom.audio_volume[3] == 0u);
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x20u));
+        assert(cdrom.audio_volume[0] == 0x40u);
+        assert(cdrom.audio_volume[1] == 0x20u);
+        assert(cdrom.audio_volume[2] == 0x10u);
+        assert(cdrom.audio_volume[3] == 0x30u);
+        /* ADPCTL bit 0 mutes XA ADPCM without muting CD-DA. */
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x01u));
+        assert(cdrom.audio_adpcm_muted);
+        select_bank(&cdrom, 0u);
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x0bu));
+        assert(cdrom.audio_muted);
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x0cu));
+        assert(!cdrom.audio_muted);
+    }
+
     puts("cdrom tests passed");
     return 0;
 }
