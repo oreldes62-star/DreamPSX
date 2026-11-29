@@ -261,6 +261,62 @@ int main(void)
         assert(!cdrom.disc.mounted && cdrom.iso_data == NULL);
     }
 
+    /* A second data track is mapped to its own source range and GetlocP
+     * reports the actual track number and track-relative position. */
+    {
+        static uint8_t multi_track_raw[4u * 2352u];
+        static const char multi_track_cue[] =
+            "FILE \"multi.bin\" BINARY\n"
+            "TRACK 01 MODE1/2352\n"
+            "INDEX 01 00:00:00\n"
+            "TRACK 02 MODE2/2352\n"
+            "INDEX 01 00:00:02\n";
+        memset(multi_track_raw, 0, sizeof(multi_track_raw));
+        for (i = 0u; i < 2u; ++i) {
+            uint8_t *sector = multi_track_raw + i * 2352u;
+            for (unsigned j = 1u; j <= 10u; ++j) sector[j] = 0xffu;
+            sector[15] = 1u;
+            sector[16] = (uint8_t)(0x10u + i);
+        }
+        for (i = 2u; i < 4u; ++i) {
+            uint8_t *sector = multi_track_raw + i * 2352u;
+            for (unsigned j = 1u; j <= 10u; ++j) sector[j] = 0xffu;
+            sector[15] = 2u;
+            sector[16] = 1u; sector[17] = 0u;
+            sector[18] = 0u; sector[19] = 0u;
+            memcpy(sector + 20u, sector + 16u, 4u);
+            sector[24] = (uint8_t)(0x70u + i);
+        }
+        assert(psx_cdrom_mount_cue(&cdrom, multi_track_cue,
+                                   sizeof(multi_track_cue) - 1u,
+                                   multi_track_raw, sizeof(multi_track_raw)));
+        select_bank(&cdrom, 0u);
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+        assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+        assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, &value));
+        assert(value == 0x72u);
+        /* Drain remaining sector bytes before issuing GetlocP. */
+        for (i = 1u; i < PSX_CDROM_SECTOR_SIZE; ++i)
+            assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, &value));
+        select_bank(&cdrom, 0u);
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x11u));
+        {
+            static const uint8_t expected_multi_locp[8] = {
+                0x02u, 0x01u, 0x00u, 0x00u, 0x00u, 0x00u, 0x02u, 0x02u
+            };
+            for (i = 0u; i < sizeof(expected_multi_locp); ++i) {
+                assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u,
+                                       &value));
+                assert(value == expected_multi_locp[i]);
+            }
+        }
+        psx_cdrom_unmount(&cdrom);
+    }
+
     /* MODE2/XA Form2 sectors expose all 2324 payload bytes to the
      * existing byte/word data FIFO, without truncating to 2048 bytes. */
     {
