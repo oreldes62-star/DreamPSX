@@ -410,6 +410,9 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
                                          divided_ticks))
         return false;
 
+    /* Queue CD-DA sectors before rendering samples due at this clock edge. */
+    psx_cdrom_advance_cdda_cycles(&machine->cdrom, cycles);
+
     /* Keep SPU output cadence stable across instruction-sized batches. */
     {
         const uint64_t audio_cycles =
@@ -426,7 +429,6 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
     /* CD-ROM command completion, XA audio and sector cadence share the PS1 clock. */
     psx_cdrom_advance_cycles(&machine->cdrom, cycles);
     psx_cdrom_advance_xa_audio_cycles(&machine->cdrom, cycles);
-    psx_cdrom_advance_cdda_cycles(&machine->cdrom, cycles);
     psx_irq_set_line(&machine->irq, 2u,
                      psx_cdrom_irq_output(&machine->cdrom));
     psx_machine_refresh_interrupts(machine);
