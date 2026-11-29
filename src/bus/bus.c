@@ -170,10 +170,20 @@ static bool bus_try_dma(PsxBus *bus)
         transfer_ok = false;
     }
 
-    if (!transfer_ok) psx_dma_abort_channel(bus->dma, channel);
+    if (!transfer_ok) {
+        psx_dma_abort_channel(bus->dma, channel);
+    } else if ((psx_dma_active_mask(bus->dma) & (1u << channel)) != 0u) {
+        /* A device may accept the request but not yet have data/DREQ ready.
+         * Such a request is pending, not completed: release the bus and keep
+         * CHCR armed so a later device event can retry it. */
+        psx_dma_abort_channel(bus->dma, channel);
+    }
+    const bool completed =
+        (psx_dma_active_mask(bus->dma) & (1u << channel)) == 0u &&
+        (bus->dma->channel[channel].chcr & (1u << 24u)) == 0u;
     psx_dma_record_transfer_event(bus->dma, channel, control,
                                   payload_before, headers_before,
-                                  transfer_ok);
+                                  completed);
     psx_dma_refresh_queue(bus->dma);
     return transfer_ok;
 }
