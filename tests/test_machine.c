@@ -237,9 +237,12 @@ int main(void)
         psx_machine_reset(&machine);
         assert(psx_cdrom_mount_iso(&machine.cdrom, two_sectors,
                                    sizeof(two_sectors)));
+        /* The sector scheduler increments MSF before loading: 01:74
+         * therefore selects the first sector at absolute 02:00.
+         */
         machine.cdrom.location[0] = 0x00u;
-        machine.cdrom.location[1] = 0x02u;
-        machine.cdrom.location[2] = 0x00u;
+        machine.cdrom.location[1] = 0x01u;
+        machine.cdrom.location[2] = 0x74u;
         machine.cdrom.read_active = true;
         machine.cdrom.request |= 0x80u;
         machine.cdrom_sector_cycle_phase = 0u;
