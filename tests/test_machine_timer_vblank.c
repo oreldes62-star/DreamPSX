@@ -361,6 +361,46 @@ static void test_timer_toggle_irq_edges(PsxMachine *machine)
     assert((psx_irq_read_stat(&machine->irq) & irq_bit) == 0u);
 }
 
+static void test_timer_target_overflow_single_irq_and_mode_reset(PsxMachine *machine)
+{
+    const uint32_t timer2 = PSX_TIMER_BASE_ADDR + 2u * PSX_TIMER_STRIDE;
+    const uint16_t irq_bit = (uint16_t)(1u << 6u);
+    const uint16_t mode = (uint16_t)(
+        PSX_TIMER_MODE_IRQ_TARGET | PSX_TIMER_MODE_IRQ_OVERFLOW |
+        PSX_TIMER_MODE_IRQ_REPEAT | PSX_TIMER_MODE_IRQ_TOGGLE);
+    uint16_t observed_mode = 0u;
+
+    psx_machine_reset(machine);
+    assert(psx_bus_write16(&machine->bus, PSX_IRQ_MASK_ADDR, irq_bit));
+    assert(psx_bus_write16(&machine->bus, timer2 + 8u, 0u));
+    assert(psx_bus_write16(&machine->bus, timer2 + 4u, mode));
+    /* Arrange for one increment to wrap 0xffff -> 0 and hit target 0.
+     * Target and overflow flags occur on the same tick and must create
+     * exactly one toggle transition, not two.
+     */
+    assert(psx_bus_write16(&machine->bus, timer2, 0xffffu));
+    assert(psx_machine_timer_advance_clock(
+        machine, 2u, PSX_TIMER_CLOCK_SYSTEM, 1u));
+    assert(machine->timers.timer[2].counter == 0u);
+    assert(machine->timers.timer[2].irq_toggle_state);
+    assert((psx_irq_read_stat(&machine->irq) & irq_bit) != 0u);
+    assert(psx_bus_read16(&machine->bus, timer2 + 4u, &observed_mode));
+    assert((observed_mode & PSX_TIMER_MODE_REACHED_TARGET) != 0u);
+    assert((observed_mode & PSX_TIMER_MODE_REACHED_OVERFLOW) != 0u);
+
+    /* Reprogramming MODE resets the timer's toggle output to inactive.
+     * This deasserts the IRQ input but deliberately leaves the independently
+     * latched I_STAT request for software to acknowledge.
+     */
+    assert(psx_bus_write16(&machine->bus, timer2 + 4u, mode));
+    assert(!machine->timers.timer[2].irq_toggle_state);
+    assert(!psx_irq_line_level(&machine->irq, 6u));
+    assert((psx_irq_read_stat(&machine->irq) & irq_bit) != 0u);
+    assert(psx_bus_write16(&machine->bus, PSX_IRQ_STAT_ADDR,
+                           (uint16_t)~irq_bit));
+    assert((psx_irq_read_stat(&machine->irq) & irq_bit) == 0u);
+}
+
 static void test_timer_irq_mmio_round_trip(PsxMachine *machine)
 {
     const uint16_t irq_mask = (uint16_t)(
@@ -419,6 +459,7 @@ int main(void)
     test_mixed_timer_clock_batch_invariance();
     test_timer_irq_mmio_round_trip(&machine);
     test_timer_toggle_irq_edges(&machine);
+    test_timer_target_overflow_single_irq_and_mode_reset(&machine);
     test_timer2_div8_instruction_boundaries(&machine);
 
     /* Timer 1 synchronization is driven by VBlank, while its selected
