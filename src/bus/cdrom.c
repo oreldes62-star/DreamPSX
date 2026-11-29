@@ -611,11 +611,22 @@ void psx_cdrom_advance_cycles(PsxCdrom *cdrom, uint32_t cycles)
     cdrom->command_cycles_remaining = 0u;
     if (cdrom->pending_command == 0x15u ||
         cdrom->pending_command == 0x16u) {
+        PsxDiscTrackMode seek_mode = PSX_DISC_MODE1_2048;
+        unsigned minute = (unsigned)(cdrom->location[0] >> 4u) * 10u +
+                          (unsigned)(cdrom->location[0] & 0x0fu);
+        unsigned second = (unsigned)(cdrom->location[1] >> 4u) * 10u +
+                          (unsigned)(cdrom->location[1] & 0x0fu);
+        unsigned frame = (unsigned)(cdrom->location[2] >> 4u) * 10u +
+                         (unsigned)(cdrom->location[2] & 0x0fu);
+        size_t seek_lba = (size_t)(minute * 60u * 75u +
+                                   second * 75u + frame - 150u);
+        bool seek_metadata_valid = !cdrom->disc.mounted ||
+            psx_disc_get_track_mode(&cdrom->disc, seek_lba, &seek_mode);
         cdrom->drive_status &= (uint8_t)~0x20u;
         cdrom->drive_status |= 0x02u; /* stopped at the requested position */
         cdrom->current_sector_mode = cdrom->disc.mounted &&
-            cdrom->disc.mode == PSX_DISC_MODE2_2352 ? 2u : 1u;
-        cdrom->current_sector_valid = true;
+            seek_mode == PSX_DISC_MODE2_2352 ? 2u : 1u;
+        cdrom->current_sector_valid = seek_metadata_valid;
         cdrom->xa_subheader_valid = false;
     } else if (cdrom->pending_command == 0x09u) {
         cdrom->read_active = false;
