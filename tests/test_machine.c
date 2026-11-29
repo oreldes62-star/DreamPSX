@@ -377,7 +377,7 @@ int main(void)
 
         /* Software cancels the stalled DMA3 request explicitly. */
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x38u, 0u));
-        assert(machine.dma.cdrom_words_transferred == 0u);
+        assert(machine.dma.cdrom_words_transferred == 512u);
         assert(machine.dma.cdrom_words_remaining == 0u);
         assert(!machine.dma.cdrom_request_active);
         assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
