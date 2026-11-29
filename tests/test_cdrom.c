@@ -785,6 +785,36 @@ int main(void)
         }
     }
 
+    /* GetlocP follows the completed seek and reports relative LBA 1
+     * plus absolute MSF 00:02:01. */
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x11u));
+    {
+        static const uint8_t seek_locp[8] = {
+            0x01u, 0x01u, 0x00u, 0x00u, 0x01u, 0x00u, 0x02u, 0x01u
+        };
+        for (i = 0u; i < sizeof(seek_locp); ++i) {
+            assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u,
+                                   &value));
+            assert(value == seek_locp[i]);
+        }
+    }
+
+    /* A new seek is rejected while the previous mechanical operation is
+     * still pending; the original completion deadline is preserved. */
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x06u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x15u));
+    assert(cdrom.pending_command == 0x15u);
+    {
+        uint32_t remaining = cdrom.command_cycles_remaining;
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x16u));
+        assert(cdrom.pending_command == 0x15u);
+        assert(cdrom.command_cycles_remaining == remaining);
+        assert((cdrom.interrupt_flags & (1u << 4u)) != 0u);
+    }
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x10u));
+    psx_cdrom_advance_cycles(&cdrom, PSX_CDROM_SEEK_APPROX_CYCLES);
+    assert(cdrom.pending_command == 0u);
+
     /* A second seek type uses the same deterministic timing model and
      * leaves audio playback stopped until a future Play implementation. */
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x06u));
