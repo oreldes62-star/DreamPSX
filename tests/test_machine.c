@@ -375,13 +375,36 @@ int main(void)
         assert((machine.cdrom.interrupt_flags & (1u << 4u)) == 0u);
         assert((psx_irq_read_stat(&machine.irq) & (1u << 2u)) == 0u);
 
-        /* Software cancels the stalled DMA3 request explicitly. */
-        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x38u, 0u));
-        assert(machine.dma.cdrom_words_transferred == 512u);
+        /* Recover the drive by selecting the valid first sector again.
+         * Setloc completes with INT3; acknowledge it before ReadN. The
+         * still-pending DMA3 request must then consume this sector and finish.
+         */
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+        assert((machine.cdrom.interrupt_flags & (1u << 2u)) != 0u);
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+        assert((machine.cdrom.interrupt_flags & (1u << 2u)) == 0u);
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+        assert(machine.cdrom.read_active);
+        assert(machine.cdrom.data_count == 0u);
+        assert(machine.dma.cdrom_words_transferred == 1024u);
         assert(machine.dma.cdrom_words_remaining == 0u);
         assert(!machine.dma.cdrom_request_active);
         assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
-        assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) == 0u);
+        assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) != 0u);
+        {
+            uint32_t recovered_word = 0u;
+            const uint32_t expected =
+                (uint32_t)one_sector[0] |
+                ((uint32_t)one_sector[1] << 8u) |
+                ((uint32_t)one_sector[2] << 16u) |
+                ((uint32_t)one_sector[3] << 24u);
+            assert(psx_memory_read32(&machine.memory, 0x5800u,
+                                     &recovered_word));
+            assert(recovered_word == expected);
+        }
     }
 
     /* End-of-image after a partial DMA3 transfer must report the CD error
