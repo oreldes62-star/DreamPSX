@@ -155,6 +155,26 @@ int main(void)
     assert(machine.cpu.pc == 0x80000080u);
     assert(psx_cpu_read_gpr(&machine.cpu, 11u) == 0u);
 
+    /* MFC0 has the same one-instruction transfer delay as a load.
+     * The immediately following instruction sees the old GPR value, while
+     * the subsequent instruction sees the transferred Cause register. */
+    psx_machine_reset(&machine);
+    assert(psx_bus_write32(&machine.bus, 0x200u, 0x40086800u)); /* MFC0 t0,Cause */
+    assert(psx_bus_write32(&machine.bus, 0x204u, 0x24090000u)); /* ADDIU t1,t0,0 */
+    assert(psx_bus_write32(&machine.bus, 0x208u, 0x240a0000u)); /* ADDIU t2,t0,0 */
+    machine.cpu.pc = 0x200u;
+    machine.cpu.next_pc = 0x204u;
+    machine.cop0_cause = 0x00000500u;
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0x12345678u);
+    assert(psx_machine_step(&machine));
+    assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 0x12345678u);
+    assert(machine.cpu.load_delay_pending);
+    assert(psx_machine_step(&machine));
+    assert(psx_cpu_read_gpr(&machine.cpu, 9u) == 0x12345678u);
+    assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 0x00000500u);
+    assert(psx_machine_step(&machine));
+    assert(psx_cpu_read_gpr(&machine.cpu, 10u) == 0x00000500u);
+
     free(vram);
     free(bios);
     free(ram);
