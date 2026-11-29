@@ -59,7 +59,7 @@ int main(void)
 
     /* A DMA3 request armed before the first sector must remain queued,
      * then resume automatically when the machine scheduler delivers data.
-     * The whole 2048-byte sector is copied and DMA completion raises IRQ3.
+     * Two consecutive sectors are copied and completion raises IRQ3.
      */
     {
         static uint8_t disc_image[3u * PSX_CDROM_SECTOR_SIZE];
