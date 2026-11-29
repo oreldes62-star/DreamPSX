@@ -32,6 +32,7 @@ int main(void)
     static uint8_t raw[4u * 2352u];
     static uint8_t plain[3u * 2048u];
     uint8_t output[2048];
+    uint8_t audio_output[PSX_DISC_AUDIO_SECTOR_SIZE];
     uint8_t form2_output[PSX_DISC_SECTOR_FORM2_DATA_SIZE];
     PsxDiscImage disc;
     PsxDiscXaSubheader xa_info;
@@ -54,6 +55,12 @@ int main(void)
         "INDEX 01 00:00:01\n"
         "TRACK 02 MODE2/2352\n"
         "INDEX 01 00:00:03\n";
+    const char cue_audio[] =
+        "FILE \"audio.bin\" BINARY\n"
+        "TRACK 01 MODE1/2352\n"
+        "INDEX 01 00:00:00\n"
+        "TRACK 02 AUDIO\n"
+        "INDEX 01 00:00:02\n";
 
     make_raw(raw, 1u, 0x10u);
     make_raw(raw + 2352u, 1u, 0x20u);
@@ -159,6 +166,24 @@ int main(void)
         assert(!psx_disc_mount_cue(&disc, multi_file_cue,
                                    sizeof(multi_file_cue) - 1u,
                                    plain, sizeof(plain)));
+    }
+    {
+        static uint8_t audio_disc[4u * PSX_DISC_AUDIO_SECTOR_SIZE];
+        uint8_t track_number = 0u;
+        size_t track_lba = SIZE_MAX;
+        PsxDiscTrackMode track_mode = PSX_DISC_MODE1_2048;
+        memset(audio_disc, 0x5a, sizeof(audio_disc));
+        assert(psx_disc_mount_cue(&disc, cue_audio, sizeof(cue_audio) - 1u,
+                                  audio_disc, sizeof(audio_disc)));
+        assert(disc.track_count == 2u && disc.sector_count == 4u);
+        assert(psx_disc_get_track_position(&disc, 2u, &track_number, &track_lba));
+        assert(track_number == 2u && track_lba == 0u);
+        assert(psx_disc_get_track_mode(&disc, 2u, &track_mode));
+        assert(track_mode == PSX_DISC_AUDIO_2352);
+        assert(psx_disc_read_audio_sector(&disc, 2u, audio_output));
+        assert(audio_output[0] == 0x5au && audio_output[2351] == 0x5au);
+        assert(!psx_disc_read_sector(&disc, 2u, output));
+        assert(!psx_disc_read_audio_sector(&disc, 0u, audio_output));
     }
     {
         static const char mixed_sector_sizes[] =
