@@ -901,6 +901,33 @@ int main(void)
         &machine.gte) == PSX_CPU_STEP_DATA_BUS_ERROR);
     assert(machine.cpu.fault_address == 0x1f000000u);
 
+    /* SWL/SWR bus faults retain the original effective address, rather
+     * than reporting the aligned byte-lane address used by the bus loop. */
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0x1f000001u);
+    psx_cpu_write_gpr(&machine.cpu, 9u, 0x11223344u);
+    put_word(ram, 0x5a0u, (0x2au << 26) | (8u << 21) |
+                              (9u << 16)); /* SWL t1,0(t0) */
+    machine.cpu.pc = 0x5a0u;
+    machine.cpu.next_pc = 0x5a4u;
+    machine.cpu.delay_slot_pending = false;
+    assert(psx_cpu_step_result_with_cop0(
+        &machine.cpu, &machine.bus, &machine.cop0_status,
+        &machine.cop0_cause, &machine.cop0_epc,
+        &machine.cop0_badvaddr) == PSX_CPU_STEP_DATA_BUS_ERROR);
+    assert(machine.cpu.fault_address == 0x1f000001u);
+
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0x1f000003u);
+    put_word(ram, 0x5a0u, (0x2eu << 26) | (8u << 21) |
+                              (9u << 16)); /* SWR t1,0(t0) */
+    machine.cpu.pc = 0x5a0u;
+    machine.cpu.next_pc = 0x5a4u;
+    machine.cpu.delay_slot_pending = false;
+    assert(psx_cpu_step_result_with_cop0(
+        &machine.cpu, &machine.bus, &machine.cop0_status,
+        &machine.cop0_cause, &machine.cop0_epc,
+        &machine.cop0_badvaddr) == PSX_CPU_STEP_DATA_BUS_ERROR);
+    assert(machine.cpu.fault_address == 0x1f000003u);
+
     /* LWC2/SWC2 alignment faults must report the effective address. */
     machine.cop0_status = 0x40000000u;
     machine.cop0_cause = 0u;
