@@ -455,7 +455,7 @@ int main(void)
      * predictor histories, even when the same stream resumes later.
      */
     {
-        static uint8_t interleaved[3u * 2352u];
+        static uint8_t interleaved[4u * 2352u];
         static const char interleaved_cue[] =
             "FILE \"interleaved.bin\" BINARY\n"
             "TRACK 01 MODE2/2352\n"
@@ -467,7 +467,7 @@ int main(void)
         size_t a_slot = PSX_CDROM_XA_STREAM_CONTEXTS;
         size_t b_slot = PSX_CDROM_XA_STREAM_CONTEXTS;
         int32_t b_history = 0;
-        for (unsigned sector = 0u; sector < 3u; ++sector) {
+        for (unsigned sector = 0u; sector < 4u; ++sector) {
             uint8_t *raw = interleaved + sector * 2352u;
             for (i = 1u; i <= 10u; ++i) raw[i] = 0xffu;
             raw[15] = 2u;
@@ -506,14 +506,26 @@ int main(void)
             assert(b_slot < PSX_CDROM_XA_STREAM_CONTEXTS);
             b_history = cdrom.xa_streams[b_slot].decoder_state[0].history_1;
             assert(cdrom.xa_streams[a_slot].decoder_state[0].history_1 == a_history);
-            assert(psx_cdrom_read_xa_audio(&cdrom, left, right,
-                PSX_XA_ADPCM_MAX_SECTOR_SAMPLES * 2u, &frames, &rate));
-            assert(frames == 8064u);
+            /* Queue the third sector while only 128 frames remain: its
+             * PCM is dropped, but its predictor history must still advance.
+             */
             assert(psx_cdrom_advance_sector(&cdrom));
-            assert(cdrom.xa_streams[a_slot].decoder_state[0].history_1 != a_history);
-            assert(cdrom.xa_streams[b_slot].valid);
-            assert(cdrom.xa_streams[b_slot].decoder_state[0].history_1 ==
-                   b_history);
+            assert(cdrom.xa_dropped_sectors == 1u);
+            assert(cdrom.xa_streams[a_slot].decoder_state[0].history_1 !=
+                   a_history);
+            {
+                const int32_t after_drop =
+                    cdrom.xa_streams[a_slot].decoder_state[0].history_1;
+                assert(cdrom.xa_streams[b_slot].valid);
+                assert(cdrom.xa_streams[b_slot].decoder_state[0].history_1 ==
+                       b_history);
+                assert(psx_cdrom_read_xa_audio(&cdrom, left, right,
+                    PSX_XA_ADPCM_MAX_SECTOR_SAMPLES * 2u, &frames, &rate));
+                assert(frames == 8064u);
+                assert(psx_cdrom_advance_sector(&cdrom));
+                assert(cdrom.xa_streams[a_slot].decoder_state[0].history_1 !=
+                       after_drop);
+            }
         }
         psx_cdrom_unmount(&cdrom);
     }
