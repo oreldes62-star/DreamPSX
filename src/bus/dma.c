@@ -541,6 +541,11 @@ bool psx_dma_execute_cdrom(PsxDmaController *dma, PsxMemory *memory,
 
     words = channel->bcr & 0xffffu;
     if (words == 0u) words = 0x10000u;
+    /* SyncMode 0 is a forced burst: do not consume a partial FIFO payload.
+     * Keep the request queued until the complete programmed block is ready,
+     * otherwise a retry would restart at MADR and overwrite earlier words. */
+    if ((uint64_t)cdrom->data_count < (uint64_t)words * 4u)
+        return true;
     address = channel->madr;
 
     for (uint32_t i = 0u; i < words; ++i) {
