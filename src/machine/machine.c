@@ -43,15 +43,27 @@ bool psx_machine_boot_from_disc(PsxMachine *machine, const uint8_t *image,
     return true;
 }
 
+bool psx_machine_mount_disc_image(PsxMachine *machine,
+                                  const PsxDiscImage *disc)
+{
+    if (!machine || !machine->memory.initialized ||
+        !machine->cdrom.initialized ||
+        !psx_cdrom_mount_disc(&machine->cdrom, disc))
+        return false;
+    psx_irq_set_line(&machine->irq, 2u,
+                     psx_cdrom_irq_output(&machine->cdrom));
+    psx_machine_refresh_interrupts(machine);
+    return true;
+}
+
 bool psx_machine_boot_from_disc_image(PsxMachine *machine,
                                       const PsxDiscImage *disc,
                                       PsxBootConfig *config)
 {
     PsxIso9660 iso;
     if (!machine || !machine->memory.initialized ||
-        !machine->cdrom.initialized ||
         !psx_iso9660_mount_disc(&iso, disc) ||
-        !psx_cdrom_mount_disc(&machine->cdrom, disc))
+        !psx_machine_mount_disc_image(machine, disc))
         return false;
     if (!psx_machine_boot_from_iso(machine, &iso, config)) {
         psx_cdrom_unmount(&machine->cdrom);
