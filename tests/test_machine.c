@@ -15,6 +15,48 @@ int main(void)
     assert(ram && bios && gpu_vram);
     assert(psx_machine_init(&machine, ram, PSX_RAM_SIZE, bios, PSX_BIOS_SIZE,
                             gpu_vram, PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT));
+    /* CD-ROM sectors become visible only at their master-clock deadline.
+     * The same machine scheduler must honor normal and double-speed periods
+     * and raise the CD-ROM interrupt when a new sector is loaded.
+     */
+    {
+        static uint8_t disc_image[3u * PSX_CDROM_SECTOR_SIZE];
+        memset(disc_image, 0x5au, sizeof(disc_image));
+        psx_machine_reset(&machine);
+        assert(psx_cdrom_mount_iso(&machine.cdrom, disc_image,
+                                   sizeof(disc_image)));
+        machine.cdrom.location[0] = 0x00u;
+        machine.cdrom.location[1] = 0x02u;
+        machine.cdrom.location[2] = 0x00u;
+        machine.cdrom.read_active = true;
+        machine.cdrom_sector_cycle_phase = 0u;
+        assert(psx_machine_advance_system_cycles(
+            &machine, PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES - 1u));
+        assert(machine.cdrom.data_count == 0u);
+        assert(machine.cdrom.location[2] == 0x00u);
+        assert(machine.cdrom_sector_cycle_phase ==
+               PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES - 1u);
+        assert(psx_machine_advance_system_cycles(&machine, 1u));
+        assert(machine.cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+        assert(machine.cdrom.location[2] == 0x01u);
+        assert(psx_cdrom_irq_output(&machine.cdrom));
+        assert((psx_irq_read_stat(&machine.irq) & (1u << 2)) != 0u);
+
+        /* Once the current sector is consumed, double speed uses half the
+         * normal sector period without carrying the previous interval.
+         */
+        machine.cdrom.data_index = 0u;
+        machine.cdrom.data_count = 0u;
+        machine.cdrom.mode = 0x80u;
+        assert(psx_machine_advance_system_cycles(
+            &machine, PSX_CDROM_DOUBLE_SPEED_SECTOR_CYCLES - 1u));
+        assert(machine.cdrom.data_count == 0u);
+        assert(machine.cdrom.location[2] == 0x01u);
+        assert(psx_machine_advance_system_cycles(&machine, 1u));
+        assert(machine.cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+        assert(machine.cdrom.location[2] == 0x02u);
+    }
+
     /* Timer 0 receives a rational GPU video clock, then the selected
      * horizontal-resolution divider. Both fractional phases survive batching.
      */
