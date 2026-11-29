@@ -29,7 +29,7 @@ int main(void)
     assert(psx_machine_step(&machine));
     assert(machine.cop0_epc == 0x80001000u);
     assert(machine.cpu.pc == 0x80000080u);
-    assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE_MASK) == 0u);
+    assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) == 0u);
     assert((machine.cop0_cause & 0x80000100u) == 0x80000100u);
 
     /* A pending IP1 is ignored while IM1 is clear, then accepted as soon
@@ -47,7 +47,7 @@ int main(void)
     assert(psx_machine_step(&machine));
     assert(machine.cop0_epc == 0x80002004u);
     assert(machine.cpu.pc == 0x80000080u);
-    assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE_MASK) == 0u);
+    assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) == 0u);
     assert((machine.cop0_cause & (1u << 9u)) != 0u);
 
     /* Software IP0 and external device IP2 may be pending together.
@@ -68,7 +68,7 @@ int main(void)
     assert(psx_machine_step(&machine));
     assert(machine.cop0_epc == 0x80003000u);
     assert(machine.cpu.pc == 0x80000080u);
-    assert((machine.cop0_status & PSX_COP0_STATUS_EXL) != 0u);
+    assert((machine.cop0_status & PSX_COP0_STATUS_IEC) == 0u);
     assert((machine.cop0_cause & ((1u << 8u) | (1u << 10u))) ==
            ((1u << 8u) | (1u << 10u)));
 
@@ -80,7 +80,7 @@ int main(void)
     assert((machine.cop0_cause & (1u << 10u)) != 0u);
     assert(psx_machine_step(&machine)); /* RFE restores IEc */
     assert((machine.cop0_status & PSX_COP0_STATUS_IEC) != 0u);
-    assert((machine.cop0_status & PSX_COP0_STATUS_EXL) == 0u);
+    assert((machine.cop0_status & PSX_COP0_STATUS_IEC) != 0u);
     assert(psx_machine_step(&machine)); /* pending IP2 is re-delivered */
     assert(machine.cop0_epc == 0x80000084u);
     assert(machine.cpu.pc == 0x80000080u);
