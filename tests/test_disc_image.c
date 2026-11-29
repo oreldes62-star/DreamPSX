@@ -48,6 +48,12 @@ int main(void)
         "FILE \"game.iso\" BINARY\n"
         "TRACK 01 MODE1/2048\n"
         "INDEX 01 00:00:00\n";
+    const char cue_multi[] =
+        "FILE \"game.bin\" BINARY\n"
+        "TRACK 01 MODE1/2352\n"
+        "INDEX 01 00:00:01\n"
+        "TRACK 02 MODE2/2352\n"
+        "INDEX 01 00:00:03\n";
 
     make_raw(raw, 1u, 0x10u);
     make_raw(raw + 2352u, 1u, 0x20u);
@@ -59,6 +65,26 @@ int main(void)
     assert(psx_disc_read_sector(&disc, 0u, output));
     assert(output[0] == 0x20u && output[2047] == (uint8_t)(0x20u + 2047u));
     assert(!psx_disc_read_sector(&disc, 3u, output));
+    {
+        uint8_t track_number = 0u;
+        size_t track_lba = SIZE_MAX;
+        make_raw(raw + 7056u, 2u, 0x70u);
+        assert(psx_disc_mount_cue(&disc, cue_multi, sizeof(cue_multi) - 1u,
+                                  raw, sizeof(raw)));
+        assert(disc.track_count == 2u && disc.sector_count == 3u);
+        assert(disc.tracks[0].start_lba == 0u &&
+               disc.tracks[0].sector_count == 2u);
+        assert(disc.tracks[1].number == 2u &&
+               disc.tracks[1].start_lba == 2u &&
+               disc.tracks[1].sector_count == 1u);
+        assert(psx_disc_get_track_position(&disc, 0u, &track_number, &track_lba));
+        assert(track_number == 1u && track_lba == 0u);
+        assert(psx_disc_get_track_position(&disc, 2u, &track_number, &track_lba));
+        assert(track_number == 2u && track_lba == 0u);
+        assert(psx_disc_read_sector(&disc, 2u, output));
+        assert(output[0] == 0x70u);
+        assert(!psx_disc_get_track_position(&disc, 3u, &track_number, &track_lba));
+    }
     {
         PsxDiscImage damaged = disc;
         damaged.user_data_offset = UINT16_MAX;
