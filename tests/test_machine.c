@@ -727,6 +727,39 @@ int main(void)
         assert(machine.audio_output.frame_count == 0u);
         assert(stream.silence_frames == 0u);
     }
+    /* A new XA source rate must reset interpolation history rather than
+     * blending the final sample of the old stream into the new stream.
+     */
+    {
+        int16_t output[2] = {0};
+        size_t queued = 0u;
+        psx_machine_reset(&machine);
+        machine.cdrom.xa_pcm_sample_rate = 18900u;
+        machine.cdrom.xa_pcm_count = 2u;
+        machine.cdrom.xa_audio_due_frames = 2u;
+        machine.cdrom.xa_pcm_left[0] = 1000;
+        machine.cdrom.xa_pcm_left[1] = 2000;
+        machine.cdrom.xa_pcm_right[0] = -1000;
+        machine.cdrom.xa_pcm_right[1] = -2000;
+        assert(psx_machine_render_audio(&machine, 1u, &queued));
+        assert(psx_machine_read_audio(&machine, output, 1u) == 1u);
+        assert(output[0] == 1000 && output[1] == -1000);
+        assert(machine.xa_resample_rate_hz == 18900u);
+
+        machine.cdrom.xa_pcm_sample_rate = 37800u;
+        machine.cdrom.xa_pcm_count = 2u;
+        machine.cdrom.xa_audio_due_frames = 2u;
+        machine.cdrom.xa_pcm_left[0] = 4000;
+        machine.cdrom.xa_pcm_left[1] = 8000;
+        machine.cdrom.xa_pcm_right[0] = -4000;
+        machine.cdrom.xa_pcm_right[1] = -8000;
+        assert(psx_machine_render_audio(&machine, 1u, &queued));
+        assert(psx_machine_read_audio(&machine, output, 1u) == 1u);
+        assert(output[0] == 4000 && output[1] == -4000);
+        assert(machine.xa_resample_rate_hz == 37800u);
+        assert(machine.xa_resample_phase == 37800u);
+    }
+
     assert(psx_memory_write32(&machine.memory, 0u, 0xdecafbad));
     uint32_t memory_probe = 0u;
     assert(psx_memory_read32(&machine.memory, 0x80000000u, &memory_probe));
