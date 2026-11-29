@@ -7,13 +7,15 @@
 
 #define PSX_DISC_SECTOR_DATA_SIZE 2048u
 #define PSX_DISC_SECTOR_FORM2_DATA_SIZE 2324u
+#define PSX_DISC_AUDIO_SECTOR_SIZE 2352u
 #define PSX_DISC_CUE_LINE_MAX 256u
 #define PSX_DISC_MAX_TRACKS 99u
 
 typedef enum {
     PSX_DISC_MODE1_2048 = 0,
     PSX_DISC_MODE1_2352,
-    PSX_DISC_MODE2_2352
+    PSX_DISC_MODE2_2352,
+    PSX_DISC_AUDIO_2352
 } PsxDiscTrackMode;
 
 typedef struct {
@@ -57,9 +59,9 @@ typedef struct {
     bool mounted;
 } PsxDiscImage;
 
-/* Parses one BINARY file with up to 99 data tracks against caller-owned BIN
- * bytes. INDEX 01 is required for every track. All tracks must use the same
- * sector size; audio tracks and pregaps are not yet supported. */
+/* Parses one BINARY file with up to 99 data/audio tracks against caller-owned
+ * BIN bytes. INDEX 01 is required; all tracks use the same 2352-byte sector
+ * size. Pregaps are not yet supported. */
 bool psx_disc_mount_cue(PsxDiscImage *disc, const char *cue_text,
                         size_t cue_size, const uint8_t *bin_data,
                         size_t bin_size);
@@ -71,6 +73,9 @@ bool psx_disc_get_track_position(const PsxDiscImage *disc, size_t lba,
                                  uint8_t *track_number, size_t *track_lba);
 bool psx_disc_get_track_mode(const PsxDiscImage *disc, size_t lba,
                              PsxDiscTrackMode *mode);
+/* Reads one raw 2352-byte CD-DA sector from an AUDIO track. */
+bool psx_disc_read_audio_sector(const PsxDiscImage *disc, size_t lba,
+                                uint8_t destination[PSX_DISC_AUDIO_SECTOR_SIZE]);
 /* Reads one 2048-byte user-data sector relative to the disc's first INDEX 01. */
 bool psx_disc_read_sector(const PsxDiscImage *disc, size_t lba,
                           uint8_t destination[PSX_DISC_SECTOR_DATA_SIZE]);
