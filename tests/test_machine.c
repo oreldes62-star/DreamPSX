@@ -1295,6 +1295,27 @@ int main(void)
     assert(machine.cpu.next_pc == 0x80000084u);
     assert((machine.cop0_status & PSX_COP0_STATUS_IEC) == 0u);
     assert(!psx_machine_interrupt_eligible(&machine));
+
+    /* A minimal R3000A IRQ handler reads EPC, then returns through JR/RFE.
+     * RFE is deliberately placed in the JR delay slot, as on a real handler.
+     */
+    assert(psx_memory_write32(&machine.memory, 0x80u, 0x40087000u)); /* MFC0 t0,EPC */
+    assert(psx_memory_write32(&machine.memory, 0x84u, 0x00000000u)); /* NOP: retire MFC0 */
+    assert(psx_memory_write32(&machine.memory, 0x88u, 0x01000008u)); /* JR t0 */
+    assert(psx_memory_write32(&machine.memory, 0x8cu, 0x42000010u)); /* RFE delay slot */
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0u);
+    assert(psx_machine_step(&machine));
+    assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 0u); /* MFC0 load delay */
+    assert(psx_machine_step(&machine));
+    assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 0x80000000u);
+    assert(psx_machine_step(&machine));
+    assert(machine.cpu.delay_slot_pending);
+    assert(psx_machine_step(&machine));
+    assert(machine.cpu.pc == 0x80000000u);
+    assert(!machine.cpu.delay_slot_pending);
+    assert((machine.cop0_status & PSX_COP0_STATUS_IEC) != 0u);
+    assert((machine.cop0_status & PSX_COP0_STATUS_KUc) == 0u);
+
     /* Clear the latched source before testing unrelated synchronous faults. */
     psx_irq_set_line(&machine.irq, 2u, false);
     psx_irq_write_stat(&machine.irq, (uint16_t)~(1u << 2));
