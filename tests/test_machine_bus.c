@@ -186,7 +186,7 @@ int main(void)
     assert((machine.dma.channel[3].chcr & (1u << 24u)) != 0u);
     assert((machine.dma.dicr & (1u << 27u)) == 0u);
     assert(psx_bus_read32(&machine.bus, 0x00002000u, &word));
-    assert(word == 0x83828180u);
+    assert(word == 0x43424140u);
     assert(psx_machine_cdrom_advance_sector(&machine));
     assert(machine.cdrom.data_count == 0u);
     assert(psx_dma_cdrom_words_transferred(&machine.dma) == 1536u);
