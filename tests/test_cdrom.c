@@ -9,6 +9,13 @@ static void select_bank(PsxCdrom *cdrom, uint8_t bank)
     assert(psx_cdrom_write8(cdrom, PSX_CDROM_BASE_ADDR, bank));
 }
 
+static void acknowledge(PsxCdrom *cdrom, uint8_t flags)
+{
+    select_bank(cdrom, 1u);
+    assert(psx_cdrom_write8(cdrom, PSX_CDROM_BASE_ADDR + 3u, flags));
+    select_bank(cdrom, 0u);
+}
+
 typedef struct { size_t reads; } ReaderState;
 static bool cdrom_reader(void *context, size_t offset, uint8_t *destination, size_t size)
 {
@@ -57,7 +64,7 @@ int main(void)
     assert(value == 0u);
 
     /* Acknowledge INT3; the interrupt output must fall. */
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+    acknowledge(&cdrom, 0x04u);
     assert(!psx_cdrom_irq_output(&cdrom));
 
     /* Getstat returns the drive status and raises INT3 again. */
@@ -67,14 +74,14 @@ int main(void)
     assert(value == 0u);
 
     /* Unknown commands report an error through INT5, not fabricated data. */
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+    acknowledge(&cdrom, 0x04u);
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0xffu));
     assert(psx_cdrom_irq_output(&cdrom));
     select_bank(&cdrom, 1u);
     assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, &value));
     assert((value & 0x1fu) == 0x10u);
     select_bank(&cdrom, 0u);
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x10u));
+    acknowledge(&cdrom, 0x10u);
 
     /* Mount an in-memory ISO, ReadN LBA 0 (00:02:00), then drain its
      * 2048-byte sector through the byte data register when DRQ is enabled. */
@@ -145,7 +152,7 @@ int main(void)
 
     assert(psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso)));
     assert(!psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso) - 1u));
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x10u));
+    acknowledge(&cdrom, 0x10u);
     select_bank(&cdrom, 0u);
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
@@ -194,7 +201,7 @@ int main(void)
             assert(value == expected_locp[i]);
         }
     }
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+    acknowledge(&cdrom, 0x04u);
     select_bank(&cdrom, 2u);
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
     select_bank(&cdrom, 0u);
@@ -212,7 +219,7 @@ int main(void)
     /* ReadN remains active: acknowledge prior reasons, then request the next
      * timed sector. The second sector has a distinct byte pattern. */
     select_bank(&cdrom, 0u);
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x05u));
+    acknowledge(&cdrom, 0x05u);
     assert(psx_cdrom_advance_sector(&cdrom));
     assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
     assert(psx_cdrom_irq_output(&cdrom));
@@ -367,14 +374,14 @@ int main(void)
         }
         /* Seek completion must also retain track 2's MODE2 metadata. */
         select_bank(&cdrom, 0u);
-        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+        acknowledge(&cdrom, 0x04u);
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
         assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
         assert(value == cdrom.drive_status); /* Setloc response */
-        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+        acknowledge(&cdrom, 0x04u);
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x15u));
         assert(cdrom.pending_command == 0x15u);
         assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
@@ -1066,7 +1073,7 @@ int main(void)
 
     /* A new seek is rejected while the previous mechanical operation is
      * still pending; the original completion deadline is preserved. */
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x06u));
+    acknowledge(&cdrom, 0x06u);
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x15u));
     assert(cdrom.pending_command == 0x15u);
     {
@@ -1076,7 +1083,7 @@ int main(void)
         assert(cdrom.command_cycles_remaining == remaining);
         assert((cdrom.interrupt_flags & (1u << 4u)) != 0u);
     }
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x10u));
+    acknowledge(&cdrom, 0x10u);
     psx_cdrom_advance_cycles(&cdrom, PSX_CDROM_SEEK_APPROX_CYCLES);
     assert(cdrom.pending_command == 0u);
     assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
@@ -1084,7 +1091,7 @@ int main(void)
 
     /* A second seek type uses the same deterministic timing model and
      * leaves CD-DA playback stopped until an explicit Play command. */
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x06u));
+    acknowledge(&cdrom, 0x06u);
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x16u));
     assert(cdrom.pending_command == 0x16u);
     assert((cdrom.interrupt_flags & (1u << 2u)) != 0u);
