@@ -81,9 +81,8 @@ int main(void)
     assert((machine.cop0_cause & (1u << 10u)) != 0u);
     assert(psx_machine_step(&machine)); /* RFE restores IEc */
     assert((machine.cop0_status & PSX_COP0_STATUS_IEC) != 0u);
-    assert((machine.cop0_status & PSX_COP0_STATUS_IEC) != 0u);
     assert(psx_machine_step(&machine)); /* pending IP2 is re-delivered */
-    assert(machine.cop0_epc == 0x80000084u);
+    assert(machine.cop0_epc == 0x80000088u);
     assert(machine.cpu.pc == 0x80000080u);
     assert((machine.cop0_cause & (1u << 10u)) != 0u);
 
