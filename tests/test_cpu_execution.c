@@ -1457,6 +1457,47 @@ int main(void)
     psx_irq_write_mask(&machine.irq, 0u);
     psx_machine_refresh_interrupts(&machine);
 
+    /* A partial-word store in a branch delay slot must complete before a
+     * pending interrupt is accepted at the branch destination. */
+    psx_cpu_reset(&machine.cpu);
+    psx_irq_reset(&machine.irq);
+    machine.cop0_cause = 0u;
+    machine.cop0_status = 0x00000401u; /* IEc and IM2 enabled */
+    assert(psx_memory_write32(&machine.memory, 0x3f0u, 0xaabbccddu));
+    assert(psx_memory_write32(&machine.memory, 0x6f0u, 0x10000001u));
+    assert(psx_memory_write32(&machine.memory, 0x6f4u,
+                              (0x2au << 26) | (9u << 21) |
+                              (8u << 16) | 1u)); /* SWL t0,1(t1) */
+    assert(psx_memory_write32(&machine.memory, 0x6f8u,
+                              0x24030009u)); /* target must not execute */
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0x11223344u);
+    psx_cpu_write_gpr(&machine.cpu, 9u, 0x3f0u);
+    machine.cpu.pc = 0x6f0u;
+    machine.cpu.next_pc = 0x6f4u;
+    psx_irq_write_mask(&machine.irq, (uint16_t)(1u << 1u));
+    psx_irq_set_line(&machine.irq, 1u, true);
+    psx_machine_refresh_interrupts(&machine);
+    assert(psx_machine_step(&machine)); /* branch */
+    assert(machine.cpu.delay_slot_pending);
+    assert(psx_machine_step(&machine)); /* SWL delay slot executes */
+    assert(!machine.cpu.delay_slot_pending);
+    {
+        uint32_t stored = 0u;
+        assert(psx_memory_read32(&machine.memory, 0x3f0u, &stored));
+        assert(stored == 0xaabb4433u);
+    }
+    assert(psx_machine_step(&machine)); /* IRQ at branch destination */
+    assert(machine.cop0_epc == 0x6f8u);
+    assert((machine.cop0_cause & PSX_COP0_CAUSE_BD) == 0u);
+    assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) ==
+           ((uint32_t)PSX_EXCEPTION_INTERRUPT <<
+            PSX_COP0_CAUSE_EXCCODE_SHIFT));
+    assert(psx_cpu_read_gpr(&machine.cpu, 3u) == 0u);
+    assert(machine.cpu.pc == 0x80000080u);
+    psx_irq_set_line(&machine.irq, 1u, false);
+    psx_irq_write_mask(&machine.irq, 0u);
+    psx_machine_refresh_interrupts(&machine);
+
     free(bios); free(ram);
     puts("DreamPSX R3000A execution tests: OK");
     return 0;
