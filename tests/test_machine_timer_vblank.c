@@ -290,6 +290,53 @@ static void test_mixed_timer_clock_batch_invariance(void)
     free(bulk_ram);
 }
 
+static void test_timer_irq_mmio_round_trip(PsxMachine *machine)
+{
+    const uint16_t irq_mask = (uint16_t)(
+        (1u << 4u) | (1u << 5u) | (1u << 6u));
+    const uint16_t common_mode = (uint16_t)(
+        PSX_TIMER_MODE_IRQ_TARGET | PSX_TIMER_MODE_IRQ_REPEAT);
+    uint16_t mode_value = 0u;
+
+    psx_machine_reset(machine);
+    assert(psx_bus_write16(&machine->bus, PSX_IRQ_MASK_ADDR, irq_mask));
+
+    /* Configure through the CPU-visible register interface:
+     * Timer 0 = GPU dots, Timer 1 = HBlank pulses, Timer 2 = system clock.
+     */
+    assert(psx_bus_write16(&machine->bus, PSX_TIMER_BASE_ADDR + 8u, 1u));
+    assert(psx_bus_write16(&machine->bus, PSX_TIMER_BASE_ADDR + 4u,
+        (uint16_t)(common_mode | (1u << PSX_TIMER_MODE_CLOCK_SHIFT))));
+    assert(psx_bus_write16(&machine->bus,
+        PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE + 8u, 1u));
+    assert(psx_bus_write16(&machine->bus,
+        PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE + 4u,
+        (uint16_t)(common_mode | (1u << PSX_TIMER_MODE_CLOCK_SHIFT))));
+    assert(psx_bus_write16(&machine->bus,
+        PSX_TIMER_BASE_ADDR + 2u * PSX_TIMER_STRIDE + 8u, 1u));
+    assert(psx_bus_write16(&machine->bus,
+        PSX_TIMER_BASE_ADDR + 2u * PSX_TIMER_STRIDE + 4u, common_mode));
+
+    assert(psx_machine_advance_system_cycles(machine, 2153u));
+    assert((psx_irq_read_stat(&machine->irq) & irq_mask) == irq_mask);
+
+    /* MODE read exposes the target event flag and clears only that
+     * timer's read-to-clear status; it must not acknowledge I_STAT.
+     */
+    for (unsigned timer = 0u; timer < PSX_TIMER_COUNT; ++timer) {
+        const uint32_t mode_addr = PSX_TIMER_BASE_ADDR +
+            timer * PSX_TIMER_STRIDE + 4u;
+        assert(psx_bus_read16(&machine->bus, mode_addr, &mode_value));
+        assert((mode_value & PSX_TIMER_MODE_REACHED_TARGET) != 0u);
+        assert((psx_irq_read_stat(&machine->irq) &
+                (1u << (4u + timer))) != 0u);
+        assert(psx_bus_write16(&machine->bus, PSX_IRQ_STAT_ADDR,
+            (uint16_t)~(1u << (4u + timer))));
+        assert((psx_irq_read_stat(&machine->irq) &
+                (1u << (4u + timer))) == 0u);
+    }
+}
+
 int main(void)
 {
     PsxMachine machine;
@@ -299,6 +346,7 @@ int main(void)
     init_machine(&machine, &ram, &bios, &vram);
     test_shared_clock_batch_invariance();
     test_mixed_timer_clock_batch_invariance();
+    test_timer_irq_mmio_round_trip(&machine);
     test_timer2_div8_instruction_boundaries(&machine);
 
     /* Timer 1 synchronization is driven by VBlank, while its selected
