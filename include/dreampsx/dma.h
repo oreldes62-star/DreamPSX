@@ -39,6 +39,8 @@ typedef struct {
     uint64_t request_words_transferred;
     uint64_t linked_list_words_transferred;
     uint64_t cdrom_words_transferred;
+    uint32_t cdrom_words_remaining;
+    bool cdrom_request_active;
     uint64_t linked_list_headers_read;
     PsxDmaTransferEvent last_transfer;
     bool initialized;
