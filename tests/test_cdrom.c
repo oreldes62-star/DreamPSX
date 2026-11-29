@@ -977,6 +977,44 @@ int main(void)
     assert((cdrom.drive_status & 0x01u) != 0u);
     assert((cdrom.interrupt_flags & (1u << 4u)) != 0u);
 
+    /* Play starts at the selected audio track and clocks decoded PCM. */
+    {
+        static uint8_t play_raw[2u * PSX_DISC_AUDIO_SECTOR_SIZE];
+        static const char play_cue[] =
+            "FILE \"play.bin\" BINARY\n"
+            "TRACK 01 MODE1/2352\n"
+            "INDEX 01 00:00:00\n"
+            "TRACK 02 AUDIO\n"
+            "INDEX 01 00:00:01\n";
+        int16_t output[PSX_CDROM_CDDA_SECTOR_FRAMES * 2u];
+        memset(play_raw, 0, sizeof(play_raw));
+        play_raw[PSX_DISC_AUDIO_SECTOR_SIZE] = 0x11u;
+        play_raw[PSX_DISC_AUDIO_SECTOR_SIZE + 1u] = 0x22u;
+        play_raw[PSX_DISC_AUDIO_SECTOR_SIZE + 2u] = 0x33u;
+        play_raw[PSX_DISC_AUDIO_SECTOR_SIZE + 3u] = 0x44u;
+        assert(psx_cdrom_mount_cue(&cdrom, play_cue,
+                                   sizeof(play_cue) - 1u,
+                                   play_raw, sizeof(play_raw)));
+        select_bank(&cdrom, 0u);
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x01u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x03u));
+        assert(cdrom.cdda_active);
+        assert((cdrom.drive_status & 0x80u) != 0u);
+        psx_cdrom_advance_cdda_cycles(&cdrom,
+                                      PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES);
+        assert(cdrom.cdda_pcm_count == PSX_CDROM_CDDA_SECTOR_FRAMES);
+        assert(psx_cdrom_read_cdda_audio(&cdrom, output,
+                                         PSX_CDROM_CDDA_SECTOR_FRAMES) ==
+               PSX_CDROM_CDDA_SECTOR_FRAMES);
+        assert(output[0] == 0x2211);
+        assert(output[1] == 0x4433);
+        assert(cdrom.cdda_pcm_count == 0u);
+        psx_cdrom_unmount(&cdrom);
+    }
+
     puts("cdrom tests passed");
     return 0;
 }
