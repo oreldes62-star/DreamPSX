@@ -633,6 +633,7 @@ bool psx_cdrom_mount_iso(PsxCdrom *cdrom, const uint8_t *image, size_t size)
     cdrom->current_sector_valid = false;
     cdrom->read_active = false;
     reset_xa_audio(cdrom);
+    reset_cdda_audio(cdrom);
     cdrom->drive_status &= (uint8_t)~0x01u;
     return true;
 }
@@ -651,6 +652,7 @@ bool psx_cdrom_mount_disc(PsxCdrom *cdrom, const PsxDiscImage *disc)
     cdrom->current_sector_valid = false;
     cdrom->read_active = false;
     reset_xa_audio(cdrom);
+    reset_cdda_audio(cdrom);
     cdrom->drive_status &= (uint8_t)~0x01u;
     return true;
 }
@@ -677,6 +679,7 @@ void psx_cdrom_unmount(PsxCdrom *cdrom)
     cdrom->current_sector_valid = false;
     cdrom->read_active = false;
     reset_xa_audio(cdrom);
+    reset_cdda_audio(cdrom);
     cdrom->drive_status |= 0x01u;
     cdrom->drive_status &= (uint8_t)~0x20u;
     cdrom->interrupt_flags &= (uint8_t)~0x01u;
@@ -790,17 +793,21 @@ void psx_cdrom_advance_cdda_cycles(PsxCdrom *cdrom, uint32_t cycles)
 {
     uint64_t phase;
     if (!cdrom || !cdrom->initialized || !cdrom->cdda_active) return;
-    phase = (uint64_t)cdrom->cdda_sector_cycle_phase + cycles;
-    while (phase >= PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES) {
-        phase -= PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES;
+    {
+        const uint32_t period = psx_cdrom_sector_period_cycles(cdrom);
+        if (period == 0u) return;
+        phase = (uint64_t)cdrom->cdda_sector_cycle_phase + cycles;
+        while (phase >= period) {
+            phase -= period;
         if (!cdda_queue_sector(cdrom)) {
             cdrom->cdda_active = false;
             cdrom->drive_status &= (uint8_t)~0x80u;
             cdrom->drive_status |= 0x02u;
             break;
         }
+        }
+        cdrom->cdda_sector_cycle_phase = (uint32_t)phase;
     }
-    cdrom->cdda_sector_cycle_phase = (uint32_t)phase;
 }
 
 size_t psx_cdrom_read_cdda_audio(PsxCdrom *cdrom, int16_t *interleaved_stereo,
