@@ -97,6 +97,38 @@ int main(void)
     assert((machine.cop0_cause & 0x80000000u) != 0u);
     assert(((machine.cop0_cause >> 2u) & 31u) == PSX_EXCEPTION_ADDRESS_LOAD);
 
+    /* Misaligned SW and SH in delay slots must report Address Store,
+     * the effective BadVAddr, and the originating branch in EPC/BD. */
+    psx_machine_reset(&machine);
+    put_word(ram, 0x5b8u, 0x10000001u); /* BEQ zero,zero,+1 */
+    put_word(ram, 0x5bcu, 0xad090000u); /* delay slot: SW t1,0(t0) */
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0x601u);
+    psx_cpu_write_gpr(&machine.cpu, 9u, 0x89abcdefu);
+    machine.cpu.pc = 0x5b8u;
+    machine.cpu.next_pc = 0x5bcu;
+    assert(psx_machine_step(&machine));
+    assert(machine.cpu.delay_slot_pending);
+    assert(psx_machine_step(&machine));
+    assert(machine.cop0_badvaddr == 0x601u);
+    assert(machine.cop0_epc == 0x5b8u);
+    assert((machine.cop0_cause & PSX_COP0_CAUSE_BD) != 0u);
+    assert(((machine.cop0_cause >> 2u) & 31u) == PSX_EXCEPTION_ADDRESS_STORE);
+
+    psx_machine_reset(&machine);
+    put_word(ram, 0x5c0u, 0x10000001u); /* BEQ zero,zero,+1 */
+    put_word(ram, 0x5c4u, 0xa5090000u); /* delay slot: SH t1,0(t0) */
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0x601u);
+    psx_cpu_write_gpr(&machine.cpu, 9u, 0x1234u);
+    machine.cpu.pc = 0x5c0u;
+    machine.cpu.next_pc = 0x5c4u;
+    assert(psx_machine_step(&machine));
+    assert(machine.cpu.delay_slot_pending);
+    assert(psx_machine_step(&machine));
+    assert(machine.cop0_badvaddr == 0x601u);
+    assert(machine.cop0_epc == 0x5c0u);
+    assert((machine.cop0_cause & PSX_COP0_CAUSE_BD) != 0u);
+    assert(((machine.cop0_cause >> 2u) & 31u) == PSX_EXCEPTION_ADDRESS_STORE);
+
     /* REGIMM branches: BLTZ/BGEZ, link-on-taken, and delay slots. */
     put_word(ram, 0x400u, (0x01u << 26) | (8u << 21) | (0u << 16) | 2u);  /* BLTZ t0,+2 */
     put_word(ram, 0x404u, 0x240b0001u); /* delay slot */
