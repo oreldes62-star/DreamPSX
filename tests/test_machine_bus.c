@@ -453,7 +453,9 @@ int main(void)
 
     /* A GPU DMA request armed before GP1 DMA direction is configured is
      * accepted but must remain queued, not stuck active or falsely completed. */
-    assert(psx_bus_write32(&machine.bus, 0x1f8010f0u, 0x07654321u));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010f0u,
+                           0x07654321u | (1u << 11u)));
+    assert(psx_bus_write32(&machine.bus, 0x1f801814u, 0x04000000u));
     assert(psx_bus_write32(&machine.bus, 0x00000880u, 0x020000ffu));
     assert(psx_bus_write32(&machine.bus, 0x00000884u, 70u));
     assert(psx_bus_write32(&machine.bus, 0x00000888u, 0x00010010u));
