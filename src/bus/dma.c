@@ -550,6 +550,8 @@ bool psx_dma_execute_cdrom(PsxDmaController *dma, PsxMemory *memory,
         dma->cdrom_words_remaining = words == 0u ? 0x10000u : words;
         dma->cdrom_request_active = true;
     }
+    /* A programmed request can wait while software enables the data FIFO. */
+    if ((cdrom->request & 0x80u) == 0u) return true;
     /* The CD-ROM exposes one 2048-byte sector at a time. Transfer every
      * complete word currently available, preserving the remaining count and
      * next RAM address until later sectors arrive. */
