@@ -130,6 +130,13 @@ void psx_machine_reset(PsxMachine *machine)
     }
     machine->cdrom_sector_cycle_phase = 0u;
     machine->spu_audio_cycle_phase = 0u;
+    machine->xa_resample_count = 0u;
+    machine->xa_resample_index = 0u;
+    machine->xa_resample_rate_hz = 0u;
+    machine->xa_resample_phase = 0u;
+    machine->xa_resample_last_left = 0;
+    machine->xa_resample_last_right = 0;
+    machine->xa_resample_last_valid = false;
     machine->cop0_status = 0u;
     machine->cop0_cause = 0u;
     machine->cop0_epc = 0u;
@@ -413,6 +420,11 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
     /* Queue CD-DA sectors before rendering samples due at this clock edge. */
     psx_cdrom_advance_cdda_cycles(&machine->cdrom, cycles);
 
+    /* XA sample deadlines share the master clock and must be advanced
+     * before the 44.1 kHz output frame at this same clock edge is mixed.
+     */
+    psx_cdrom_advance_xa_audio_cycles(&machine->cdrom, cycles);
+
     /* Keep SPU output cadence stable across instruction-sized batches. */
     {
         const uint64_t audio_cycles =
@@ -428,7 +440,6 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
 
     /* CD-ROM command completion, XA audio and sector cadence share the PS1 clock. */
     psx_cdrom_advance_cycles(&machine->cdrom, cycles);
-    psx_cdrom_advance_xa_audio_cycles(&machine->cdrom, cycles);
     psx_irq_set_line(&machine->irq, 2u,
                      psx_cdrom_irq_output(&machine->cdrom));
     psx_machine_refresh_interrupts(machine);
@@ -636,6 +647,59 @@ bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
                 if (mixed > 32767) mixed = 32767;
                 if (mixed < -32768) mixed = -32768;
                 block[i] = (int16_t)mixed;
+            }
+        }
+        /* Pull only time-eligible XA samples into a small persistent staging
+         * buffer. Keeping the unused tail avoids dropping source samples when
+         * converting 18.9/37.8 kHz to the 44.1 kHz output cadence.
+         */
+        if (machine->xa_resample_index >= machine->xa_resample_count) {
+            size_t xa_frames = 0u;
+            uint16_t source_rate = machine->cdrom.xa_pcm_sample_rate;
+            machine->xa_resample_index = 0u;
+            machine->xa_resample_count = 0u;
+            if (source_rate != 0u &&
+                psx_cdrom_read_xa_audio_timed(
+                    &machine->cdrom, machine->xa_resample_left,
+                    machine->xa_resample_right, 128u, &xa_frames,
+                    &source_rate) && xa_frames != 0u) {
+                if (machine->xa_resample_rate_hz != source_rate) {
+                    machine->xa_resample_phase = 0u;
+                    machine->xa_resample_rate_hz = source_rate;
+                }
+                machine->xa_resample_count = (uint16_t)xa_frames;
+            }
+        }
+        for (size_t frame = 0u; frame < rendered; ++frame) {
+            if (machine->xa_resample_rate_hz != 0u) {
+                machine->xa_resample_phase +=
+                    machine->xa_resample_rate_hz;
+                if (machine->xa_resample_phase >= 44100u) {
+                    machine->xa_resample_phase -= 44100u;
+                    if (machine->xa_resample_index <
+                        machine->xa_resample_count) {
+                        machine->xa_resample_last_left =
+                            machine->xa_resample_left[
+                                machine->xa_resample_index];
+                        machine->xa_resample_last_right =
+                            machine->xa_resample_right[
+                                machine->xa_resample_index];
+                        ++machine->xa_resample_index;
+                        machine->xa_resample_last_valid = true;
+                    }
+                }
+            }
+            if (machine->xa_resample_last_valid) {
+                for (size_t channel = 0u; channel < 2u; ++channel) {
+                    int32_t sample = channel == 0u
+                        ? machine->xa_resample_last_left
+                        : machine->xa_resample_last_right;
+                    int32_t mixed = (int32_t)block[frame * 2u + channel] +
+                                    sample;
+                    if (mixed > 32767) mixed = 32767;
+                    if (mixed < -32768) mixed = -32768;
+                    block[frame * 2u + channel] = (int16_t)mixed;
+                }
             }
         }
         queued += psx_audio_buffer_write(&machine->audio_output, block,
