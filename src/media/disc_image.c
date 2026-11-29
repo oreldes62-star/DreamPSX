@@ -79,7 +79,7 @@ bool psx_disc_mount_cue(PsxDiscImage *disc, const char *cue_text,
     CueTrack parsed[PSX_DISC_MAX_TRACKS];
     size_t position = 0u, track_count = 0u;
     uint16_t common_sector_size = 0u;
-    bool file_seen = false, file_closed = false;
+    bool file_seen = false;
 
     if (!disc) return false;
     memset(disc, 0, sizeof(*disc));
@@ -95,7 +95,7 @@ bool psx_disc_mount_cue(PsxDiscImage *disc, const char *cue_text,
             line[length++] = cue_text[position++];
         }
         if (position < cue_size && cue_text[position] == '\n') ++position;
-        if (length != 0u && cue_text[position - (position > 0u ? 1u : 0u)] == '\r') --length;
+        if (length != 0u && line[length - 1u] == '\r') --length;
         line[length] = '\0';
         p = skip_spaces(line);
         if (*p == '\0' || *p == ';') continue;
@@ -116,7 +116,7 @@ bool psx_disc_mount_cue(PsxDiscImage *disc, const char *cue_text,
             unsigned number;
             const char *cursor = argument;
             CueTrack *track;
-            if (!file_seen || file_closed || track_count >= PSX_DISC_MAX_TRACKS ||
+            if (!file_seen || track_count >= PSX_DISC_MAX_TRACKS ||
                 !parse_two_digits(&cursor, &number) ||
                 number == 0u || number > 99u ||
                 (*cursor != ' ' && *cursor != '\t'))
@@ -161,6 +161,8 @@ bool psx_disc_mount_cue(PsxDiscImage *disc, const char *cue_text,
     if (!file_seen || track_count == 0u ||
         bin_size % common_sector_size != 0u)
         return false;
+    {
+    size_t first_index_frame = parsed[0].index_frames;
     for (size_t i = 0u; i < track_count; ++i) {
         size_t end_frame = i + 1u < track_count
             ? parsed[i + 1u].index_frames
@@ -169,21 +171,22 @@ bool psx_disc_mount_cue(PsxDiscImage *disc, const char *cue_text,
             parsed[i].index_frames >= end_frame ||
             end_frame > bin_size / common_sector_size)
             return false;
-        if (i == 0u && parsed[i].index_frames != 0u)
+        if (parsed[i].index_frames < first_index_frame)
             return false;
         disc->tracks[i].number = parsed[i].number;
-        disc->tracks[i].start_lba = parsed[i].index_frames;
+        disc->tracks[i].start_lba = parsed[i].index_frames - first_index_frame;
         disc->tracks[i].source_start_sector = parsed[i].index_frames;
         disc->tracks[i].sector_count = end_frame - parsed[i].index_frames;
         disc->tracks[i].source_sector_size = parsed[i].sector_size;
         disc->tracks[i].user_data_offset = parsed[i].data_offset;
         disc->tracks[i].mode = parsed[i].mode;
     }
-
     disc->source = bin_data;
     disc->source_size = bin_size;
-    disc->first_sector = 0u;
-    disc->sector_count = bin_size / common_sector_size;
+    disc->first_sector = first_index_frame;
+    disc->sector_count = bin_size / common_sector_size - first_index_frame;
+    }
+
     disc->source_sector_size = common_sector_size;
     disc->user_data_offset = disc->tracks[0].user_data_offset;
     disc->mode = disc->tracks[0].mode;
