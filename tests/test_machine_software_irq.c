@@ -93,6 +93,32 @@ int main(void)
     assert((machine.cop0_cause & (1u << 10u)) == 0u);
     assert(!psx_machine_interrupt_eligible(&machine));
 
+    /* A software IRQ raised after a taken branch must wait for its delay
+     * slot, then be accepted at the following instruction boundary. */
+    psx_machine_reset(&machine);
+    assert(psx_bus_write32(&machine.bus, 0u, 0x10000001u)); /* BEQ zero,zero,+1 */
+    assert(psx_bus_write32(&machine.bus, 4u, 0x24090007u)); /* ADDIU t1,zero,7 */
+    assert(psx_bus_write32(&machine.bus, 8u, 0x240a0009u)); /* ADDIU t2,zero,9 */
+    machine.cpu.pc = 0u;
+    machine.cpu.next_pc = 4u;
+    machine.cop0_status = PSX_COP0_STATUS_IEC;
+    assert(psx_machine_step(&machine));
+    assert(machine.cpu.delay_slot_pending);
+    assert(machine.cpu.pc == 4u && machine.cpu.next_pc == 8u);
+    machine.cop0_cause |= (1u << 8u);
+    machine.cop0_status |= (1u << 8u);
+    psx_machine_refresh_interrupts(&machine);
+    assert(psx_machine_interrupt_eligible(&machine));
+    assert(psx_machine_step(&machine)); /* IP0 waits for delay slot */
+    assert(!machine.cpu.delay_slot_pending);
+    assert(psx_cpu_read_gpr(&machine.cpu, 9u) == 7u);
+    assert(machine.cpu.pc == 8u && machine.cpu.next_pc == 12u);
+    assert(psx_machine_step(&machine)); /* IRQ at next boundary */
+    assert(machine.cpu.pc == 0x80000080u);
+    assert(machine.cop0_epc == 8u);
+    assert((machine.cop0_cause & PSX_COP0_CAUSE_BD) == 0u);
+    assert(psx_cpu_read_gpr(&machine.cpu, 10u) == 0u);
+
     free(vram);
     free(bios);
     free(ram);
