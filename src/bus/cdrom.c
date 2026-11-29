@@ -231,12 +231,19 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         (void)push_response(cdrom, cdrom->drive_status);
         command_complete(cdrom, 3u);
         break;
-    case 0x06u: /* ReadN starts a continuous sector stream. */
+    case 0x06u: /* ReadN starts or resumes a continuous sector stream. */
         cdrom->read_active = true;
-        if (!load_current_sector(cdrom)) {
-            cdrom->read_active = false;
-            command_error(cdrom);
-            break;
+        if (cdrom->data_count == 0u) {
+            if (!load_current_sector(cdrom)) {
+                cdrom->read_active = false;
+                command_error(cdrom);
+                break;
+            }
+        } else {
+            /* Pause leaves the current sector buffer intact. Resuming must
+             * not reload it from the sector start and discard unread bytes. */
+            cdrom->drive_status &= (uint8_t)~0x02u;
+            cdrom->drive_status |= 0x22u;
         }
         (void)push_response(cdrom, cdrom->drive_status);
         command_complete(cdrom, 3u);
