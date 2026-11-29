@@ -13,7 +13,7 @@ int main(void)
     uint16_t *gpu_vram = (uint16_t *)calloc(PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT, sizeof(uint16_t));
     uint32_t word = 0u;
     uint16_t half = 0u;
-    static uint8_t cdrom_iso[PSX_CDROM_SECTOR_SIZE * 2u];
+    static uint8_t cdrom_iso[PSX_CDROM_SECTOR_SIZE * 3u];
     unsigned cdrom_i;
 
     assert(ram && bios && gpu_vram);
@@ -165,13 +165,13 @@ int main(void)
         assert(event.payload_words == 512u);
     }
 
-    /* A DMA3 request armed while the data FIFO is empty must release
-     * the bus, remain queued, and resume automatically when the next sector
-     * arrives. The first sector above was drained by DMA3. */
+    /* A 1024-word DMA3 request spans two sectors. The first sector must
+     * advance MADR and retain the remaining count without raising completion;
+     * the second sector resumes at the next RAM word and completes once. */
     assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR,
                            (1u << 23u) | (1u << 19u) | (1u << 27u)));
     assert(psx_bus_write32(&machine.bus, 0x1f8010b0u, 0x00002000u));
-    assert(psx_bus_write32(&machine.bus, 0x1f8010b4u, 512u));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010b4u, 1024u));
     assert(psx_bus_write32(&machine.bus, 0x1f8010b8u, 0x11000000u));
     assert((psx_dma_active_mask(&machine.dma) & (1u << 3u)) == 0u);
     assert((psx_dma_queued_mask(&machine.dma) & (1u << 3u)) != 0u);
@@ -180,11 +180,21 @@ int main(void)
     assert(psx_machine_cdrom_advance_sector(&machine));
     assert(machine.cdrom.data_count == 0u);
     assert(psx_dma_cdrom_words_transferred(&machine.dma) == 1024u);
+    assert(machine.dma.cdrom_words_remaining == 512u);
+    assert(machine.dma.channel[3].madr == 0x00002800u);
+    assert((psx_dma_queued_mask(&machine.dma) & (1u << 3u)) != 0u);
+    assert((machine.dma.channel[3].chcr & (1u << 24u)) != 0u);
+    assert((machine.dma.dicr & (1u << 27u)) == 0u);
+    assert(psx_bus_read32(&machine.bus, 0x00002000u, &word));
+    assert(word == 0x83828180u);
+    assert(psx_machine_cdrom_advance_sector(&machine));
+    assert(machine.cdrom.data_count == 0u);
+    assert(psx_dma_cdrom_words_transferred(&machine.dma) == 1536u);
     assert((psx_dma_queued_mask(&machine.dma) & (1u << 3u)) == 0u);
     assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
     assert((machine.dma.dicr & (1u << 27u)) != 0u);
-    assert(psx_bus_read32(&machine.bus, 0x00002000u, &word));
-    assert(word == 0x43424140u);
+    assert(psx_bus_read32(&machine.bus, 0x00002800u, &word));
+    assert(word == 0x83828180u);
 
     /* CD-ROM sector cadence is now driven by the PS1 system clock:
      * 150 sectors/s at double speed, independent of cycle-call chunking. */
