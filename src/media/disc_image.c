@@ -235,6 +235,26 @@ bool psx_disc_get_track_position(const PsxDiscImage *disc, size_t lba,
     return false;
 }
 
+bool psx_disc_get_track_mode(const PsxDiscImage *disc, size_t lba,
+                             PsxDiscTrackMode *mode)
+{
+    if (!disc || !disc->mounted || !mode || lba >= disc->sector_count)
+        return false;
+    if (disc->track_count == 0u) {
+        *mode = disc->mode;
+        return true;
+    }
+    for (size_t i = 0u; i < disc->track_count; ++i) {
+        const PsxDiscTrack *track = &disc->tracks[i];
+        if (lba >= track->start_lba &&
+            lba - track->start_lba < track->sector_count) {
+            *mode = track->mode;
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool disc_read_raw_sector(const PsxDiscImage *disc, size_t lba,
                                  uint8_t raw[2352],
                                  const PsxDiscTrack **track_out)
