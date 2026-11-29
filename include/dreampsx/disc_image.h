@@ -60,8 +60,9 @@ typedef struct {
 } PsxDiscImage;
 
 /* Parses one BINARY file with up to 99 data/audio tracks against caller-owned
- * BIN bytes. INDEX 01 is required; all tracks use the same 2352-byte sector
- * size. Pregaps are not yet supported. */
+ * BIN bytes. INDEX 01 is required; all tracks must use the same sector size
+ * (2048 or 2352 bytes). AUDIO tracks always use 2352-byte sectors. Pregaps
+ * are not yet supported. */
 bool psx_disc_mount_cue(PsxDiscImage *disc, const char *cue_text,
                         size_t cue_size, const uint8_t *bin_data,
                         size_t bin_size);
