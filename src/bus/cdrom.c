@@ -1121,8 +1121,16 @@ bool psx_cdrom_read_xa_audio_timed(PsxCdrom *cdrom, int16_t *left,
         return false;
     allowed = max_frames < cdrom->xa_audio_due_frames
         ? max_frames : cdrom->xa_audio_due_frames;
-    if (!psx_cdrom_read_xa_audio(cdrom, left, right, allowed,
-                                 frames_read, sample_rate_hz))
-        return false;
+    {
+        const uint16_t source_rate = cdrom->xa_pcm_sample_rate;
+        if (!psx_cdrom_read_xa_audio(cdrom, left, right, allowed,
+                                     frames_read, sample_rate_hz))
+            return false;
+        /* The untimed reader clears the queue's rate when its final sample
+         * is removed. Preserve the rate of the samples just returned.
+         */
+        if (*frames_read != 0u)
+            *sample_rate_hz = source_rate;
+    }
     return true;
 }
