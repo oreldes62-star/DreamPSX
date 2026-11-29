@@ -681,7 +681,7 @@ void psx_cdrom_unmount(PsxCdrom *cdrom)
     reset_xa_audio(cdrom);
     reset_cdda_audio(cdrom);
     cdrom->drive_status |= 0x01u;
-    cdrom->drive_status &= (uint8_t)~0x20u;
+    cdrom->drive_status &= (uint8_t)~0xa0u;
     cdrom->interrupt_flags &= (uint8_t)~0x01u;
 }
 
@@ -745,11 +745,11 @@ void psx_cdrom_advance_cycles(PsxCdrom *cdrom, uint32_t cycles)
         cdrom->xa_subheader_valid = false;
     } else if (cdrom->pending_command == 0x09u) {
         cdrom->read_active = false;
-        cdrom->drive_status &= (uint8_t)~0x20u;
+        cdrom->drive_status &= (uint8_t)~0xa0u;
         cdrom->drive_status |= 0x02u;
     } else if (cdrom->pending_command == 0x08u) {
         cdrom->read_active = false;
-        cdrom->drive_status &= (uint8_t)~0x22u;
+        cdrom->drive_status &= (uint8_t)~0xa2u;
         cdrom->data_index = 0u;
         cdrom->data_count = 0u;
         cdrom->current_sector_mode = 0u;
