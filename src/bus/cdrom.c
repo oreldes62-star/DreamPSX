@@ -618,10 +618,13 @@ void psx_cdrom_advance_cycles(PsxCdrom *cdrom, uint32_t cycles)
                           (unsigned)(cdrom->location[1] & 0x0fu);
         unsigned frame = (unsigned)(cdrom->location[2] >> 4u) * 10u +
                          (unsigned)(cdrom->location[2] & 0x0fu);
-        size_t seek_lba = (size_t)(minute * 60u * 75u +
-                                   second * 75u + frame - 150u);
+        unsigned absolute_frame = minute * 60u * 75u +
+                                  second * 75u + frame;
+        size_t seek_lba = absolute_frame >= 150u
+            ? (size_t)(absolute_frame - 150u) : 0u;
         bool seek_metadata_valid = !cdrom->disc.mounted ||
-            psx_disc_get_track_mode(&cdrom->disc, seek_lba, &seek_mode);
+            (absolute_frame >= 150u &&
+             psx_disc_get_track_mode(&cdrom->disc, seek_lba, &seek_mode));
         cdrom->drive_status &= (uint8_t)~0x20u;
         cdrom->drive_status |= 0x02u; /* stopped at the requested position */
         cdrom->current_sector_mode = cdrom->disc.mounted &&
