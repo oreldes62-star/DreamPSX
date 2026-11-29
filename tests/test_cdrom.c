@@ -645,6 +645,9 @@ int main(void)
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
     assert(cdrom.read_active && cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+    /* Consume ReadN's initial command response so the terminal error
+     * response can be checked independently. */
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
     select_bank(&cdrom, 2u);
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
     select_bank(&cdrom, 0u);
@@ -656,6 +659,9 @@ int main(void)
     assert((cdrom.drive_status & 0x01u) != 0u);
     assert((cdrom.drive_status & 0x20u) == 0u);
     assert((cdrom.interrupt_flags & (1u << 4u)) != 0u);
+    assert(cdrom.response_count == 1u);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
+    assert((value & 0x01u) != 0u);
 
     puts("cdrom tests passed");
     return 0;
