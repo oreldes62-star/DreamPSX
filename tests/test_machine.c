@@ -1352,6 +1352,48 @@ int main(void)
         assert(machine.cdrom.cdda_pcm_count == 0u);
     }
 
+    /* CD-DA passes through the active CD-ROM attenuation matrix. */
+    {
+        int16_t output[2] = {0, 0};
+        size_t queued = 0u;
+        psx_machine_reset(&machine);
+        machine.cdrom.audio_volume[0] = 0x40u; /* left -> left at half */
+        machine.cdrom.audio_volume[1] = 0u;
+        machine.cdrom.audio_volume[2] = 0u;
+        machine.cdrom.audio_volume[3] = 0u;
+        machine.cdrom.cdda_pcm[0] = 12000;
+        machine.cdrom.cdda_pcm[1] = -8000;
+        machine.cdrom.cdda_pcm_count = 1u;
+        assert(psx_machine_render_audio(&machine, 1u, &queued));
+        assert(queued == 1u);
+        assert(psx_machine_read_audio(&machine, output, 1u) == 1u);
+        assert(output[0] == 6000);
+        assert(output[1] == 0);
+    }
+
+    /* ADPCTL.ADPMUTE silences XA only; it does not stop source-clock
+     * consumption or affect the independent CD-DA path.
+     */
+    {
+        int16_t output[2] = {1, 1};
+        size_t queued = 0u;
+        psx_machine_reset(&machine);
+        machine.cdrom.audio_adpcm_muted = true;
+        machine.cdrom.xa_pcm_sample_rate = 18900u;
+        machine.cdrom.xa_audio_clock_rate_hz = 18900u;
+        machine.cdrom.xa_pcm_count = 2u;
+        machine.cdrom.xa_audio_due_frames = 2u;
+        machine.cdrom.xa_pcm_left[0] = 6000;
+        machine.cdrom.xa_pcm_left[1] = 7000;
+        machine.cdrom.xa_pcm_right[0] = -3000;
+        machine.cdrom.xa_pcm_right[1] = -3500;
+        assert(psx_machine_render_audio(&machine, 1u, &queued));
+        assert(queued == 1u);
+        assert(psx_machine_read_audio(&machine, output, 1u) == 1u);
+        assert(output[0] == 0 && output[1] == 0);
+        assert(machine.cdrom.xa_pcm_count == 0u);
+    }
+
     /* XA samples are time-gated and converted to the 44.1 kHz mixer.
      * At 18.9 kHz, one source sample spans about 2.33 output frames;
      * staged samples must survive the boundary between render calls.
