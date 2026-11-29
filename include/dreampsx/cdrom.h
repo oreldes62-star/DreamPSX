@@ -28,6 +28,16 @@
 /* Deterministic seek-latency approximation; physical seek time varies by drive. */
 #define PSX_CDROM_SEEK_APPROX_CYCLES PSX_CDROM_SYSTEM_CLOCK_HZ
 
+#define PSX_CDROM_XA_STREAM_CONTEXTS 16u
+
+typedef struct {
+    uint8_t file;
+    uint8_t channel;
+    uint8_t coding;
+    bool valid;
+    PsxXaAdpcmState decoder_state[2];
+} PsxCdromXaStreamContext;
+
 typedef struct {
     uint8_t index;
     uint8_t parameters[PSX_CDROM_FIFO_CAPACITY];
@@ -54,7 +64,8 @@ typedef struct {
     bool xa_subheader_valid;
     uint8_t xa_filter_file;
     uint8_t xa_filter_channel;
-    PsxXaAdpcmState xa_decoder_state[2];
+    PsxCdromXaStreamContext xa_streams[PSX_CDROM_XA_STREAM_CONTEXTS];
+    uint8_t xa_stream_replace_index;
     int16_t xa_pcm_left[PSX_CDROM_XA_PCM_STORAGE_FRAMES];
     int16_t xa_pcm_right[PSX_CDROM_XA_PCM_STORAGE_FRAMES];
     uint16_t xa_pcm_sample_rate;
