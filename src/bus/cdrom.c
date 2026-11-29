@@ -979,7 +979,11 @@ bool psx_cdrom_write8(PsxCdrom *cdrom, uint32_t address, uint8_t value)
         cdrom->index = (uint8_t)(value & 3u);
         return true;
     case 1u:
-        if (cdrom->index == 0u) execute_command(cdrom, value);
+        if (cdrom->index == 0u) {
+            execute_command(cdrom, value);
+        } else if (cdrom->index == 3u) {
+            cdrom->audio_volume_pending[2] = value;
+        }
         return true;
     case 2u:
         if (cdrom->index == 0u) {
@@ -993,8 +997,6 @@ bool psx_cdrom_write8(PsxCdrom *cdrom, uint32_t address, uint8_t value)
             ++cdrom->parameter_count;
         } else if (cdrom->index == 1u) {
             cdrom->interrupt_enable = (uint8_t)(value & 0x1fu);
-        } else if (cdrom->index == 2u) {
-            cdrom->request = value;
         } else if (cdrom->index == 2u) {
             cdrom->audio_volume_pending[0] = value;
         } else if (cdrom->index == 3u) {
