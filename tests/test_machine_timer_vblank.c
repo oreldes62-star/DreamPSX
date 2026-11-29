@@ -394,7 +394,7 @@ static void test_timer_target_overflow_single_irq_and_mode_reset(PsxMachine *mac
      */
     assert(psx_bus_write16(&machine->bus, timer2 + 4u, mode));
     assert(!machine->timers.timer[2].irq_toggle_state);
-    assert(!psx_irq_line_level(&machine->irq, 6u));
+    assert((machine->irq.source_level & irq_bit) == 0u);
     assert((psx_irq_read_stat(&machine->irq) & irq_bit) != 0u);
     assert(psx_bus_write16(&machine->bus, PSX_IRQ_STAT_ADDR,
                            (uint16_t)~irq_bit));
