@@ -69,6 +69,8 @@ void psx_disc_unmount(PsxDiscImage *disc);
  * that track. Returns false when the LBA is outside the mounted image. */
 bool psx_disc_get_track_position(const PsxDiscImage *disc, size_t lba,
                                  uint8_t *track_number, size_t *track_lba);
+bool psx_disc_get_track_mode(const PsxDiscImage *disc, size_t lba,
+                             PsxDiscTrackMode *mode);
 /* Reads one 2048-byte user-data sector relative to the disc's first INDEX 01. */
 bool psx_disc_read_sector(const PsxDiscImage *disc, size_t lba,
                           uint8_t destination[PSX_DISC_SECTOR_DATA_SIZE]);
