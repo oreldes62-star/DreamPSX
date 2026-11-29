@@ -479,6 +479,16 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         command_complete(cdrom, 3u);
         break;
     }
+    case 0x0bu: /* Mute: silence both CD-DA and XA at the CD output. */
+        cdrom->audio_muted = true;
+        (void)push_response(cdrom, cdrom->drive_status);
+        command_complete(cdrom, 3u);
+        break;
+    case 0x0cu: /* Demute: restore CD-DA and XA output. */
+        cdrom->audio_muted = false;
+        (void)push_response(cdrom, cdrom->drive_status);
+        command_complete(cdrom, 3u);
+        break;
     case 0x0au: /* Init */
         cdrom->drive_status = 0u;
         cdrom->request = 0u;
@@ -660,6 +670,14 @@ void psx_cdrom_reset(PsxCdrom *cdrom)
     cdrom->mode = 0u;
     cdrom->xa_filter_file = 0u;
     cdrom->xa_filter_channel = 0u;
+    cdrom->audio_volume_pending[0] = 0x80u;
+    cdrom->audio_volume_pending[1] = 0u;
+    cdrom->audio_volume_pending[2] = 0x80u;
+    cdrom->audio_volume_pending[3] = 0u;
+    memcpy(cdrom->audio_volume, cdrom->audio_volume_pending,
+           sizeof(cdrom->audio_volume));
+    cdrom->audio_muted = false;
+    cdrom->audio_adpcm_muted = false;
     reset_xa_audio(cdrom);
     reset_cdda_audio(cdrom);
     cdrom->pending_command = 0u;
@@ -977,6 +995,10 @@ bool psx_cdrom_write8(PsxCdrom *cdrom, uint32_t address, uint8_t value)
             cdrom->interrupt_enable = (uint8_t)(value & 0x1fu);
         } else if (cdrom->index == 2u) {
             cdrom->request = value;
+        } else if (cdrom->index == 2u) {
+            cdrom->audio_volume_pending[0] = value;
+        } else if (cdrom->index == 3u) {
+            cdrom->audio_volume_pending[3] = value;
         }
         return true;
     case 3u:
@@ -986,6 +1008,13 @@ bool psx_cdrom_write8(PsxCdrom *cdrom, uint32_t address, uint8_t value)
                 cdrom->parameter_head = 0u;
                 cdrom->parameter_count = 0u;
             }
+        } else if (cdrom->index == 2u) {
+            cdrom->audio_volume_pending[1] = value;
+        } else if (cdrom->index == 3u) {
+            cdrom->audio_adpcm_muted = (value & 0x01u) != 0u;
+            if ((value & 0x20u) != 0u)
+                memcpy(cdrom->audio_volume, cdrom->audio_volume_pending,
+                       sizeof(cdrom->audio_volume));
         }
         return true;
     default:
