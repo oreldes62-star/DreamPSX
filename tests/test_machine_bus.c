@@ -451,6 +451,37 @@ int main(void)
     }
     assert((psx_dma_queued_mask(&machine.dma) & (1u << 2u)) != 0u);
 
+    /* A completed GPU DMA raises the DMA IRQ input when its DICR channel
+     * enable and master enable are both set. Clearing the DICR flag drops
+     * the level, while I_STAT remains latched until software acknowledges it. */
+    assert(psx_bus_write16(&machine.bus, PSX_IRQ_MASK_ADDR,
+                           (uint16_t)(1u << 3u)));
+    assert(psx_bus_write16(&machine.bus, PSX_IRQ_STAT_ADDR,
+                           (uint16_t)~(1u << 3u)));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010f4u,
+                           (1u << 23u) | (1u << 18u)));
+    assert(psx_bus_write32(&machine.bus, 0x00000900u, 0x020000ffu));
+    assert(psx_bus_write32(&machine.bus, 0x00000904u, 60u));
+    assert(psx_bus_write32(&machine.bus, 0x00000908u, 0x00010001u));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010a0u, 0x00000900u));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010a4u, 3u));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010a8u, 0x11000001u));
+    assert(psx_bus_read32(&machine.bus, 0x1f8010f4u, &word));
+    assert((word & (1u << 26u)) != 0u);
+    assert((word & (1u << 31u)) != 0u);
+    assert((machine.irq.source_level & (1u << 3u)) != 0u);
+    assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) != 0u);
+    assert(psx_gpu_vram_read(&machine.gpu, 60u, 0u, &half));
+    assert(half == 0x001fu);
+
+    assert(psx_bus_write32(&machine.bus, 0x1f8010f4u,
+                           (1u << 26u) | (1u << 23u) | (1u << 18u)));
+    assert((machine.irq.source_level & (1u << 3u)) == 0u);
+    assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) != 0u);
+    assert(psx_bus_write16(&machine.bus, PSX_IRQ_STAT_ADDR,
+                           (uint16_t)~(1u << 3u)));
+    assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) == 0u);
+
     /* BIOS is readable; unmapped hardware and misaligned words are rejected. */
     assert(psx_bus_read32(&machine.bus, PSX_BIOS_BASE, &word));
     assert(!psx_bus_read32(&machine.bus, 0x1f801078u, &word));
