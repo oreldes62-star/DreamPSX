@@ -207,6 +207,41 @@ int main(void)
     assert(psx_bus_read32(&machine.bus, 0x00002800u, &word));
     assert(word == 0x43424140u);
 
+    /* A short DMA3 request must finish without draining the whole sector.
+     * The remaining FIFO bytes stay available to CPU reads or a later DMA. */
+    psx_cdrom_reset(&machine.cdrom);
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x0eu));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 1u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x15u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 2u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
+    assert(machine.cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR,
+                           (1u << 23u) | (1u << 19u) | (1u << 27u)));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010b0u, 0x00003000u));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010b4u, 4u));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010b8u, 0x11000000u));
+    assert(machine.cdrom.data_count == PSX_CDROM_SECTOR_SIZE - 16u);
+    assert(psx_dma_cdrom_words_transferred(&machine.dma) == 1540u);
+    assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
+    assert((machine.dma.dicr & (1u << 27u)) != 0u);
+    assert(psx_bus_read32(&machine.bus, 0x00003000u, &word));
+    assert(word == 0x03020100u);
+    assert(psx_bus_read32(&machine.bus, 0x0000300cu, &word));
+    assert(word == 0x0f0e0d0cu);
+    assert(psx_bus_read8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u,
+                         (uint8_t *)&half));
+    assert(((uint8_t *)&half)[0] == 0x10u);
+
     /* Restore the timed-read test's state: sector zero drained, ReadN active. */
     psx_cdrom_reset(&machine.cdrom);
     assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
