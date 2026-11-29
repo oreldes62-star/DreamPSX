@@ -663,6 +663,28 @@ int main(void)
     assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
     assert((value & 0x01u) != 0u);
 
+    /* Invalid Setloc must not partially overwrite the previous MSF
+     * address when one of the supplied BCD fields is malformed. */
+    psx_cdrom_reset(&cdrom);
+    select_bank(&cdrom, 0u);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x15u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+    assert(cdrom.location[0] == 0x00u &&
+           cdrom.location[1] == 0x02u &&
+           cdrom.location[2] == 0x15u);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x01u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x6au));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+    assert(cdrom.location[0] == 0x00u &&
+           cdrom.location[1] == 0x02u &&
+           cdrom.location[2] == 0x15u);
+    assert(cdrom.parameter_count == 0u);
+    assert((cdrom.drive_status & 0x01u) != 0u);
+    assert((cdrom.interrupt_flags & (1u << 4u)) != 0u);
+
     puts("cdrom tests passed");
     return 0;
 }
