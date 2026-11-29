@@ -292,6 +292,22 @@ int main(void)
         assert(!machine.dma.cdrom_request_active);
         assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
         assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) != 0u);
+        {
+            uint32_t dicr = 0u;
+            /* DMA3 completion sets DICR flag 27 and raises its master IRQ. */
+            assert(psx_bus_read32(&machine.bus, PSX_DMA_DICR_ADDR, &dicr));
+            assert((dicr & (1u << 27u)) != 0u);
+            assert((dicr & (1u << 31u)) != 0u);
+            /* Acknowledge the DMA controller first: I_STAT remains latched. */
+            assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR,
+                                   (1u << 23u) | (1u << 19u) | (1u << 27u)));
+            assert(!psx_dma_irq_output(&machine.dma));
+            assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) != 0u);
+            /* Then acknowledge IRQ3 at the interrupt controller (W0C). */
+            assert(psx_bus_write16(&machine.bus, PSX_IRQ_STAT_ADDR,
+                                   (uint16_t)~(1u << 3u)));
+            assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) == 0u);
+        }
         assert(psx_memory_read32(&machine.memory, 0x4000u, &first_word));
         assert(psx_memory_read32(&machine.memory, 0x47fcu, &resumed_word));
         {
