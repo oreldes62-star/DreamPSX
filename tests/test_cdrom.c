@@ -685,6 +685,25 @@ int main(void)
     assert((cdrom.drive_status & 0x01u) != 0u);
     assert((cdrom.interrupt_flags & (1u << 4u)) != 0u);
 
+    /* Each MSF component is validated independently; malformed minutes and
+     * frame numbers must preserve the previously accepted seek address. */
+    select_bank(&cdrom, 0u);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0xa0u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+    assert(cdrom.location[0] == 0x00u &&
+           cdrom.location[1] == 0x02u &&
+           cdrom.location[2] == 0x15u);
+
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x75u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+    assert(cdrom.location[0] == 0x00u &&
+           cdrom.location[1] == 0x02u &&
+           cdrom.location[2] == 0x15u);
+
     puts("cdrom tests passed");
     return 0;
 }
