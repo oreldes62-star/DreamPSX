@@ -703,6 +703,17 @@ bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
                 }
             }
         }
+        /* Do not leave the final XA sample latched after the CD stream has
+         * ended and every decoded sample has been consumed.
+         */
+        if (machine->xa_resample_index >= machine->xa_resample_count &&
+            machine->cdrom.xa_pcm_count == 0u &&
+            machine->cdrom.xa_audio_due_frames == 0u &&
+            !machine->cdrom.read_active) {
+            machine->xa_resample_last_valid = false;
+            machine->xa_resample_rate_hz = 0u;
+            machine->xa_resample_phase = 0u;
+        }
         queued += psx_audio_buffer_write(&machine->audio_output, block,
                                          rendered);
         frame_count -= rendered;
