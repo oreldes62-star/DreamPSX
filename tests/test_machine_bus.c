@@ -451,6 +451,29 @@ int main(void)
     }
     assert((psx_dma_queued_mask(&machine.dma) & (1u << 2u)) != 0u);
 
+    /* A GPU DMA request armed before GP1 DMA direction is configured is
+     * accepted but must remain queued, not stuck active or falsely completed. */
+    assert(psx_bus_write32(&machine.bus, 0x1f8010f0u, 0x07654321u));
+    assert(psx_bus_write32(&machine.bus, 0x00000880u, 0x020000ffu));
+    assert(psx_bus_write32(&machine.bus, 0x00000884u, 70u));
+    assert(psx_bus_write32(&machine.bus, 0x00000888u, 0x00010010u));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010a0u, 0x00000880u));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010a4u, 1u));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010a8u, 0x11000001u));
+    assert(psx_dma_active_mask(&machine.dma) == 0u);
+    assert((psx_dma_queued_mask(&machine.dma) & (1u << 2u)) != 0u);
+    assert((machine.dma.channel[2].chcr & (1u << 24u)) != 0u);
+    {
+        PsxDmaTransferEvent event;
+        assert(psx_dma_last_transfer_event(&machine.dma, &event));
+        assert(event.channel == 2u);
+        assert(!event.completed);
+    }
+    /* Cancel the deferred request before the following IRQ routing test. */
+    assert(psx_bus_write32(&machine.bus, 0x1f8010a8u, 0u));
+    psx_dma_refresh_queue(&machine.dma);
+    assert(psx_dma_queued_mask(&machine.dma) == 0u);
+
     /* A completed GPU DMA raises the DMA IRQ input when its DICR channel
      * enable and master enable are both set. Clearing the DICR flag drops
      * the level, while I_STAT remains latched until software acknowledges it. */
