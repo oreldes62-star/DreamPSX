@@ -327,6 +327,32 @@ int main(void)
                 assert(value == expected_multi_locl[i]);
             }
         }
+        /* Seek completion must also retain track 2's MODE2 metadata. */
+        select_bank(&cdrom, 0u);
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x15u));
+        assert(cdrom.pending_command == 0x15u);
+        assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
+        psx_cdrom_advance_cycles(&cdrom, PSX_CDROM_SEEK_APPROX_CYCLES);
+        assert(cdrom.pending_command == 0u);
+        assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
+        assert(cdrom.current_sector_valid && cdrom.current_sector_mode == 2u);
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x10u));
+        {
+            static const uint8_t seek_track2_locl[8] = {
+                0x00u, 0x02u, 0x02u, 0x02u, 0x01u, 0x00u, 0x20u, 0x00u
+            };
+            for (i = 0u; i < sizeof(seek_track2_locl); ++i) {
+                assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u,
+                                       &value));
+                assert(value == seek_track2_locl[i]);
+            }
+        }
         psx_cdrom_unmount(&cdrom);
     }
 
