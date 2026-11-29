@@ -47,6 +47,16 @@ typedef struct {
     uint32_t timer0_dot_divisor;
     uint32_t cdrom_sector_cycle_phase;
     uint32_t spu_audio_cycle_phase;
+    /* XA source-rate staging and zero-order-hold conversion to 44.1 kHz. */
+    int16_t xa_resample_left[128u];
+    int16_t xa_resample_right[128u];
+    uint16_t xa_resample_count;
+    uint16_t xa_resample_index;
+    uint16_t xa_resample_rate_hz;
+    uint32_t xa_resample_phase;
+    int16_t xa_resample_last_left;
+    int16_t xa_resample_last_right;
+    bool xa_resample_last_valid;
     uint32_t cop0_status;
     uint32_t cop0_cause;
     uint32_t cop0_epc;
