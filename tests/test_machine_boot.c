@@ -122,7 +122,7 @@ int main(void) {
  put32(bios,200u,0xa10a0003u); /* sb t2, 3(t0): acknowledge CD-ROM flags */
  put32(bios,204u,0x3c081f80u); /* lui t0, 0x1f80 */
  put32(bios,208u,0x35081070u); /* ori t0, t0, 0x1070: I_STAT */
- put32(bios,212u,0x24090004u); /* addiu t1, zero, 4: acknowledge IRQ2 */
+ put32(bios,212u,0x2409fffbu); /* addiu t1, zero, -5: W0C IRQ2 in I_STAT */
  put32(bios,216u,0xad090000u); /* sw t1, 0(t0): acknowledge I_STAT */
 
  assert(psx_machine_init(&machine,ram,sizeof(ram),bios,sizeof(bios),vram,1024u*512u));
@@ -216,8 +216,8 @@ int main(void) {
    assert(last_word==0u);
    assert((psx_irq_read_stat(&reader_machine.irq)&(1u<<3u))!=0u);
  }
- /* Resume BIOS execution: enable/read/ack CD-ROM IRQs, then clear I_STAT. */
- for (unsigned step=0u; step<15u; ++step)
+ /* Resume BIOS execution: sample and acknowledge the CD-ROM source first. */
+ for (unsigned step=0u; step<11u; ++step)
    assert(psx_machine_step(&reader_machine));
  { uint32_t sampled_flags=0u;
    assert(psx_memory_read32(&reader_machine.memory,0x10004u,&sampled_flags));
@@ -225,8 +225,13 @@ int main(void) {
    assert(reader_machine.cdrom.interrupt_enable==0x1eu);
    assert(reader_machine.cdrom.interrupt_flags==0u);
    assert(!psx_cdrom_irq_output(&reader_machine.cdrom));
-   assert((psx_irq_read_stat(&reader_machine.irq)&0x0004u)==0u);
+   /* Dropping the device line does not erase the latched I_STAT request. */
+   assert((psx_irq_read_stat(&reader_machine.irq)&0x0004u)!=0u);
  }
+ /* I_STAT is write-zero-to-clear: BIOS writes ~IRQ2, not IRQ2 itself. */
+ for (unsigned step=0u; step<4u; ++step)
+   assert(psx_machine_step(&reader_machine));
+ assert((psx_irq_read_stat(&reader_machine.irq)&0x0004u)==0u);
  assert(psx_cpu_read_gpr(&reader_machine.cpu,10u)==0x0004u);
  { uint32_t bios_result=0u;
    uint16_t irq_status=0u;
