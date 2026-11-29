@@ -58,6 +58,10 @@ static bool parse_track_mode(char *p, PsxDiscTrackMode *mode,
         *mode = PSX_DISC_MODE2_2352;
         *sector_size = 2352u;
         *data_offset = 24u;
+    } else if (equal_ci(p, "AUDIO")) {
+        *mode = PSX_DISC_AUDIO_2352;
+        *sector_size = 2352u;
+        *data_offset = 0u;
     } else {
         return false;
     }
@@ -300,6 +304,22 @@ static bool disc_read_raw_sector(const PsxDiscImage *disc, size_t lba,
         }
     }
     if (track_out) *track_out = track;
+    return true;
+}
+
+bool psx_disc_read_audio_sector(const PsxDiscImage *disc, size_t lba,
+                                uint8_t destination[PSX_DISC_AUDIO_SECTOR_SIZE])
+{
+    uint8_t raw[PSX_DISC_AUDIO_SECTOR_SIZE];
+    const PsxDiscTrack *track = NULL;
+    if (!disc || !disc->mounted || !destination ||
+        !disc_read_raw_sector(disc, lba, raw, &track))
+        return false;
+    if ((track ? track->mode : disc->mode) != PSX_DISC_AUDIO_2352 ||
+        (track ? track->source_sector_size : disc->source_sector_size) !=
+            PSX_DISC_AUDIO_SECTOR_SIZE)
+        return false;
+    memcpy(destination, raw, sizeof(raw));
     return true;
 }
 
