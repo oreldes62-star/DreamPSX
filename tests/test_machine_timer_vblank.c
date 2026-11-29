@@ -295,7 +295,8 @@ static void test_timer_toggle_irq_edges(PsxMachine *machine)
     const uint32_t timer2 = PSX_TIMER_BASE_ADDR + 2u * PSX_TIMER_STRIDE;
     const uint16_t irq_bit = (uint16_t)(1u << 6u);
     const uint16_t mode = (uint16_t)(
-        PSX_TIMER_MODE_IRQ_TARGET | PSX_TIMER_MODE_IRQ_REPEAT |
+        PSX_TIMER_MODE_RESET_AT_TARGET | PSX_TIMER_MODE_IRQ_TARGET |
+        PSX_TIMER_MODE_IRQ_REPEAT |
         PSX_TIMER_MODE_IRQ_TOGGLE);
 
     psx_machine_reset(machine);
