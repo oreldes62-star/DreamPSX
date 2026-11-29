@@ -110,6 +110,14 @@ bool psx_bus_write8(PsxBus *bus, uint32_t address, uint8_t value)
     if (bus->sio && psx_sio_write8(bus->sio, address, value)) return true;
     if (bus->cdrom && psx_cdrom_write8(bus->cdrom, address, value)) {
         psx_irq_set_line(bus->irq, 2u, psx_cdrom_irq_output(bus->cdrom));
+        /* Enabling the CD-ROM data request (bank 2, register 3) can make an
+         * already-queued DMA3 burst serviceable. Retry on every controller
+         * write so command/FIFO state changes cannot leave DMA asleep. */
+        if (bus->dma) {
+            const bool transfer_ok = bus_try_dma(bus);
+            psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(bus->dma));
+            return transfer_ok;
+        }
         return true;
     }
     if (bus->spu && psx_spu_write8(bus->spu, address, value)) return true;
