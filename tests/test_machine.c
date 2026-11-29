@@ -1375,6 +1375,39 @@ int main(void)
     psx_machine_refresh_interrupts(&machine);
     assert((machine.cop0_cause & PSX_COP0_CAUSE_IP2) == 0u);
 
+    /* Drive the GPU's real GP0/GP1 MMIO path and verify both layers of
+     * acknowledgement: GP1 clears GPUSTAT/IRQ1 output, then I_STAT W0C
+     * clears the latched interrupt-controller request.
+     */
+    psx_machine_reset(&machine);
+    {
+        uint16_t stat = 0u;
+        uint32_t gpu_status = 0u;
+        assert(psx_bus_write16(&machine.bus, PSX_IRQ_MASK_ADDR,
+                               (uint16_t)(1u << 1)));
+        machine.cop0_status = PSX_COP0_STATUS_IEC | PSX_COP0_CAUSE_IP2;
+        assert(psx_bus_write32(&machine.bus, 0x1f801810u, 0x1f000000u));
+        assert(psx_bus_read16(&machine.bus, PSX_IRQ_STAT_ADDR, &stat));
+        assert((stat & (1u << 1)) != 0u);
+        psx_machine_refresh_interrupts(&machine);
+        assert((machine.cop0_cause & PSX_COP0_CAUSE_IP2) != 0u);
+        assert(psx_machine_interrupt_eligible(&machine));
+        assert(psx_bus_write32(&machine.bus, 0x1f801814u, 0x02000000u));
+        assert(psx_bus_read32(&machine.bus, 0x1f801814u, &gpu_status));
+        assert((gpu_status & (1u << 24u)) == 0u);
+        assert(psx_bus_read16(&machine.bus, PSX_IRQ_STAT_ADDR, &stat));
+        assert((stat & (1u << 1)) != 0u);
+        psx_machine_refresh_interrupts(&machine);
+        assert((machine.cop0_cause & PSX_COP0_CAUSE_IP2) != 0u);
+        assert(psx_bus_write16(&machine.bus, PSX_IRQ_STAT_ADDR,
+                               (uint16_t)~(1u << 1)));
+        psx_machine_refresh_interrupts(&machine);
+        assert(psx_bus_read16(&machine.bus, PSX_IRQ_STAT_ADDR, &stat));
+        assert((stat & (1u << 1)) == 0u);
+        assert((machine.cop0_cause & PSX_COP0_CAUSE_IP2) == 0u);
+        assert(!psx_machine_interrupt_eligible(&machine));
+    }
+
     /* A software interrupt requested while servicing a hardware IRQ must
      * remain deferred until RFE restores IEc. Then it enters the same
      * exception vector as a distinct nested exception.
