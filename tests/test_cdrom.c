@@ -605,6 +605,35 @@ int main(void)
     assert(cdrom.data_index == 4u);
     assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE - 4u);
 
+    /* If the host drains the preserved FIFO while paused, ReadN resumes
+     * from the next MSF sector instead of replaying the exhausted one. */
+    psx_cdrom_reset(&cdrom);
+    assert(psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso)));
+    select_bank(&cdrom, 0u);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x09u));
+    psx_cdrom_advance_cycles(&cdrom, PSX_CDROM_PAUSE_NORMAL_CYCLES);
+    select_bank(&cdrom, 2u);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+    select_bank(&cdrom, 0u);
+    for (i = 0u; i < PSX_CDROM_SECTOR_SIZE; ++i) {
+        assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, &value));
+        assert(value == (uint8_t)i);
+    }
+    assert(cdrom.data_count == 0u && !cdrom.read_active);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+    assert(cdrom.read_active);
+    assert(cdrom.location[0] == 0x00u);
+    assert(cdrom.location[1] == 0x02u);
+    assert(cdrom.location[2] == 0x01u);
+    assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, &value));
+    assert(value == 0x40u);
+
     puts("cdrom tests passed");
     return 0;
 }
