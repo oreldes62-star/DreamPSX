@@ -291,6 +291,8 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         cdrom->request = 0u;
         cdrom->data_index = 0u;
         cdrom->data_count = 0u;
+        cdrom->current_sector_mode = 0u;
+        cdrom->current_sector_valid = false;
         cdrom->read_active = false;
         cdrom->mode = 0u;
         reset_xa_audio(cdrom);
@@ -413,6 +415,11 @@ bool psx_cdrom_mount_iso(PsxCdrom *cdrom, const uint8_t *image, size_t size)
     psx_disc_unmount(&cdrom->disc);
     cdrom->iso_data = image;
     cdrom->iso_size = size;
+    cdrom->data_index = 0u;
+    cdrom->data_count = 0u;
+    cdrom->current_sector_mode = 0u;
+    cdrom->current_sector_valid = false;
+    cdrom->read_active = false;
     reset_xa_audio(cdrom);
     cdrom->drive_status &= (uint8_t)~0x01u;
     return true;
@@ -508,6 +515,8 @@ void psx_cdrom_advance_cycles(PsxCdrom *cdrom, uint32_t cycles)
         cdrom->drive_status &= (uint8_t)~0x22u;
         cdrom->data_index = 0u;
         cdrom->data_count = 0u;
+        cdrom->current_sector_mode = 0u;
+        cdrom->current_sector_valid = false;
         cdrom->request = 0u;
     }
     cdrom->pending_command = 0u;
