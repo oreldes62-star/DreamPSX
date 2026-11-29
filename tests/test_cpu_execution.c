@@ -1322,6 +1322,39 @@ int main(void)
     psx_irq_write_mask(&machine.irq, 0u);
     psx_machine_refresh_interrupts(&machine);
 
+    /* A pending interrupt cannot split a branch from its delay slot. The
+     * delay-slot side effect completes, then the interrupt is taken at the
+     * branch target before that target instruction executes. */
+    psx_cpu_reset(&machine.cpu);
+    psx_irq_reset(&machine.irq);
+    machine.cop0_cause = 0u;
+    machine.cop0_status = 0x00000401u; /* IEc and IM2 enabled */
+    psx_irq_write_mask(&machine.irq, (uint16_t)(1u << 1u));
+    psx_irq_set_line(&machine.irq, 1u, true);
+    psx_machine_refresh_interrupts(&machine);
+    put_word(ram, 0x6b0u, 0x10000001u); /* BEQ zero,zero,+1 -> 0x6b8 */
+    put_word(ram, 0x6b4u, 0x24020007u); /* delay slot: ADDIU v0,zero,7 */
+    put_word(ram, 0x6b8u, 0x24030009u); /* target: ADDIU v1,zero,9 */
+    machine.cpu.pc = 0x6b0u;
+    machine.cpu.next_pc = 0x6b4u;
+    assert(psx_machine_step(&machine)); /* branch */
+    assert(machine.cpu.delay_slot_pending);
+    assert(psx_machine_step(&machine)); /* delay slot despite pending IRQ */
+    assert(!machine.cpu.delay_slot_pending);
+    assert(machine.cpu.pc == 0x6b8u);
+    assert(psx_cpu_read_gpr(&machine.cpu, 2u) == 7u);
+    assert(psx_machine_step(&machine)); /* interrupt before branch target */
+    assert(machine.cop0_epc == 0x6b8u);
+    assert((machine.cop0_cause & PSX_COP0_CAUSE_BD) == 0u);
+    assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) ==
+           ((uint32_t)PSX_EXCEPTION_INTERRUPT <<
+            PSX_COP0_CAUSE_EXCCODE_SHIFT));
+    assert(psx_cpu_read_gpr(&machine.cpu, 3u) == 0u);
+    assert(machine.cpu.pc == 0x80000080u);
+    psx_irq_set_line(&machine.irq, 1u, false);
+    psx_irq_write_mask(&machine.irq, 0u);
+    psx_machine_refresh_interrupts(&machine);
+
     free(bios); free(ram);
     puts("DreamPSX R3000A execution tests: OK");
     return 0;
