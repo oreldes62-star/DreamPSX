@@ -34,6 +34,10 @@ int main(void) {
  iso_image[PSX_ISO9660_SECTOR_SIZE+1u]=0xcdu;
  iso_image[PSX_ISO9660_SECTOR_SIZE+2u]=0xabu;
  iso_image[PSX_ISO9660_SECTOR_SIZE+3u]=0x89u;
+ iso_image[2u*PSX_ISO9660_SECTOR_SIZE+0u]=0x67u;
+ iso_image[2u*PSX_ISO9660_SECTOR_SIZE+1u]=0x45u;
+ iso_image[2u*PSX_ISO9660_SECTOR_SIZE+2u]=0x23u;
+ iso_image[2u*PSX_ISO9660_SECTOR_SIZE+3u]=0x01u;
  pvd[0]=1u; memcpy(pvd+1u,"CD001",5u); pvd[6]=1u; put_both32(pvd+80u,25u);
  (void)record(pvd+156u,20u,2048u,2u,&dot,1u);
  record(root,20u,2048u,2u,&dot,1u);
@@ -72,9 +76,9 @@ int main(void) {
  put32(bios,40u,0xa1090000u); /* sb t1, 0(t0): select bank 0 */
  put32(bios,44u,0x24090000u); /* addiu t1, zero, 0 (minute) */
  put32(bios,48u,0xa1090002u); /* sb t1, 2(t0): parameter */
- put32(bios,52u,0x24090001u); /* addiu t1, zero, 1 (second) */
+ put32(bios,52u,0x24090002u); /* addiu t1, zero, 2 (second) */
  put32(bios,56u,0xa1090002u); /* sb t1, 2(t0): parameter */
- put32(bios,60u,0x24090074u); /* addiu t1, zero, 0x74 (frame 74) */
+ put32(bios,60u,0x24090000u); /* addiu t1, zero, 0 (frame) */
  put32(bios,64u,0xa1090002u); /* sb t1, 2(t0): parameter */
  put32(bios,68u,0x24090002u); /* addiu t1, zero, 2 (Setloc) */
  put32(bios,72u,0xa1090001u); /* sb t1, 1(t0): issue command */
@@ -205,9 +209,9 @@ int main(void) {
  { uint32_t first_word=0u, last_word=0u;
    assert(psx_memory_read32(&reader_machine.memory,0x2000u,&first_word));
    assert(psx_memory_read32(&reader_machine.memory,0x27fcu,&last_word));
-   assert(first_word==0x78563412u);
+   assert(first_word==0x89abcdefu);
    assert(psx_memory_read32(&reader_machine.memory,0x2800u,&last_word));
-   assert(last_word==0x89abcdefu);
+   assert(last_word==0x01234567u);
    assert(psx_memory_read32(&reader_machine.memory,0x2ffcu,&last_word));
    assert(last_word==0u);
    assert((psx_irq_read_stat(&reader_machine.irq)&(1u<<3u))!=0u);
