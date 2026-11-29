@@ -23,6 +23,8 @@
 #define PSX_CDROM_PAUSE_DOUBLE_CYCLES 0x010bd93u
 #define PSX_CDROM_STOP_NORMAL_CYCLES 0x0d38acau
 #define PSX_CDROM_STOP_DOUBLE_CYCLES 0x18a6076u
+/* Deterministic seek-latency approximation; physical seek time varies by drive. */
+#define PSX_CDROM_SEEK_APPROX_CYCLES PSX_CDROM_SYSTEM_CLOCK_HZ
 
 typedef struct {
     uint8_t index;
