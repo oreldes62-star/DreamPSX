@@ -55,6 +55,8 @@ int main(void) {
  }
  /* Known instruction at the BIOS reset vector for the BIOS-led path test. */
  put32(bios,0u,0x2402002au); /* addiu v0, zero, 42 */
+ /* Synthetic BIOS instruction used to prove reset-vector fetch and execute. */
+ put32(bios,0u,0x2402002au); /* addiu v0, zero, 42 */
  assert(psx_machine_init(&machine,ram,sizeof(ram),bios,sizeof(bios),vram,1024u*512u));
  assert(psx_machine_boot_from_cue(&machine,cue,sizeof(cue)-1u,
                                   raw_disc,sizeof(raw_disc),&config));
@@ -103,6 +105,10 @@ int main(void) {
  assert(reader_machine.cdrom.disc.mounted);
  assert(reader_machine.cpu.pc==PSX_CPU_RESET_PC);
  assert(reader_machine.cpu.next_pc==PSX_CPU_RESET_PC+4u);
+ { uint32_t reset_instruction=0u;
+   assert(psx_bus_read32(&reader_machine.bus,PSX_CPU_RESET_PC,&reset_instruction));
+   assert(reset_instruction==0x2402002au);
+ }
  assert(psx_machine_step(&reader_machine));
  assert(psx_cpu_read_gpr(&reader_machine.cpu,2u)==42u);
  assert(reader_machine.cpu.pc==PSX_CPU_RESET_PC+4u);
