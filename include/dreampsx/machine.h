@@ -52,6 +52,7 @@ typedef struct {
     int16_t xa_resample_right[128u];
     uint16_t xa_resample_count;
     uint16_t xa_resample_index;
+    uint16_t xa_resample_stage_rate_hz;
     uint16_t xa_resample_rate_hz;
     uint32_t xa_resample_phase;
     int16_t xa_resample_last_left;
