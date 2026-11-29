@@ -223,6 +223,16 @@ int main(void)
         assert(!disc.mounted);
     }
     {
+        SparseDisc sparse = { PSX_DISC_AUDIO_SECTOR_SIZE, 0u, 0u };
+        assert(psx_disc_mount_reader(&disc, sparse.size,
+                                    PSX_DISC_AUDIO_2352, sparse_read, &sparse));
+        assert(psx_disc_read_audio_sector(&disc, 0u, audio_output));
+        assert(sparse.calls == 1u &&
+               sparse.bytes_read == PSX_DISC_AUDIO_SECTOR_SIZE);
+        assert(!psx_disc_read_sector(&disc, 0u, output));
+        psx_disc_unmount(&disc);
+    }
+    {
         SparseDisc sparse = { 2352u, 0u, 0u };
         assert(!psx_disc_mount_reader(&disc, sparse.size, (PsxDiscTrackMode)99, sparse_read, &sparse));
         assert(!psx_disc_mount_reader(&disc, 2353u, PSX_DISC_MODE1_2352, sparse_read, &sparse));
