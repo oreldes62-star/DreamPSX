@@ -69,7 +69,6 @@ static void shutdown_audio(void)
 
 int main(int argc, char **argv)
 {
-    PsxBootConfig boot_config;
     PsxGpuDisplay display;
     uint64_t emulated_frame;
     uint32_t report_counter = 0u;
@@ -97,16 +96,17 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    if (!psx_machine_boot_from_disc_image(&machine, &disc, &boot_config)) {
-        printf("ERROR: ISO9660 / SYSTEM.CNF / PS-X EXE boot failed\n");
+    if (!psx_machine_mount_disc_image(&machine, &disc)) {
+        printf("ERROR: CD-ROM disc mount failed\n");
         psx_kos_disc_file_close(&disc_file, &disc);
         return 1;
     }
 
     printf("Disc mounted through KOS VFS random-access reader\n");
-    printf("SYSTEM.CNF selected: %s\n", boot_config.boot_path);
-    printf("PS-X EXE entry: 0x%08lx\n", (unsigned long)machine.cpu.pc);
-    printf("Beginning PS1 instruction execution\n");
+    printf("Starting genuine BIOS execution at reset vector: 0x%08lx\n",
+           (unsigned long)machine.cpu.pc);
+    printf("BIOS is responsible for SYSTEM.CNF and PS-X EXE loading\n");
+    printf("Beginning PS1 BIOS instruction execution\n");
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
                                          &machine.audio_output) ||
