@@ -61,6 +61,19 @@ int main(void) {
  put32(bios,16u,0x8d0a0000u); /* lw t2, 0(t0) */
  put32(bios,20u,0x3c0b8001u); /* lui t3, 0x8001 */
  put32(bios,24u,0xad6a0000u); /* sw t2, 0(t3) */
+ /* BIOS-style Setloc command through the CD-ROM MMIO registers. */
+ put32(bios,28u,0x3c081f80u); /* lui t0, 0x1f80 */
+ put32(bios,32u,0x35081800u); /* ori t0, t0, 0x1800 */
+ put32(bios,36u,0x24090000u); /* addiu t1, zero, 0 */
+ put32(bios,40u,0xa1090000u); /* sb t1, 0(t0): select bank 0 */
+ put32(bios,44u,0x24090000u); /* addiu t1, zero, 0 (minute) */
+ put32(bios,48u,0xa1090002u); /* sb t1, 2(t0): parameter */
+ put32(bios,52u,0x24090002u); /* addiu t1, zero, 2 (second) */
+ put32(bios,56u,0xa1090002u); /* sb t1, 2(t0): parameter */
+ put32(bios,60u,0x24090000u); /* addiu t1, zero, 0 (frame) */
+ put32(bios,64u,0xa1090002u); /* sb t1, 2(t0): parameter */
+ put32(bios,68u,0x24090002u); /* addiu t1, zero, 2 (Setloc) */
+ put32(bios,72u,0xa1090001u); /* sb t1, 1(t0): issue command */
  assert(psx_machine_init(&machine,ram,sizeof(ram),bios,sizeof(bios),vram,1024u*512u));
  assert(psx_machine_boot_from_cue(&machine,cue,sizeof(cue)-1u,
                                   raw_disc,sizeof(raw_disc),&config));
@@ -114,13 +127,17 @@ int main(void) {
    assert(reset_instruction==0x3c081f80u);
  }
  /* Execute the synthetic BIOS stub through the real CPU and MMIO bus. */
- for (unsigned step=0u; step<7u; ++step)
+ for (unsigned step=0u; step<19u; ++step)
    assert(psx_machine_step(&reader_machine));
  assert(reader_machine.irq.mask==0x0004u);
  assert(psx_cpu_read_gpr(&reader_machine.cpu,10u)==0x0004u);
  { uint32_t bios_result=0u;
+   uint16_t irq_status=0u;
    assert(psx_bus_read32(&reader_machine.bus,0x80010000u,&bios_result));
    assert(bios_result==0x0004u);
+   assert((reader_machine.irq.pending & 0x0004u)!=0u);
+   assert(psx_bus_read16(&reader_machine.bus,PSX_IRQ_STAT_ADDR,&irq_status));
+   assert((irq_status & 0x0004u)!=0u);
  }
  puts("machine CUE and random-access file-backed boot tests: OK");
  return 0;
