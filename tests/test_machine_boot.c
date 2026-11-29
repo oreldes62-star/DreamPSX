@@ -74,6 +74,20 @@ int main(void) {
  put32(bios,64u,0xa1090002u); /* sb t1, 2(t0): parameter */
  put32(bios,68u,0x24090002u); /* addiu t1, zero, 2 (Setloc) */
  put32(bios,72u,0xa1090001u); /* sb t1, 1(t0): issue command */
+
+ /* BIOS programs DMA3 for a 512-word CD-ROM sector transfer. */
+ put32(bios,76u,0x3c081f80u); /* lui t0, 0x1f80 */
+ put32(bios,80u,0x350810f0u); /* ori t0, t0, 0x10f0 (DPCR) */
+ put32(bios,84u,0x34098000u); /* ori t1, zero, 0x8000 (enable DMA3) */
+ put32(bios,88u,0xad090000u); /* sw t1, 0(t0): DPCR */
+ put32(bios,92u,0x350810b0u); /* ori t0, t0, 0x10b0 (DMA3 regs) */
+ put32(bios,96u,0x34092000u); /* ori t1, zero, 0x2000 (RAM destination) */
+ put32(bios,100u,0xad090000u); /* sw t1, 0(t0): MADR */
+ put32(bios,104u,0x24090200u); /* addiu t1, zero, 512 words */
+ put32(bios,108u,0xad090004u); /* sw t1, 4(t0): BCR */
+ put32(bios,112u,0x3c091100u); /* lui t1, 0x1100 */
+ put32(bios,116u,0xad090008u); /* sw t1, 8(t0): CHCR start + trigger */
+
  assert(psx_machine_init(&machine,ram,sizeof(ram),bios,sizeof(bios),vram,1024u*512u));
  assert(psx_machine_boot_from_cue(&machine,cue,sizeof(cue)-1u,
                                   raw_disc,sizeof(raw_disc),&config));
@@ -127,9 +141,14 @@ int main(void) {
    assert(reset_instruction==0x3c081f80u);
  }
  /* Execute the synthetic BIOS stub through the real CPU and MMIO bus. */
- for (unsigned step=0u; step<19u; ++step)
+ for (unsigned step=0u; step<30u; ++step)
    assert(psx_machine_step(&reader_machine));
  assert(reader_machine.irq.mask==0x0004u);
+ assert(reader_machine.dma.dpcr==0x00008000u);
+ assert(reader_machine.dma.channel[3].madr==0x00002000u);
+ assert(reader_machine.dma.channel[3].bcr==512u);
+ assert(reader_machine.dma.channel[3].chcr==0x11000000u);
+ assert((psx_dma_queued_mask(&reader_machine.dma)&(1u<<3u))!=0u);
  assert(psx_cpu_read_gpr(&reader_machine.cpu,10u)==0x0004u);
  { uint32_t bios_result=0u;
    uint16_t irq_status=0u;
