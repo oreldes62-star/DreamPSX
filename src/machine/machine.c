@@ -132,6 +132,7 @@ void psx_machine_reset(PsxMachine *machine)
     machine->spu_audio_cycle_phase = 0u;
     machine->xa_resample_count = 0u;
     machine->xa_resample_index = 0u;
+    machine->xa_resample_stage_rate_hz = 0u;
     machine->xa_resample_rate_hz = 0u;
     machine->xa_resample_phase = 0u;
     machine->xa_resample_last_left = 0;
@@ -629,9 +630,10 @@ bool psx_machine_step(PsxMachine *machine)
  * the CD-ROM FIFO access out of the per-output-sample hot path.
  */
 static bool psx_machine_xa_pop_source(PsxMachine *machine,
-                                      int16_t *left, int16_t *right)
+                                      int16_t *left, int16_t *right,
+                                      uint16_t *sample_rate_hz)
 {
-    if (!machine || !left || !right) return false;
+    if (!machine || !left || !right || !sample_rate_hz) return false;
     if (machine->xa_resample_index >= machine->xa_resample_count) {
         size_t frames = 0u;
         uint16_t reported_rate = 0u;
@@ -641,12 +643,14 @@ static bool psx_machine_xa_pop_source(PsxMachine *machine,
             !psx_cdrom_read_xa_audio_timed(
                 &machine->cdrom, machine->xa_resample_left,
                 machine->xa_resample_right, 128u, &frames,
-                &reported_rate) || frames == 0u)
+                &reported_rate) || frames == 0u || reported_rate == 0u)
             return false;
         machine->xa_resample_count = (uint16_t)frames;
+        machine->xa_resample_stage_rate_hz = reported_rate;
     }
     *left = machine->xa_resample_left[machine->xa_resample_index];
     *right = machine->xa_resample_right[machine->xa_resample_index];
+    *sample_rate_hz = machine->xa_resample_stage_rate_hz;
     ++machine->xa_resample_index;
     return true;
 }
@@ -720,17 +724,33 @@ bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
         }
         for (size_t frame = 0u; frame < rendered; ++frame) {
             if (!machine->xa_resample_last_valid) {
+                uint16_t source_rate = 0u;
                 if (psx_machine_xa_pop_source(
                         machine, &machine->xa_resample_last_left,
-                        &machine->xa_resample_last_right))
+                        &machine->xa_resample_last_right, &source_rate)) {
+                    machine->xa_resample_rate_hz = source_rate;
+                    machine->xa_resample_phase = 0u;
                     machine->xa_resample_last_valid = true;
+                }
             }
             if (machine->xa_resample_last_valid &&
                 !machine->xa_resample_next_valid) {
+                int16_t source_left, source_right;
+                uint16_t source_rate = 0u;
                 if (psx_machine_xa_pop_source(
-                        machine, &machine->xa_resample_next_left,
-                        &machine->xa_resample_next_right))
-                    machine->xa_resample_next_valid = true;
+                        machine, &source_left, &source_right, &source_rate)) {
+                    if (source_rate != machine->xa_resample_rate_hz) {
+                        /* Never interpolate across distinct XA sample clocks. */
+                        machine->xa_resample_last_left = source_left;
+                        machine->xa_resample_last_right = source_right;
+                        machine->xa_resample_rate_hz = source_rate;
+                        machine->xa_resample_phase = 0u;
+                    } else {
+                        machine->xa_resample_next_left = source_left;
+                        machine->xa_resample_next_right = source_right;
+                        machine->xa_resample_next_valid = true;
+                    }
+                }
             }
             if (machine->xa_resample_last_valid) {
                 int32_t sample_left = machine->xa_resample_last_left;
