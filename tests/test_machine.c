@@ -327,6 +327,11 @@ int main(void)
         machine.cdrom.request |= 0x80u;
         machine.cdrom_sector_cycle_phase = 0u;
 
+        /* Enable only CD-ROM INT5 so the error must reach IRQ source 2. */
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x10u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
+
         assert(psx_bus_write32(&machine.bus, PSX_DMA_DPCR_ADDR, 0x00008000u));
         assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR,
                                (1u << 23u) | (1u << 19u)));
@@ -357,10 +362,25 @@ int main(void)
         assert(!machine.cdrom.read_active);
         assert((machine.cdrom.drive_status & 0x01u) != 0u);
         assert((machine.cdrom.interrupt_flags & (1u << 4u)) != 0u);
+        assert((psx_irq_read_stat(&machine.irq) & (1u << 2u)) != 0u);
         assert(machine.dma.cdrom_words_transferred == 512u);
         assert(machine.dma.cdrom_words_remaining == 512u);
         assert(machine.dma.cdrom_request_active);
         assert((machine.dma.channel[3].chcr & (1u << 24u)) != 0u);
+        assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) == 0u);
+
+        /* Acknowledge INT5 through the CD-ROM W1C register; IRQ2 must drop. */
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x10u));
+        assert((machine.cdrom.interrupt_flags & (1u << 4u)) == 0u);
+        assert((psx_irq_read_stat(&machine.irq) & (1u << 2u)) == 0u);
+
+        /* Software cancels the stalled DMA3 request explicitly. */
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x38u, 0u));
+        assert(machine.dma.cdrom_words_transferred == 0u);
+        assert(machine.dma.cdrom_words_remaining == 0u);
+        assert(!machine.dma.cdrom_request_active);
+        assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
         assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) == 0u);
     }
 
