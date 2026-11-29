@@ -455,6 +455,33 @@ int main(void)
                             (1u << 2u)));
     assert(!psx_cdrom_irq_output(&cdrom));
 
+    /* Exercise the response FIFO as a ring: consume part of it, refill
+     * across the physical end, then verify byte order and status transitions.
+     * Response reads do not acknowledge the independent INT3 latch. */
+    psx_cdrom_reset(&cdrom);
+    select_bank(&cdrom, 0u);
+    for (i = 0u; i < PSX_CDROM_FIFO_CAPACITY / 2u; ++i)
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x01u));
+    assert(cdrom.response_count == PSX_CDROM_FIFO_CAPACITY / 2u);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR, &value));
+    assert((value & (1u << 5u)) != 0u);
+    for (i = 0u; i < PSX_CDROM_FIFO_CAPACITY / 2u; ++i) {
+        assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
+        assert(value == cdrom.drive_status);
+    }
+    assert(cdrom.response_count == 0u);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR, &value));
+    assert((value & (1u << 5u)) == 0u);
+    for (i = 0u; i < PSX_CDROM_FIFO_CAPACITY; ++i)
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x01u));
+    assert(cdrom.response_count == PSX_CDROM_FIFO_CAPACITY);
+    assert(!psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value) == false);
+    for (i = 0u; i < PSX_CDROM_FIFO_CAPACITY; ++i) {
+        assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
+        assert(value == cdrom.drive_status);
+    }
+    assert(cdrom.response_count == 0u);
+
     puts("cdrom tests passed");
     return 0;
 }
