@@ -386,8 +386,9 @@ int main(void)
         assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) == 0u);
 
         /* Acknowledge INT5 through the CD-ROM W1C register; IRQ2 must drop. */
-        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 1u));
         assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x10u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
         assert((machine.cdrom.interrupt_flags & (1u << 4u)) == 0u);
         assert((psx_irq_read_stat(&machine.irq) & (1u << 2u)) == 0u);
 
@@ -400,7 +401,9 @@ int main(void)
         assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
         assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
         assert((machine.cdrom.interrupt_flags & (1u << 2u)) != 0u);
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 1u));
         assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
         assert((machine.cdrom.interrupt_flags & (1u << 2u)) == 0u);
         assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
         assert(machine.cdrom.read_active);
