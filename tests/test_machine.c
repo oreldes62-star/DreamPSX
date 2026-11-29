@@ -1344,10 +1344,33 @@ int main(void)
             (uint16_t)((1u << 1) | (1u << 3))) ==
            (uint16_t)((1u << 1) | (1u << 3)));
 
-    /* Clear the latched sources before testing unrelated synchronous faults. */
+    /* Service GPU alone: its W0C acknowledgement must leave DMA pending
+     * and keep the shared IP2 request asserted.
+     */
     psx_irq_set_line(&machine.irq, 1u, false);
+    psx_irq_write_stat(&machine.irq, (uint16_t)~(1u << 1));
+    psx_machine_refresh_interrupts(&machine);
+    assert((psx_irq_read_stat(&machine.irq) & (1u << 1)) == 0u);
+    assert((psx_irq_read_stat(&machine.irq) & (1u << 3)) != 0u);
+    assert((machine.cop0_cause & PSX_COP0_CAUSE_IP2) != 0u);
+    assert(!psx_machine_interrupt_eligible(&machine));
+
+    /* Return from the GPU service; the still-pending DMA request is
+     * delivered again at the first instruction boundary after RFE.
+     */
+    for (unsigned step = 0u; step < 4u; ++step)
+        assert(psx_machine_step(&machine));
+    assert(machine.cpu.pc == 0x80000000u);
+    assert((machine.cop0_status & PSX_COP0_STATUS_IEC) != 0u);
+    assert(psx_machine_step(&machine));
+    assert(machine.cop0_epc == 0x80000000u);
+    assert(machine.cpu.pc == 0x80000080u);
+    assert((psx_irq_read_stat(&machine.irq) & (1u << 3)) != 0u);
+    assert((machine.cop0_cause & PSX_COP0_CAUSE_IP2) != 0u);
+
+    /* Clear the latched sources before testing unrelated synchronous faults. */
     psx_irq_set_line(&machine.irq, 3u, false);
-    psx_irq_write_stat(&machine.irq, (uint16_t)~((1u << 1) | (1u << 3)));
+    psx_irq_write_stat(&machine.irq, (uint16_t)~(1u << 3));
     psx_irq_write_mask(&machine.irq, 0u);
     psx_machine_refresh_interrupts(&machine);
     assert((machine.cop0_cause & PSX_COP0_CAUSE_IP2) == 0u);
