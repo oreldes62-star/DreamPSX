@@ -119,6 +119,25 @@ int main(void)
     assert((machine.cop0_cause & PSX_COP0_CAUSE_BD) == 0u);
     assert(psx_cpu_read_gpr(&machine.cpu, 10u) == 0u);
 
+    /* MTC0 Status enables an already-pending software IRQ. It is accepted
+     * only at the next instruction boundary, after MTC0 has retired. */
+    psx_machine_reset(&machine);
+    assert(psx_bus_write32(&machine.bus, 0u, 0x40886000u)); /* MTC0 t0,Status */
+    assert(psx_bus_write32(&machine.bus, 4u, 0x240b0001u)); /* ADDIU t3,zero,1 */
+    machine.cpu.pc = 0u;
+    machine.cpu.next_pc = 4u;
+    machine.cop0_cause = (1u << 8u);
+    machine.cop0_status = 0u; /* pending, masked */
+    psx_cpu_write_gpr(&machine.cpu, 8u, PSX_COP0_STATUS_IEC | (1u << 8u));
+    assert(!psx_machine_interrupt_eligible(&machine));
+    assert(psx_machine_step(&machine)); /* MTC0 enables IP0 */
+    assert(machine.cpu.pc == 4u && machine.cpu.next_pc == 8u);
+    assert(psx_machine_interrupt_eligible(&machine));
+    assert(psx_machine_step(&machine)); /* interrupt before ADDIU */
+    assert(machine.cpu.pc == 0x80000080u);
+    assert(machine.cop0_epc == 4u);
+    assert(psx_cpu_read_gpr(&machine.cpu, 11u) == 0u);
+
     free(vram);
     free(bios);
     free(ram);
