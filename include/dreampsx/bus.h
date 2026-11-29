@@ -36,5 +36,7 @@ bool psx_bus_read32(const PsxBus *bus, uint32_t address, uint32_t *value);
 bool psx_bus_write8(PsxBus *bus, uint32_t address, uint8_t value);
 bool psx_bus_write16(PsxBus *bus, uint32_t address, uint16_t value);
 bool psx_bus_write32(PsxBus *bus, uint32_t address, uint32_t value);
+/* Retry queued DMA after a device makes transfer data available. */
+bool psx_bus_retry_dma(PsxBus *bus);
 
 #endif
