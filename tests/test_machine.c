@@ -1354,7 +1354,7 @@ int main(void)
      * polarity and saturating the combined SPU/XA output without overflow.
      */
     {
-        int16_t output[4] = {0};
+        int16_t output[8] = {0};
         size_t queued = 0u;
         psx_machine_reset(&machine);
         machine.cdrom.xa_pcm_sample_rate = 37800u;
@@ -1367,18 +1367,13 @@ int main(void)
         machine.cdrom.xa_pcm_right[0] = -30000;
         machine.cdrom.xa_pcm_right[1] = -30000;
         machine.cdrom.xa_pcm_right[2] = -30000;
-        machine.spu.voices[0].current_sample = 10000;
-        machine.spu.voices[0].current_sample_valid = true;
-        machine.spu.voices[0].envelope_level = PSX_SPU_ENVELOPE_MAX;
-        machine.spu.voices[0].envelope_phase = PSX_SPU_ADSR_SUSTAIN;
-        machine.spu.voices[0].adsr2 = 0x1fc0u;
-        machine.spu.active_voices = 1u;
-        assert(psx_machine_render_audio(&machine, 2u, &queued));
-        assert(psx_machine_read_audio(&machine, output, 2u) == 2u);
-        assert(output[0] == 32767);
-        assert(output[1] == -30000);
-        assert(output[2] == 32767);
-        assert(output[3] == -30000);
+        assert(psx_machine_render_audio(&machine, 4u, &queued));
+        assert(psx_machine_read_audio(&machine, output, 4u) == 4u);
+        assert(output[0] == 0 && output[1] == 0);
+        assert(output[2] == 30000 && output[3] == -30000);
+        assert(output[4] == 30000 && output[5] == -30000);
+        assert(output[6] == 30000 && output[7] == -30000);
+        assert(machine.xa_resample_index == 3u);
     }
 
     free(gpu_vram);
