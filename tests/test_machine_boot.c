@@ -169,10 +169,26 @@ int main(void) {
  /* Genuine BIOS-led startup mounts the same reader but leaves the CPU at
     the hardware reset vector instead of loading SYSTEM.CNF's PS-X EXE. */
  psx_machine_reset(&reader_machine);
+ /* Mounting media for a BIOS-led boot must not initialize or redirect the
+    guest CPU: preserve general registers and COP0 state as well as the reset
+    vector. This catches accidental reuse of the direct PS-X EXE loader.
+ */
+ psx_cpu_write_gpr(&reader_machine.cpu, 8u, 0x13579bdfu);
+ reader_machine.cpu.hi = 0x2468ace0u;
+ reader_machine.cpu.lo = 0x0badc0deu;
+ reader_machine.cop0_status = 0x00000401u;
+ reader_machine.cop0_cause = 0x00000080u;
+ reader_machine.cop0_epc = 0x80001234u;
  assert(psx_machine_mount_disc_image(&reader_machine,&reader_disc));
  assert(reader_machine.cdrom.disc.mounted);
  assert(reader_machine.cpu.pc==PSX_CPU_RESET_PC);
  assert(reader_machine.cpu.next_pc==PSX_CPU_RESET_PC+4u);
+ assert(psx_cpu_read_gpr(&reader_machine.cpu,8u)==0x13579bdfu);
+ assert(reader_machine.cpu.hi==0x2468ace0u);
+ assert(reader_machine.cpu.lo==0x0badc0deu);
+ assert(reader_machine.cop0_status==0x00000401u);
+ assert(reader_machine.cop0_cause==0x00000080u);
+ assert(reader_machine.cop0_epc==0x80001234u);
  { uint32_t reset_instruction=0u;
    assert(psx_bus_read32(&reader_machine.bus,PSX_CPU_RESET_PC,&reset_instruction));
    assert(reset_instruction==0x3c081f80u);
