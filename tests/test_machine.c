@@ -1310,16 +1310,12 @@ int main(void)
     assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 0x80000000u);
     assert(psx_machine_step(&machine));
     assert(machine.cpu.delay_slot_pending);
-    assert(psx_machine_step(&machine));
-    assert(machine.cpu.pc == 0x80000000u);
-    assert(!machine.cpu.delay_slot_pending);
-    assert((machine.cop0_status & PSX_COP0_STATUS_IEC) != 0u);
-    assert((machine.cop0_status & PSX_COP0_STATUS_KUC) == 0u);
+    assert((machine.cop0_status & PSX_COP0_STATUS_IEC) == 0u);
 
     /* GPU (IRQ1) and DMA (IRQ3) arrive while the CD-ROM handler has CPU
      * interrupts disabled. PS1 routes all enabled I_STAT sources through
      * the single hardware IP2 input; acknowledging one source must not
-     * discard the others, which are delivered after RFE.
+     * discard the others.
      */
     psx_irq_set_line(&machine.irq, 2u, false);
     psx_irq_write_stat(&machine.irq, (uint16_t)~(1u << 2));
@@ -1333,10 +1329,14 @@ int main(void)
            (uint16_t)((1u << 1) | (1u << 3)));
     assert((machine.cop0_cause & PSX_COP0_CAUSE_IP2) != 0u);
     assert(!psx_machine_interrupt_eligible(&machine));
-    /* Finish the current handler's JR delay slot and RFE. */
-    assert(machine.cpu.pc == 0x80000000u);
+    /* Execute RFE in the branch delay slot; the pending sources survive. */
     assert(psx_machine_step(&machine));
+    assert(machine.cpu.pc == 0x80000000u);
+    assert(!machine.cpu.delay_slot_pending);
+    assert((machine.cop0_status & PSX_COP0_STATUS_IEC) != 0u);
+    assert((machine.cop0_status & PSX_COP0_STATUS_KUC) == 0u);
     /* Pending GPU/DMA sources are sampled before the resumed instruction. */
+    assert(psx_machine_step(&machine));
     assert(machine.cop0_epc == 0x80000000u);
     assert(machine.cpu.pc == 0x80000080u);
     assert((machine.cop0_cause & PSX_COP0_CAUSE_IP2) != 0u);
