@@ -17,6 +17,8 @@ void psx_dma_reset(PsxDmaController *dma)
     dma->request_words_transferred = 0u;
     dma->linked_list_words_transferred = 0u;
     dma->cdrom_words_transferred = 0u;
+    dma->cdrom_words_remaining = 0u;
+    dma->cdrom_request_active = false;
     dma->linked_list_headers_read = 0u;
     dma->last_transfer.sequence = 0u;
     dma->last_transfer.payload_words = 0u;
@@ -295,6 +297,10 @@ bool psx_dma_write32(PsxDmaController *dma, uint32_t address,
         else if (reg == 1u) dma->channel[channel].bcr = value;
         else if (reg == 2u) dma->channel[channel].chcr = value;
         else return false;
+        if (channel == 3u) {
+            dma->cdrom_words_remaining = 0u;
+            dma->cdrom_request_active = false;
+        }
         return true;
     }
     if (address == PSX_DMA_DPCR_ADDR) {
@@ -539,13 +545,18 @@ bool psx_dma_execute_cdrom(PsxDmaController *dma, PsxMemory *memory,
         !psx_dma_channel_enabled(dma, 3u))
         return true;
 
-    words = channel->bcr & 0xffffu;
-    if (words == 0u) words = 0x10000u;
-    /* SyncMode 0 is a forced burst: do not consume a partial FIFO payload.
-     * Keep the request queued until the complete programmed block is ready,
-     * otherwise a retry would restart at MADR and overwrite earlier words. */
-    if ((uint64_t)cdrom->data_count < (uint64_t)words * 4u)
-        return true;
+    if (!dma->cdrom_request_active) {
+        words = channel->bcr & 0xffffu;
+        dma->cdrom_words_remaining = words == 0u ? 0x10000u : words;
+        dma->cdrom_request_active = true;
+    }
+    /* The CD-ROM exposes one 2048-byte sector at a time. Transfer every
+     * complete word currently available, preserving the remaining count and
+     * next RAM address until later sectors arrive. */
+    words = cdrom->data_count / 4u;
+    if (words > dma->cdrom_words_remaining)
+        words = dma->cdrom_words_remaining;
+    if (words == 0u) return true;
     address = channel->madr;
 
     for (uint32_t i = 0u; i < words; ++i) {
@@ -557,9 +568,13 @@ bool psx_dma_execute_cdrom(PsxDmaController *dma, PsxMemory *memory,
         ++dma->data_words_transferred;
         ++dma->cdrom_words_transferred;
     }
-
-    /* In burst mode the hardware retains the programmed MADR/BCR values. */
-    return psx_dma_complete_channel(dma, 3u);
+    channel->madr = address;
+    dma->cdrom_words_remaining -= words;
+    if (dma->cdrom_words_remaining == 0u) {
+        dma->cdrom_request_active = false;
+        return psx_dma_complete_channel(dma, 3u);
+    }
+    return true;
 }
 
 bool psx_dma_irq_output(const PsxDmaController *dma)
