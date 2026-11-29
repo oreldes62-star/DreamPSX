@@ -1385,6 +1385,39 @@ int main(void)
     psx_irq_write_mask(&machine.irq, 0u);
     psx_machine_refresh_interrupts(&machine);
 
+    /* LWL's partial result is architecturally committed if an interrupt
+     * arrives before the following instruction can retire the load latch. */
+    psx_cpu_reset(&machine.cpu);
+    psx_irq_reset(&machine.irq);
+    machine.cop0_cause = 0u;
+    machine.cop0_status = 0x00000401u; /* IEc and IM2 enabled */
+    assert(psx_memory_write32(&machine.memory, 0x220u, 0x44332211u));
+    assert(psx_memory_write32(&machine.memory, 0x6d0u,
+                              (0x22u << 26) | (9u << 21) |
+                              (8u << 16) | 1u)); /* LWL t0,1(t1) */
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0xaabbccddu);
+    psx_cpu_write_gpr(&machine.cpu, 9u, 0x220u);
+    machine.cpu.pc = 0x6d0u;
+    machine.cpu.next_pc = 0x6d4u;
+    psx_irq_write_mask(&machine.irq, (uint16_t)(1u << 1u));
+    assert(psx_machine_step(&machine)); /* execute LWL */
+    assert(machine.cpu.load_delay_pending);
+    assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 0xaabbccddu);
+    psx_irq_set_line(&machine.irq, 1u, true);
+    psx_machine_refresh_interrupts(&machine);
+    assert(psx_machine_step(&machine)); /* interrupt retires pending LWL */
+    assert(machine.cop0_epc == 0x6d4u);
+    assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) ==
+           ((uint32_t)PSX_EXCEPTION_INTERRUPT <<
+            PSX_COP0_CAUSE_EXCCODE_SHIFT));
+    assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 0x2211ccddu);
+    assert(!machine.cpu.load_delay_pending);
+    assert(!machine.cpu.load_delay_mergeable);
+    assert(machine.cpu.pc == 0x80000080u);
+    psx_irq_set_line(&machine.irq, 1u, false);
+    psx_irq_write_mask(&machine.irq, 0u);
+    psx_machine_refresh_interrupts(&machine);
+
     free(bios); free(ram);
     puts("DreamPSX R3000A execution tests: OK");
     return 0;
