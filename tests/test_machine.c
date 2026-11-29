@@ -223,6 +223,91 @@ int main(void)
         }
     }
 
+    /* A paused ReadN stream keeps the unfinished DMA3 request alive.
+     * ReadN then fetches the next sector and re-triggers DMA without resetting
+     * its word count or RAM destination.
+     */
+    {
+        static uint8_t two_sectors[2u * PSX_CDROM_SECTOR_SIZE];
+        uint32_t first_word = 0u, resumed_word = 0u;
+        memset(two_sectors, 0, sizeof(two_sectors));
+        for (size_t i = 0u; i < sizeof(two_sectors); ++i)
+            two_sectors[i] = (uint8_t)(i * 17u + 3u);
+
+        psx_machine_reset(&machine);
+        assert(psx_cdrom_mount_iso(&machine.cdrom, two_sectors,
+                                   sizeof(two_sectors)));
+        machine.cdrom.location[0] = 0x00u;
+        machine.cdrom.location[1] = 0x02u;
+        machine.cdrom.location[2] = 0x00u;
+        machine.cdrom.read_active = true;
+        machine.cdrom.request |= 0x80u;
+        machine.cdrom_sector_cycle_phase = 0u;
+
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_DPCR_ADDR, 0x00008000u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR,
+                               (1u << 23u) | (1u << 19u)));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x30u,
+                               0x00004000u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x34u,
+                               1024u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x38u,
+                               0x11000000u));
+        assert(psx_machine_advance_system_cycles(
+            &machine, PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES));
+        assert(machine.dma.cdrom_words_transferred == 512u);
+        assert(machine.dma.cdrom_words_remaining == 512u);
+        assert(machine.cdrom.data_count == 0u);
+        assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) == 0u);
+
+        /* Pause: INT3 acknowledges the command; INT2 marks its completion.
+         * No further sector may be delivered while the drive is paused.
+         */
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x09u));
+        assert((machine.cdrom.interrupt_flags & (1u << 2u)) != 0u);
+        assert(machine.cdrom.pending_command == 0x09u);
+        assert(psx_machine_advance_system_cycles(
+            &machine, PSX_CDROM_PAUSE_NORMAL_CYCLES));
+        assert(!machine.cdrom.read_active);
+        assert((machine.cdrom.drive_status & 0x02u) != 0u);
+        assert((machine.cdrom.interrupt_flags & (1u << 1u)) != 0u);
+        assert(machine.dma.cdrom_words_transferred == 512u);
+        assert(machine.dma.cdrom_words_remaining == 512u);
+        assert(machine.dma.cdrom_request_active);
+        assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) == 0u);
+
+        /* Resume with ReadN. The paused FIFO is empty, so the drive advances
+         * once to LBA 1; the bus retries DMA3 as soon as the sector is loaded.
+         */
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+        assert(machine.cdrom.read_active);
+        assert(machine.cdrom.location[2] == 0x01u);
+        assert(machine.cdrom.data_count == 0u);
+        assert(machine.dma.cdrom_words_transferred == 1024u);
+        assert(machine.dma.cdrom_words_remaining == 0u);
+        assert(!machine.dma.cdrom_request_active);
+        assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
+        assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) != 0u);
+        assert(psx_memory_read32(&machine.memory, 0x4000u, &first_word));
+        assert(psx_memory_read32(&machine.memory, 0x47fcu, &resumed_word));
+        {
+            const uint32_t expected_first =
+                (uint32_t)two_sectors[0] |
+                ((uint32_t)two_sectors[1] << 8u) |
+                ((uint32_t)two_sectors[2] << 16u) |
+                ((uint32_t)two_sectors[3] << 24u);
+            const size_t second = PSX_CDROM_SECTOR_SIZE;
+            const uint32_t expected_resumed =
+                (uint32_t)two_sectors[second] |
+                ((uint32_t)two_sectors[second + 1u] << 8u) |
+                ((uint32_t)two_sectors[second + 2u] << 16u) |
+                ((uint32_t)two_sectors[second + 3u] << 24u);
+            assert(first_word == expected_first);
+            assert(resumed_word == expected_resumed);
+        }
+    }
+
     /* End-of-image after a partial DMA3 transfer must report the CD error
      * without fabricating DMA completion or discarding the remaining count.
      */
