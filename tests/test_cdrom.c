@@ -42,6 +42,9 @@ int main(void)
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x15u));
     assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, &value));
     assert(value == 0x15u);
+    select_bank(&cdrom, 0u);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, &value));
+    assert(value == 0xf5u); /* HINTMSK is readable in bank 0. */
 
     /* Setloc consumes three parameter bytes in FIFO order. */
     select_bank(&cdrom, 0u);
@@ -203,7 +206,15 @@ int main(void)
     }
     acknowledge(&cdrom, 0x04u);
     select_bank(&cdrom, 0u);
+    assert((cdrom.request & 0x80u) == 0u);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR, &value));
+    assert((value & (1u << 6u)) == 0u);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, &value));
+    assert(value == 0u); /* RDDATA is gated until BFRD is requested. */
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
+    assert((cdrom.request & 0x80u) != 0u);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR, &value));
+    assert((value & (1u << 6u)) != 0u);
     assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, &value));
     assert(value == 0u);
     assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, &value));
