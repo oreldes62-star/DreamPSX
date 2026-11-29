@@ -1355,6 +1355,36 @@ int main(void)
     psx_irq_write_mask(&machine.irq, 0u);
     psx_machine_refresh_interrupts(&machine);
 
+    /* Interrupt entry retires the preceding delayed load exactly once before
+     * redirecting execution, and records the interrupted instruction PC. */
+    psx_cpu_reset(&machine.cpu);
+    psx_irq_reset(&machine.irq);
+    machine.cop0_cause = 0u;
+    machine.cop0_status = 0x00000401u; /* IEc and IM2 enabled */
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0x11111111u);
+    machine.cpu.load_delay_pending = true;
+    machine.cpu.load_delay_mergeable = true;
+    machine.cpu.load_delay_register = 8u;
+    machine.cpu.load_delay_value = 0x89abcdefu;
+    machine.cpu.pc = 0x6c0u;
+    machine.cpu.next_pc = 0x6c4u;
+    psx_irq_write_mask(&machine.irq, (uint16_t)(1u << 1u));
+    psx_irq_set_line(&machine.irq, 1u, true);
+    psx_machine_refresh_interrupts(&machine);
+    assert(psx_machine_step(&machine));
+    assert(machine.cop0_epc == 0x6c0u);
+    assert((machine.cop0_cause & PSX_COP0_CAUSE_BD) == 0u);
+    assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) ==
+           ((uint32_t)PSX_EXCEPTION_INTERRUPT <<
+            PSX_COP0_CAUSE_EXCCODE_SHIFT));
+    assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 0x89abcdefu);
+    assert(!machine.cpu.load_delay_pending);
+    assert(!machine.cpu.load_delay_mergeable);
+    assert(machine.cpu.pc == 0x80000080u);
+    psx_irq_set_line(&machine.irq, 1u, false);
+    psx_irq_write_mask(&machine.irq, 0u);
+    psx_machine_refresh_interrupts(&machine);
+
     free(bios); free(ram);
     puts("DreamPSX R3000A execution tests: OK");
     return 0;
