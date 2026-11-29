@@ -30,6 +30,10 @@ int main(void) {
  const char cnf[]="BOOT = cdrom:\\GAME\\SLUS_123.45;1\r\n";
  uint8_t *pvd=iso_image+16u*2048u,*root=iso_image+20u*2048u,*game=iso_image+21u*2048u,*exe=iso_image+23u*2048u,*p;
  iso_image[0]=0x12u; iso_image[1]=0x34u; iso_image[2]=0x56u; iso_image[3]=0x78u;
+ iso_image[PSX_ISO9660_SECTOR_SIZE+0u]=0xefu;
+ iso_image[PSX_ISO9660_SECTOR_SIZE+1u]=0xcdu;
+ iso_image[PSX_ISO9660_SECTOR_SIZE+2u]=0xabu;
+ iso_image[PSX_ISO9660_SECTOR_SIZE+3u]=0x89u;
  pvd[0]=1u; memcpy(pvd+1u,"CD001",5u); pvd[6]=1u; put_both32(pvd+80u,25u);
  (void)record(pvd+156u,20u,2048u,2u,&dot,1u);
  record(root,20u,2048u,2u,&dot,1u);
@@ -75,24 +79,27 @@ int main(void) {
  put32(bios,68u,0x24090002u); /* addiu t1, zero, 2 (Setloc) */
  put32(bios,72u,0xa1090001u); /* sb t1, 1(t0): issue command */
 
- /* BIOS programs DMA3 for a 512-word CD-ROM sector transfer. */
+ /* BIOS programs DMA3 for a two-sector CD-ROM transfer. */
  put32(bios,76u,0x3c081f80u); /* lui t0, 0x1f80 */
  put32(bios,80u,0x350810f0u); /* ori t0, t0, 0x10f0 (DPCR) */
  put32(bios,84u,0x34098000u); /* ori t1, zero, 0x8000 (enable DMA3) */
  put32(bios,88u,0xad090000u); /* sw t1, 0(t0): DPCR */
- put32(bios,92u,0x2508ffc0u); /* addiu t0, t0, -64: DMA3 regs */
- put32(bios,96u,0x34092000u); /* ori t1, zero, 0x2000 (RAM destination) */
- put32(bios,100u,0xad090000u); /* sw t1, 0(t0): MADR */
- put32(bios,104u,0x24090200u); /* addiu t1, zero, 512 words */
- put32(bios,108u,0xad090004u); /* sw t1, 4(t0): BCR */
- put32(bios,112u,0x3c091100u); /* lui t1, 0x1100 */
- put32(bios,116u,0xad090008u); /* sw t1, 8(t0): CHCR start + trigger */
+ put32(bios,92u,0x25080004u); /* addiu t0, t0, 4: DICR */
+ put32(bios,96u,0x3c090088u); /* lui t1, 0x0088: master + DMA3 IRQ */
+ put32(bios,100u,0xad090000u); /* sw t1, 0(t0): enable DMA3 IRQ */
+ put32(bios,104u,0x2508ffbcu); /* addiu t0, t0, -68: DMA3 regs */
+ put32(bios,108u,0x34092000u); /* ori t1, zero, 0x2000 (RAM destination) */
+ put32(bios,112u,0xad090000u); /* sw t1, 0(t0): MADR */
+ put32(bios,116u,0x24090400u); /* addiu t1, zero, 1024 words */
+ put32(bios,120u,0xad090004u); /* sw t1, 4(t0): BCR */
+ put32(bios,124u,0x3c091100u); /* lui t1, 0x1100 */
+ put32(bios,128u,0xad090008u); /* sw t1, 8(t0): CHCR start + trigger */
  /* BIOS issues ReadN after Setloc has completed. */
- put32(bios,120u,0x3c081f80u); /* lui t0, 0x1f80 */
- put32(bios,124u,0x35081800u); /* ori t0, t0, 0x1800 */
- put32(bios,128u,0xa1000000u); /* sb zero, 0(t0): select bank 0 */
- put32(bios,132u,0x24090006u); /* addiu t1, zero, 6 (ReadN) */
- put32(bios,136u,0xa1090001u); /* sb t1, 1(t0): issue ReadN */
+ put32(bios,132u,0x3c081f80u); /* lui t0, 0x1f80 */
+ put32(bios,136u,0x35081800u); /* ori t0, t0, 0x1800 */
+ put32(bios,140u,0xa1000000u); /* sb zero, 0(t0): select bank 0 */
+ put32(bios,144u,0x24090006u); /* addiu t1, zero, 6 (ReadN) */
+ put32(bios,148u,0xa1090001u); /* sb t1, 1(t0): issue ReadN */
 
  assert(psx_machine_init(&machine,ram,sizeof(ram),bios,sizeof(bios),vram,1024u*512u));
  assert(psx_machine_boot_from_cue(&machine,cue,sizeof(cue)-1u,
@@ -148,24 +155,30 @@ int main(void) {
  }
  /* Execute the synthetic BIOS stub through the real CPU and MMIO bus. */
  /* Let the BIOS-issued Setloc seek finish before ReadN. */
- for (unsigned step=0u; step<19u; ++step)
+ for (unsigned step=0u; step<23u; ++step)
    assert(psx_machine_step(&reader_machine));
  assert(reader_machine.cdrom.pending_command==0x15u);
  assert(psx_machine_advance_system_cycles(
      &reader_machine, PSX_CDROM_SEEK_APPROX_CYCLES));
  assert(reader_machine.cdrom.pending_command==0u);
- for (unsigned step=19u; step<35u; ++step)
+ for (unsigned step=23u; step<39u; ++step)
    assert(psx_machine_step(&reader_machine));
  assert(reader_machine.cdrom.read_active);
+ assert(psx_machine_advance_system_cycles(
+     &reader_machine, PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES));
+ assert(reader_machine.dma.cdrom_words_transferred==512u);
+ assert(reader_machine.dma.cdrom_words_remaining==512u);
+ assert(reader_machine.dma.cdrom_request_active);
+ assert((psx_irq_read_stat(&reader_machine.irq)&(1u<<3u))==0u);
  assert(psx_machine_advance_system_cycles(
      &reader_machine, PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES));
  assert(reader_machine.irq.mask==0x0004u);
  assert(reader_machine.dma.dpcr==0x00008000u);
  assert(reader_machine.dma.channel[3].madr==0x00002000u);
- assert(reader_machine.dma.channel[3].bcr==512u);
+ assert(reader_machine.dma.channel[3].bcr==1024u);
  assert(reader_machine.dma.channel[3].chcr==0u);
  assert(reader_machine.cdrom.read_active);
- assert(reader_machine.dma.cdrom_words_transferred==512u);
+ assert(reader_machine.dma.cdrom_words_transferred==1024u);
  assert(reader_machine.dma.cdrom_words_remaining==0u);
  assert(!reader_machine.dma.cdrom_request_active);
  assert((psx_dma_queued_mask(&reader_machine.dma)&(1u<<3u))==0u);
@@ -173,7 +186,11 @@ int main(void) {
    assert(psx_memory_read32(&reader_machine.memory,0x2000u,&first_word));
    assert(psx_memory_read32(&reader_machine.memory,0x27fcu,&last_word));
    assert(first_word==0x78563412u);
+   assert(psx_memory_read32(&reader_machine.memory,0x2800u,&last_word));
+   assert(last_word==0x89abcdefu);
+   assert(psx_memory_read32(&reader_machine.memory,0x2ffcu,&last_word));
    assert(last_word==0u);
+   assert((psx_irq_read_stat(&reader_machine.irq)&(1u<<3u))!=0u);
  }
  assert(psx_cpu_read_gpr(&reader_machine.cpu,10u)==0x0004u);
  { uint32_t bios_result=0u;
