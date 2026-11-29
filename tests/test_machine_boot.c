@@ -220,6 +220,10 @@ int main(void) {
    reader_machine.cdrom.interrupt_enable = 0u;
    psx_machine_refresh_interrupts(&reader_machine);
    assert((reader_machine.irq.source_level & 0x0004u) == 0u);
+   assert((psx_irq_read_stat(&reader_machine.irq) & 0x0004u) != 0u);
+   assert(psx_bus_write16(&reader_machine.bus, PSX_IRQ_STAT_ADDR,
+                          (uint16_t)~0x0004u));
+   assert((psx_irq_read_stat(&reader_machine.irq) & 0x0004u) == 0u);
  }
  { uint32_t reset_instruction=0u;
    assert(psx_bus_read32(&reader_machine.bus,PSX_CPU_RESET_PC,&reset_instruction));
