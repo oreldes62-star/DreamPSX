@@ -526,6 +526,41 @@ int main(void)
     assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
     assert(value == 0u);
 
+    /* Pause a real ReadN stream: the motor stops at command completion,
+     * but already-buffered sector bytes remain readable. */
+    psx_cdrom_reset(&cdrom);
+    assert(psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso)));
+    select_bank(&cdrom, 0u);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+    assert(cdrom.read_active && cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x09u));
+    assert(cdrom.read_active && cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+    psx_cdrom_advance_cycles(&cdrom, PSX_CDROM_PAUSE_NORMAL_CYCLES);
+    assert(!cdrom.read_active);
+    assert((cdrom.drive_status & 0x02u) != 0u);
+    assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+    select_bank(&cdrom, 2u);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+    select_bank(&cdrom, 0u);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, &value));
+    assert(value == 0u);
+    assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE - 1u);
+
+    /* Stop differs from Pause: it discards the remaining sector and clears
+     * the data-request latch when its longer completion interval expires. */
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x08u));
+    assert(cdrom.pending_command == 0x08u);
+    assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE - 1u);
+    psx_cdrom_advance_cycles(&cdrom, PSX_CDROM_STOP_NORMAL_CYCLES);
+    assert(!cdrom.read_active && cdrom.pending_command == 0u);
+    assert(cdrom.data_count == 0u && cdrom.data_index == 0u);
+    assert((cdrom.request & 0x80u) == 0u);
+    assert((cdrom.drive_status & 0x02u) == 0u);
+
     puts("cdrom tests passed");
     return 0;
 }
