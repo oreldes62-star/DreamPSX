@@ -74,8 +74,14 @@ bool psx_machine_boot_from_iso(PsxMachine *machine, const PsxIso9660 *iso,
  * image as CD-ROM media for subsequent guest reads. */
 bool psx_machine_boot_from_disc(PsxMachine *machine, const uint8_t *image,
                                 size_t image_size, PsxBootConfig *config);
-/* Boots from an already-mounted sector reader (memory-backed or file-backed).
- * The reader context must remain valid until the CD-ROM is unmounted. */
+/* Mounts a sector reader as CD-ROM media without changing CPU state.
+ * This is the path for genuine BIOS-led boot; reader context must remain alive.
+ */
+bool psx_machine_mount_disc_image(PsxMachine *machine,
+                                  const PsxDiscImage *disc);
+/* Loads SYSTEM.CNF's PS-X EXE from an already-mounted sector reader and
+ * initializes CPU entry, GP and SP (diagnostic/direct boot path).
+ */
 bool psx_machine_boot_from_disc_image(PsxMachine *machine,
                                       const PsxDiscImage *disc,
                                       PsxBootConfig *config);
