@@ -337,6 +337,28 @@ static void test_timer_toggle_irq_edges(PsxMachine *machine)
         machine, 2u, PSX_TIMER_CLOCK_SYSTEM, 2u));
     assert(!machine->timers.timer[2].irq_toggle_state);
     assert((psx_irq_read_stat(&machine->irq) & irq_bit) != 0u);
+
+    /* Without IRQ_REPEAT, toggle mode changes the output only once. Clearing
+     * I_STAT while the output remains high must not fabricate another edge.
+     */
+    psx_machine_reset(machine);
+    assert(psx_bus_write16(&machine->bus, PSX_IRQ_MASK_ADDR, irq_bit));
+    assert(psx_bus_write16(&machine->bus, timer2 + 8u, 1u));
+    assert(psx_bus_write16(&machine->bus, timer2 + 4u,
+        (uint16_t)(PSX_TIMER_MODE_RESET_AT_TARGET |
+                   PSX_TIMER_MODE_IRQ_TARGET |
+                   PSX_TIMER_MODE_IRQ_TOGGLE)));
+    assert(psx_machine_timer_advance_clock(
+        machine, 2u, PSX_TIMER_CLOCK_SYSTEM, 3u));
+    assert(machine->timers.timer[2].irq_toggle_state);
+    assert((psx_irq_read_stat(&machine->irq) & irq_bit) != 0u);
+    assert(psx_bus_write16(&machine->bus, PSX_IRQ_STAT_ADDR,
+                           (uint16_t)~irq_bit));
+    assert((psx_irq_read_stat(&machine->irq) & irq_bit) == 0u);
+    assert(psx_machine_timer_advance_clock(
+        machine, 2u, PSX_TIMER_CLOCK_SYSTEM, 2u));
+    assert(machine->timers.timer[2].irq_toggle_state);
+    assert((psx_irq_read_stat(&machine->irq) & irq_bit) == 0u);
 }
 
 static void test_timer_irq_mmio_round_trip(PsxMachine *machine)
