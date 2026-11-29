@@ -649,6 +649,34 @@ void psx_cdrom_advance_cycles(PsxCdrom *cdrom, uint32_t cycles)
     command_complete(cdrom, 2u);
 }
 
+bool psx_cdrom_read_cdda_sector(const PsxCdrom *cdrom, size_t lba,
+                                int16_t *interleaved_stereo,
+                                size_t frame_capacity, size_t *frames_read)
+{
+    uint8_t raw[PSX_DISC_AUDIO_SECTOR_SIZE];
+    PsxDiscTrackMode mode;
+    if (frames_read) *frames_read = 0u;
+    if (!cdrom || !cdrom->initialized || !cdrom->disc.mounted ||
+        !interleaved_stereo || !frames_read ||
+        frame_capacity < PSX_CDROM_CDDA_SECTOR_FRAMES ||
+        !psx_disc_get_track_mode(&cdrom->disc, lba, &mode) ||
+        mode != PSX_DISC_AUDIO_2352 ||
+        !psx_disc_read_audio_sector(&cdrom->disc, lba, raw))
+        return false;
+
+    for (size_t frame = 0u; frame < PSX_CDROM_CDDA_SECTOR_FRAMES; ++frame) {
+        const size_t offset = frame * 4u;
+        const uint16_t left = (uint16_t)((uint16_t)raw[offset] |
+                                         ((uint16_t)raw[offset + 1u] << 8u));
+        const uint16_t right = (uint16_t)((uint16_t)raw[offset + 2u] |
+                                          ((uint16_t)raw[offset + 3u] << 8u));
+        interleaved_stereo[frame * 2u] = (int16_t)left;
+        interleaved_stereo[frame * 2u + 1u] = (int16_t)right;
+    }
+    *frames_read = PSX_CDROM_CDDA_SECTOR_FRAMES;
+    return true;
+}
+
 bool psx_cdrom_read_data32(PsxCdrom *cdrom, uint32_t *value)
 {
     uint32_t word = 0u;
