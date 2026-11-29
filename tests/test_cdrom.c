@@ -202,9 +202,8 @@ int main(void)
         }
     }
     acknowledge(&cdrom, 0x04u);
-    select_bank(&cdrom, 2u);
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
     select_bank(&cdrom, 0u);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
     assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, &value));
     assert(value == 0u);
     assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, &value));
@@ -681,7 +680,7 @@ int main(void)
            PSX_CDROM_DOUBLE_SPEED_SECTOR_CYCLES);
 
     /* Pause acknowledges immediately but completes asynchronously. */
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+    acknowledge(&cdrom, 0x1fu);
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x09u));
     assert(cdrom.pending_command == 0x09u);
     assert(cdrom.command_cycles_remaining ==
@@ -1025,7 +1024,7 @@ int main(void)
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x01u));
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+    acknowledge(&cdrom, 0x04u);
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x15u));
     assert(cdrom.pending_command == 0x15u);
     assert(cdrom.command_cycles_remaining == PSX_CDROM_SEEK_APPROX_CYCLES);
@@ -1101,7 +1100,7 @@ int main(void)
 
     /* Seeking outside the mounted image is rejected without scheduling a
      * completion event or changing the requested location. */
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x06u));
+    acknowledge(&cdrom, 0x06u);
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
