@@ -415,7 +415,45 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         command_complete(cdrom, 3u);
         break;
     }
-    case 0x11u: /* GetlocP needs subchannel-Q decoding; not implemented. */
+    case 0x11u: /* GetlocP: synthesized Q position for the mounted single data track. */
+        if (!cdrom->current_sector_valid ||
+            cdrom->response_count > PSX_CDROM_FIFO_CAPACITY - 8u ||
+            !bcd_valid(cdrom->location[0], 99u) ||
+            !bcd_valid(cdrom->location[1], 59u) ||
+            !bcd_valid(cdrom->location[2], 74u)) {
+            command_error(cdrom);
+            break;
+        } else {
+            unsigned absolute = ((unsigned)(cdrom->location[0] >> 4u) * 10u +
+                                 (unsigned)(cdrom->location[0] & 0x0fu)) * 60u * 75u +
+                                ((unsigned)(cdrom->location[1] >> 4u) * 10u +
+                                 (unsigned)(cdrom->location[1] & 0x0fu)) * 75u +
+                                (unsigned)(cdrom->location[2] >> 4u) * 10u +
+                                (unsigned)(cdrom->location[2] & 0x0fu);
+            unsigned relative = absolute >= 150u ? absolute - 150u : 0u;
+            unsigned rel_min = relative / (60u * 75u);
+            unsigned rel_sec = (relative / 75u) % 60u;
+            unsigned rel_frame = relative % 75u;
+            unsigned abs_min = absolute / (60u * 75u);
+            unsigned abs_sec = (absolute / 75u) % 60u;
+            unsigned abs_frame = absolute % 75u;
+            if (abs_min > 99u || rel_min > 99u) {
+                command_error(cdrom);
+                break;
+            }
+#define PSX_CDROM_TO_BCD(v) ((uint8_t)((((v) / 10u) << 4u) | ((v) % 10u)))
+            (void)push_response(cdrom, 0x01u); /* track 1 */
+            (void)push_response(cdrom, 0x01u); /* index 1 */
+            (void)push_response(cdrom, PSX_CDROM_TO_BCD(rel_min));
+            (void)push_response(cdrom, PSX_CDROM_TO_BCD(rel_sec));
+            (void)push_response(cdrom, PSX_CDROM_TO_BCD(rel_frame));
+            (void)push_response(cdrom, PSX_CDROM_TO_BCD(abs_min));
+            (void)push_response(cdrom, PSX_CDROM_TO_BCD(abs_sec));
+            (void)push_response(cdrom, PSX_CDROM_TO_BCD(abs_frame));
+#undef PSX_CDROM_TO_BCD
+            command_complete(cdrom, 3u);
+        }
+        break;
     default:
         command_error(cdrom);
         break;
