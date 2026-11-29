@@ -181,17 +181,20 @@ int main(void)
             assert(value == expected_locl[i]);
         }
     }
-    /* 11h is GetlocP, not GetlocL; it remains an explicit unsupported error
-     * until subchannel-Q data is provided by the disc layer. */
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+    /* GetlocP (11h) returns the synthesized track/index and relative/absolute
+     * MSF position for this single-track ISO. */
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x11u));
-    select_bank(&cdrom, 1u);
-    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, &value));
-    assert((value & 0x1fu) == 0x10u);
-    select_bank(&cdrom, 0u);
-    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
-    assert((value & 0x01u) != 0u);
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x10u));
+    {
+        static const uint8_t expected_locp[8] = {
+            0x01u, 0x01u, 0x00u, 0x00u, 0x00u, 0x00u, 0x02u, 0x00u
+        };
+        for (i = 0u; i < sizeof(expected_locp); ++i) {
+            assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u,
+                                   &value));
+            assert(value == expected_locp[i]);
+        }
+    }
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
     select_bank(&cdrom, 2u);
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
     select_bank(&cdrom, 0u);
