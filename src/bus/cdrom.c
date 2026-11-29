@@ -217,20 +217,29 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         (void)push_response(cdrom, cdrom->drive_status);
         command_complete(cdrom, 3u);
         break;
-    case 0x02u: /* Setloc: three BCD MSF bytes. */
+    case 0x02u: { /* Setloc: three BCD MSF bytes. */
+        uint8_t minute;
+        uint8_t second;
+        uint8_t frame;
         if (cdrom->parameter_count < 3u ||
-            !pop_parameter(cdrom, &cdrom->location[0]) ||
-            !pop_parameter(cdrom, &cdrom->location[1]) ||
-            !pop_parameter(cdrom, &cdrom->location[2]) ||
-            !bcd_valid(cdrom->location[0], 99u) ||
-            !bcd_valid(cdrom->location[1], 59u) ||
-            !bcd_valid(cdrom->location[2], 74u)) {
+            !pop_parameter(cdrom, &minute) ||
+            !pop_parameter(cdrom, &second) ||
+            !pop_parameter(cdrom, &frame) ||
+            !bcd_valid(minute, 99u) ||
+            !bcd_valid(second, 59u) ||
+            !bcd_valid(frame, 74u)) {
+            /* Validate into temporaries: a malformed command must not leave
+             * a partially updated seek address behind. */
             command_error(cdrom);
             break;
         }
+        cdrom->location[0] = minute;
+        cdrom->location[1] = second;
+        cdrom->location[2] = frame;
         (void)push_response(cdrom, cdrom->drive_status);
         command_complete(cdrom, 3u);
         break;
+    }
     case 0x06u: /* ReadN starts or resumes a continuous sector stream. */
         cdrom->read_active = true;
         if (cdrom->data_count == 0u) {
