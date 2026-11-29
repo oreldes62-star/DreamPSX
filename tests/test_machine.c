@@ -1340,14 +1340,15 @@ int main(void)
         assert(psx_machine_render_audio(&machine, 2u, &queued));
         assert(queued == 2u);
         assert(psx_machine_read_audio(&machine, output, 2u) == 2u);
-        assert(output[0] == 0 && output[1] == 0);
+        assert(output[0] == 1000 && output[1] == -1000);
+        assert(output[2] == 1428 && output[3] == -1428);
         assert(machine.xa_resample_count == 3u);
-        assert(machine.xa_resample_index == 0u);
+        assert(machine.xa_resample_index == 2u);
         assert(psx_machine_render_audio(&machine, 2u, &queued));
         assert(psx_machine_read_audio(&machine, output, 2u) == 2u);
-        assert(output[0] == 1000 && output[1] == -1000);
-        assert(output[2] == 1000 && output[3] == -1000);
-        assert(machine.xa_resample_index == 1u);
+        assert(output[0] == 1857 && output[1] == -1857);
+        assert(output[2] == 2285 && output[3] == -2285);
+        assert(machine.xa_resample_index == 3u);
     }
 
     /* The 37.8 kHz XA mode consumes samples faster while retaining stereo
@@ -1369,7 +1370,7 @@ int main(void)
         machine.cdrom.xa_pcm_right[2] = -30000;
         assert(psx_machine_render_audio(&machine, 4u, &queued));
         assert(psx_machine_read_audio(&machine, output, 4u) == 4u);
-        assert(output[0] == 0 && output[1] == 0);
+        assert(output[0] == 30000 && output[1] == -30000);
         assert(output[2] == 30000 && output[3] == -30000);
         assert(output[4] == 30000 && output[5] == -30000);
         assert(output[6] == 30000 && output[7] == -30000);
