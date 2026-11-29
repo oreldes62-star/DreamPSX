@@ -5,6 +5,8 @@
 #define PSX_GPU_GP0_ADDR 0x1f801810u
 #define PSX_GPU_GP1_ADDR 0x1f801814u
 
+static bool bus_try_dma(PsxBus *bus);
+
 void psx_bus_attach_dma(PsxBus *bus, PsxDmaController *dma)
 {
     if (bus && bus->initialized) bus->dma = dma;
