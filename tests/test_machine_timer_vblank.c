@@ -338,6 +338,26 @@ static void test_timer_toggle_irq_edges(PsxMachine *machine)
     assert(!machine->timers.timer[2].irq_toggle_state);
     assert((psx_irq_read_stat(&machine->irq) & irq_bit) != 0u);
 
+    /* Start the batch from a high output. Three events must contain an
+     * intermediate low-to-high edge, then finish low; I_STAT must still
+     * latch that edge even though the final source level is inactive.
+     */
+    psx_machine_reset(machine);
+    assert(psx_bus_write16(&machine->bus, PSX_IRQ_MASK_ADDR, irq_bit));
+    assert(psx_bus_write16(&machine->bus, timer2 + 8u, 1u));
+    assert(psx_bus_write16(&machine->bus, timer2 + 4u, mode));
+    assert(psx_machine_timer_advance_clock(
+        machine, 2u, PSX_TIMER_CLOCK_SYSTEM, 1u));
+    assert(machine->timers.timer[2].irq_toggle_state);
+    assert(psx_bus_write16(&machine->bus, PSX_IRQ_STAT_ADDR,
+                           (uint16_t)~irq_bit));
+    assert((psx_irq_read_stat(&machine->irq) & irq_bit) == 0u);
+    assert(psx_machine_timer_advance_clock(
+        machine, 2u, PSX_TIMER_CLOCK_SYSTEM, 3u));
+    assert(!machine->timers.timer[2].irq_toggle_state);
+    assert((machine->irq.source_level & irq_bit) == 0u);
+    assert((psx_irq_read_stat(&machine->irq) & irq_bit) != 0u);
+
     /* Without IRQ_REPEAT, toggle mode changes the output only once. Clearing
      * I_STAT while the output remains high must not fabricate another edge.
      */
