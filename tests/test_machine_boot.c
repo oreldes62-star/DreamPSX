@@ -84,8 +84,8 @@ int main(void) {
  put32(bios,72u,0xa1090001u); /* sb t1, 1(t0): issue command */
 
  /* BIOS starts SeekL at the Setloc address before preparing DMA3. */
- put32(bios,76u,0x24090015u); /* addiu t1, zero, 0x15 (SeekL) */
- put32(bios,80u,0xa1090001u); /* sb t1, 1(t0): issue SeekL */
+ put32(bios,84u,0x24090015u); /* addiu t1, zero, 0x15 (SeekL) */
+ put32(bios,88u,0xa1090001u); /* sb t1, 1(t0): issue SeekL */
  /* BIOS programs DMA3 for a two-sector CD-ROM transfer. */
  put32(bios,76u,0x24090080u); /* addiu t1, zero, BFRD */
  put32(bios,80u,0xa1090003u); /* sb t1, 3(t0): request CD data buffer */
