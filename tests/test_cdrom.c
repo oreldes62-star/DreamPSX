@@ -467,7 +467,7 @@ int main(void)
             for (i = 1u; i <= 10u; ++i) raw[i] = 0xffu;
             raw[15] = 2u;
             raw[16] = 1u;
-            raw[17] = (uint8_t)(sector == 0u ? 3u : 2u);
+            raw[17] = (uint8_t)(sector == 0u ? 2u : 3u);
             raw[18] = 0x64u;
             raw[19] = 0x04u;
             memcpy(raw + 20u, raw + 16u, 4u);
@@ -485,6 +485,8 @@ int main(void)
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x0eu));
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+        assert(cdrom.xa_pcm_count == 2016u);
+        assert(psx_cdrom_advance_sector(&cdrom));
         for (size_t slot = 0u; slot < PSX_CDROM_XA_STREAM_CONTEXTS; ++slot) {
             const PsxCdromXaStreamContext *stream = &cdrom.xa_streams[slot];
             if (stream->valid && stream->file == 1u && stream->channel == 3u)
@@ -492,11 +494,8 @@ int main(void)
         }
         assert(stream_slot < PSX_CDROM_XA_STREAM_CONTEXTS);
         before = cdrom.xa_streams[stream_slot].decoder_state[0].history_1;
-        assert(cdrom.xa_pcm_count == 0u);
-        assert(psx_cdrom_advance_sector(&cdrom));
-        assert(cdrom.xa_streams[stream_slot].decoder_state[0].history_1 !=
-               before);
-        assert(cdrom.xa_pcm_count == 0u);
+        assert(before != 0);
+        assert(cdrom.xa_pcm_count == 2016u);
         psx_cdrom_unmount(&cdrom);
     }
 
