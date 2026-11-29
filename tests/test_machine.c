@@ -1374,6 +1374,26 @@ int main(void)
     psx_irq_write_mask(&machine.irq, 0u);
     psx_machine_refresh_interrupts(&machine);
     assert((machine.cop0_cause & PSX_COP0_CAUSE_IP2) == 0u);
+
+    /* A software interrupt requested while servicing a hardware IRQ must
+     * remain deferred until RFE restores IEc. Then it enters the same
+     * exception vector as a distinct nested exception.
+     */
+    machine.cop0_status |= (1u << 8u); /* enable software IP0 */
+    machine.cop0_cause |= (1u << 8u);  /* request software IP0 */
+    assert(!psx_machine_interrupt_eligible(&machine));
+    for (unsigned step = 0u; step < 4u; ++step)
+        assert(psx_machine_step(&machine)); /* MFC0/NOP/JR/RFE */
+    assert(machine.cpu.pc == 0x80000000u);
+    assert((machine.cop0_status & PSX_COP0_STATUS_IEC) != 0u);
+    assert(psx_machine_interrupt_eligible(&machine));
+    assert(psx_machine_step(&machine));
+    assert(machine.cop0_epc == 0x80000000u);
+    assert(machine.cpu.pc == 0x80000080u);
+    assert((machine.cop0_cause & PSX_COP0_CAUSE_IP2) == 0u);
+    assert((machine.cop0_cause & (1u << 8u)) != 0u);
+    assert((machine.cop0_status & PSX_COP0_STATUS_IEC) == 0u);
+
     /* Start the synchronous-fault suite from a clean CPU/COP0/IRQ state. */
     psx_machine_reset(&machine);
 
