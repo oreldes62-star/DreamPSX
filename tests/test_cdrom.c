@@ -460,8 +460,13 @@ int main(void)
             "FILE \"interleaved.bin\" BINARY\n"
             "TRACK 01 MODE2/2352\n"
             "INDEX 01 00:00:00\n";
+        int16_t left[PSX_XA_ADPCM_MAX_SECTOR_SAMPLES];
+        int16_t right[PSX_XA_ADPCM_MAX_SECTOR_SAMPLES];
+        size_t frames = 0u;
+        uint16_t rate = 0u;
         size_t a_slot = PSX_CDROM_XA_STREAM_CONTEXTS;
         size_t b_slot = PSX_CDROM_XA_STREAM_CONTEXTS;
+        int32_t b_history = 0;
         for (unsigned sector = 0u; sector < 3u; ++sector) {
             uint8_t *raw = interleaved + sector * 2352u;
             for (i = 1u; i <= 10u; ++i) raw[i] = 0xffu;
@@ -471,7 +476,8 @@ int main(void)
             raw[18] = 0x64u;
             raw[19] = 0x04u;
             memcpy(raw + 20u, raw + 16u, 4u);
-            raw[24u + 16u] = (uint8_t)(0x71u + sector);
+            memset(raw + 24u, (int)(0x11u + sector * 0x22u),
+                   2352u - 24u);
         }
         assert(psx_cdrom_mount_cue(&cdrom, interleaved_cue,
             sizeof(interleaved_cue) - 1u, interleaved, sizeof(interleaved)));
@@ -498,6 +504,7 @@ int main(void)
                     b_slot = slot;
             }
             assert(b_slot < PSX_CDROM_XA_STREAM_CONTEXTS);
+            b_history = cdrom.xa_streams[b_slot].decoder_state[0].history_1;
             assert(cdrom.xa_streams[a_slot].decoder_state[0].history_1 == a_history);
             assert(psx_cdrom_read_xa_audio(&cdrom, left, right,
                 PSX_XA_ADPCM_MAX_SECTOR_SAMPLES * 2u, &frames, &rate));
@@ -505,7 +512,8 @@ int main(void)
             assert(psx_cdrom_advance_sector(&cdrom));
             assert(cdrom.xa_streams[a_slot].decoder_state[0].history_1 != a_history);
             assert(cdrom.xa_streams[b_slot].valid);
-            assert(cdrom.xa_streams[b_slot].decoder_state[0].history_1 != 0);
+            assert(cdrom.xa_streams[b_slot].decoder_state[0].history_1 ==
+                   b_history);
         }
         psx_cdrom_unmount(&cdrom);
     }
