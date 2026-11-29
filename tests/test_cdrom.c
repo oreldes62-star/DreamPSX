@@ -550,6 +550,19 @@ int main(void)
     assert(value == 0u);
     assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE - 1u);
 
+    /* ReadN resumes the paused stream without reloading the current sector:
+     * the unread byte position and buffered payload must remain continuous. */
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+    assert(cdrom.read_active);
+    assert(cdrom.data_index == 1u);
+    assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE - 1u);
+    assert((cdrom.drive_status & 0x02u) == 0u);
+    assert((cdrom.drive_status & 0x20u) != 0u);
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, &value));
+    assert(value == 1u);
+    assert(cdrom.data_index == 2u);
+    assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE - 2u);
+
     /* Stop differs from Pause: it discards the remaining sector and clears
      * the data-request latch when its longer completion interval expires. */
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x08u));
