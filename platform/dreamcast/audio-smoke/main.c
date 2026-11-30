@@ -552,8 +552,8 @@ static bool run_gpu_textured_4bit_clut_semitransparency_mmio_smoke_test(void)
         for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i)
             patched[i] = program[i];
         patched[18] = 0x2409c210u; /* STP-set palette color */
-        patched[19] = 0x3c092700u; /* semi-transparent raw textured triangle */
-        patched[28] = 0x3c090010u | (mode << 5u); /* texture blend mode */
+        patched[20] = 0x3c092700u; /* semi-transparent raw textured triangle */
+        patched[31] = 0x3c090010u | (mode << 5u); /* texture blend mode */
         psx_machine_reset(&psx_machine);
         psx_vram[451u * PSX_GPU_VRAM_WIDTH + 651u] = 0x001fu;
         for (size_t i = 0u; i < sizeof(patched) / sizeof(patched[0]); ++i) {
