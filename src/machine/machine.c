@@ -173,6 +173,13 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
     while (remaining != 0u) {
         const bool pal = (machine->gpu.display.mode & (1u << 3u)) != 0u;
         const uint32_t line_period = pal ? 2169u : 2153u;
+        if (machine->gpu_scanline_cycle_phase >= line_period) {
+            PsxGpuVideoState video;
+            machine->gpu_scanline_cycle_phase = 0u;
+            if (!psx_machine_video_advance_scanline(machine, &video))
+                return false;
+            continue;
+        }
         const uint32_t until_line =
             line_period - machine->gpu_scanline_cycle_phase;
         const uint32_t step = remaining < until_line ? remaining : until_line;
