@@ -54,10 +54,10 @@ int main(int argc, char **argv)
     if (!psx_machine_init(&psx_machine, psx_ram, sizeof(psx_ram),
                           psx_bios, sizeof(psx_bios), psx_vram,
                           PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT)) {
-        printf("ERROR: complete PS1 machine initialization failed\\n");
+        printf("ERROR: complete PS1 machine initialization failed\n");
         return 1;
     }
-    printf("PS1 machine core initialized (CPU, GPU, DMA, CD-ROM, SPU)\\n");
+    printf("PS1 machine core initialized (CPU, GPU, DMA, CD-ROM, SPU)\n");
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
                                           &psx_machine.audio_output)) {
@@ -92,7 +92,7 @@ int main(int argc, char **argv)
         size_t accepted;
 
         generate_tone(samples, TONE_FRAMES_PER_TICK, &phase);
-        accepted = psx_audio_buffer_write(&audio_queue, samples,
+        accepted = psx_audio_buffer_write(&psx_machine.audio_output, samples,
                                           TONE_FRAMES_PER_TICK);
         if (accepted != TONE_FRAMES_PER_TICK) {
             printf("WARNING: audio queue overflow (%lu frames dropped)\n",
