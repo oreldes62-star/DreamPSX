@@ -185,16 +185,24 @@ static bool run_gpu_vram_roundtrip_smoke_test(void)
         0x3c090400u, /* LUI t1, 0x0400 */
         0x35290003u, /* ORI t1, t1, 3: GPUREAD-to-CPU DMA direction */
         0xad490000u, /* SW t1, 0(t2): GP1(04h) */
+        0x8d490000u, /* LW t1, 0(t2): GPUSTAT while readback is pending */
+        0x00000000u, /* NOP: respect the R3000A load delay */
+        0xac090108u, /* SW t1, 0x108(zero): save pending-transfer status */
         0x8d090000u, /* LW t1, 0(t0): read pixels 0 and 1 */
         0x00000000u, /* NOP: respect the R3000A load delay */
         0xac090100u, /* SW t1, 0x100(zero): save first GPUREAD word */
         0x8d090000u, /* LW t1, 0(t0): read pixel 2 */
         0x00000000u, /* NOP: respect the R3000A load delay */
-        0xac090104u  /* SW t1, 0x104(zero): save second GPUREAD word */
+        0xac090104u, /* SW t1, 0x104(zero): save second GPUREAD word */
+        0x8d490000u, /* LW t1, 0(t2): GPUSTAT after final pixel */
+        0x00000000u, /* NOP: respect the R3000A load delay */
+        0xac09010cu  /* SW t1, 0x10c(zero): save completed-transfer status */
     };
     uint16_t pixel = 0u;
     uint32_t first_readback = 0u;
     uint32_t second_readback = 0u;
+    uint32_t pending_status = 0u;
+    uint32_t completed_status = 0u;
 
     psx_machine_reset(&psx_machine);
     for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
@@ -217,7 +225,13 @@ static bool run_gpu_vram_roundtrip_smoke_test(void)
            psx_bus_read32(&psx_machine.bus, 0x00000100u, &first_readback) &&
            first_readback == 0x22221111u &&
            psx_bus_read32(&psx_machine.bus, 0x00000104u, &second_readback) &&
-           second_readback == 0x00003333u;
+           second_readback == 0x00003333u &&
+           psx_bus_read32(&psx_machine.bus, 0x00000108u, &pending_status) &&
+           (pending_status & (1u << 27u)) != 0u &&
+           (pending_status & (1u << 25u)) != 0u &&
+           psx_bus_read32(&psx_machine.bus, 0x0000010cu, &completed_status) &&
+           (completed_status & (1u << 27u)) == 0u &&
+           (completed_status & (1u << 25u)) == 0u;
 }
 
 /* Run a small PS1 program through the shared CPU/device scheduler. */
@@ -328,7 +342,7 @@ int main(int argc, char **argv)
         printf("ERROR: PS1 GPU VRAM upload/readback smoke test failed\\n");
         return 1;
     }
-    printf("PS1 GPU VRAM round-trip passed (3 pixels, packed GPUREAD words)\\n");
+    printf("PS1 GPU VRAM round-trip passed (3 pixels, GPUREAD packing and DMA status)\\n");
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
                                           &psx_machine.audio_output)) {
