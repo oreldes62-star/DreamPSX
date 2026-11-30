@@ -32,6 +32,8 @@ typedef struct {
     uint8_t timer2_div8_phase;
     uint8_t gpu_dot_divider_phase;
     uint8_t gpu_dot_divisor;
+    uint32_t gpu_line_clock_count;
+    bool gpu_hblank_fired;
     bool gpu_timing_initialized;
     bool gpu_timing_pal;
     uint32_t gpu_clock_phase;
