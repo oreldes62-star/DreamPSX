@@ -334,6 +334,25 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 880u, 100u, &pixel));
     assert(pixel == 0x4210u);
 
+    /* Modulated textured rectangle: half intensity in all RGB channels. */
+    vram[9u * PSX_GPU_VRAM_WIDTH + 9u] = 0x7fffu;
+    assert(psx_gpu_gp0_write(&gpu, 0x64404040u));
+    assert(psx_gpu_gp0_write(&gpu, 890u | (100u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 890u, 100u, &pixel));
+    assert(pixel == 0x3defu);
+
+    /* Modulation must happen before STP semi-transparency blending. */
+    vram[9u * PSX_GPU_VRAM_WIDTH + 9u] = 0xffffu;
+    vram[900u * PSX_GPU_VRAM_WIDTH + 100u] = 0x001fu;
+    assert(psx_gpu_gp0_write(&gpu, 0x66404040u));
+    assert(psx_gpu_gp0_write(&gpu, 900u | (100u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 900u, 100u, &pixel));
+    assert(pixel == 0x1cf7u);
+
     /* The same transform is applied before indexed 4-bit CLUT lookup. */
     vram[265u * PSX_GPU_VRAM_WIDTH + 2u] = 0x0030u;
     vram[30u * PSX_GPU_VRAM_WIDTH + 3u] = 0x4210u;
