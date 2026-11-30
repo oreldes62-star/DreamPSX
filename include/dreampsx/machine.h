@@ -30,6 +30,7 @@ typedef struct {
     PsxSpu spu;
     PsxAudioBuffer audio_output;
     uint8_t timer2_div8_phase;
+    uint32_t gpu_scanline_cycle_phase;
     uint32_t cdrom_sector_cycle_phase;
     uint32_t spu_audio_cycle_phase;
     uint32_t cop0_status;
@@ -61,8 +62,8 @@ bool psx_machine_interrupt_eligible(const PsxMachine *machine);
  * VBlank level transitions to IRQ0. */
 bool psx_machine_timer_advance_clock(PsxMachine *machine, unsigned timer,
                                      PsxTimerClock clock, uint32_t ticks);
-/* Advance the shared system-clock domain. Timer2's /8 source keeps a
- * fractional phase across calls; CPU instruction timing must supply cycles. */
+/* Advance the shared system-clock domain, including the raster line scheduler.
+ * Timer2's /8 source and GPU scanline phase retain fractional cycles. */
 bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles);
 /* Advance the next CD-ROM sector event after the current sector is drained. */
 bool psx_machine_cdrom_advance_sector(PsxMachine *machine);
