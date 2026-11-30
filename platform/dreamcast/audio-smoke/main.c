@@ -42,6 +42,28 @@ static bool run_cpu_smoke_test(void)
            psx_machine.cpu.pc == 4u;
 }
 
+/* Verify a taken branch executes its delay-slot instruction before the target. */
+static bool run_branch_delay_smoke_test(void)
+{
+    psx_machine_reset(&psx_machine);
+    if (!psx_memory_write32(&psx_machine.memory, 0u, 0x10000001u) ||
+        !psx_memory_write32(&psx_machine.memory, 4u, 0x24090007u) ||
+        !psx_memory_write32(&psx_machine.memory, 8u, 0x240a0009u))
+        return false;
+
+    if (!psx_machine_step(&psx_machine) ||
+        !psx_machine.cpu.delay_slot_pending)
+        return false;
+    if (!psx_machine_step(&psx_machine) ||
+        psx_machine.cpu.delay_slot_pending ||
+        psx_cpu_read_gpr(&psx_machine.cpu, 9u) != 7u ||
+        psx_machine.cpu.pc != 8u)
+        return false;
+    if (!psx_machine_step(&psx_machine)) return false;
+    return psx_cpu_read_gpr(&psx_machine.cpu, 10u) == 9u &&
+           psx_machine.cpu.pc == 12u;
+}
+
 static void generate_tone(int16_t *samples, size_t frames, uint32_t *phase)
 {
     size_t i;
@@ -85,6 +107,12 @@ int main(int argc, char **argv)
         return 1;
     }
     printf("R3000A CPU smoke test passed (ADDIU result = 42)\n");
+
+    if (!run_branch_delay_smoke_test()) {
+        printf("ERROR: R3000A branch delay-slot smoke test failed\\n");
+        return 1;
+    }
+    printf("R3000A branch delay-slot smoke test passed\\n");
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
                                           &psx_machine.audio_output)) {
