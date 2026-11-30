@@ -22,7 +22,7 @@ int main(void)
      * 445 and 446. Timer 1 must observe the edge on cycle 446. */
     assert(psx_gpu_gp1_write(&machine.gpu, 0x08000008u));
     assert(psx_gpu_gp1_write(&machine.gpu,
-        0x06000000u | (0x400u << 12u) | 700u));
+        0x06000000u | (700u << 12u) | 0x400u));
     assert(psx_timers_write16(&machine.timers,
         PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE + 4u,
         (uint16_t)(1u << PSX_TIMER_MODE_CLOCK_SHIFT)));
