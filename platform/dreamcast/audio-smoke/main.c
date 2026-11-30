@@ -437,6 +437,68 @@ static bool run_gpu_textured_triangle_mmio_smoke_test(void)
            sampled == 0x4210u;
 }
 
+/* Upload a 4-bit indexed texture and its CLUT through CPU GP0 MMIO. */
+static bool run_gpu_textured_4bit_clut_mmio_smoke_test(void)
+{
+    static const uint32_t program[] = {
+        0x3c081f80u, /* LUI t0, 0x1f80 */
+        0x35081810u, /* ORI t0, t0, 0x1810: GP0 */
+        0x3c09a000u, /* LUI t1, 0xa000: upload packed texture word */
+        0xad090000u, /* SW t1, 0(t0): GP0(A0h) */
+        0x3c090001u, /* LUI t1, 1: texture Y = 257 */
+        0x35290101u, /* ORI t1, t1, 0x0101: X = 257? */
+        0xad090000u, /* SW t1, 0(t0): texture origin */
+        0x24090001u, /* ADDIU t1, zero, 1: 1x1 transfer */
+        0x35290001u, /* ORI t1, t1, 1: width/height = 1 */
+        0xad090000u, /* SW t1, 0(t0): texture dimensions */
+        0x24090030u, /* ADDIU t1, zero, 0x0030: packed index 3 */
+        0xad090000u, /* SW t1, 0(t0): upload packed texel */
+        0x3c09a000u, /* LUI t1, 0xa000: upload CLUT entry */
+        0xad090000u, /* SW t1, 0(t0): GP0(A0h) */
+        0x2409001eu, /* ADDIU t1, zero, 30: CLUT Y = 30 */
+        0xad090000u, /* SW t1, 0(t0): CLUT origin X=0,Y=30 */
+        0x24090001u, /* ADDIU t1, zero, 1: 1x1 transfer */
+        0x35290001u, /* ORI t1, t1, 1 */
+        0xad090000u, /* SW t1, 0(t0): CLUT dimensions */
+        0x24094210u, /* ADDIU t1, zero, 0x4210: CLUT color */
+        0xad090000u, /* SW t1, 0(t0): upload CLUT entry */
+        0x3c092500u, /* LUI t1, 0x2500: raw textured triangle */
+        0xad090000u, /* SW t1, 0(t0): command */
+        0x3c0901c2u, /* LUI t1, 0x01c2: y = 450 */
+        0x3529028au, /* ORI t1, t1, 650: x = 650 */
+        0xad090000u, /* SW t1, 0(t0): vertex 0 */
+        0x3c097801u, /* LUI t1, 0x7801: CLUT Y=30, UV=(1,1) */
+        0xad090000u, /* SW t1, 0(t0): UV 0 + CLUT */
+        0x3c0901c2u, /* LUI t1, 0x01c2: y = 450 */
+        0x3529028eu, /* ORI t1, t1, 654: x = 654 */
+        0xad090000u, /* SW t1, 0(t0): vertex 1 */
+        0x3c090010u, /* LUI t1, 0x0010: 4-bit texture page */
+        0x35290101u, /* ORI t1, t1, 0x0101: page + UV */
+        0xad090000u, /* SW t1, 0(t0): UV 1 and tpage */
+        0x3c0901c6u, /* LUI t1, 0x01c6: y = 454 */
+        0x3529028au, /* ORI t1, t1, 650: x = 650 */
+        0xad090000u, /* SW t1, 0(t0): vertex 2 */
+        0x24090101u, /* ADDIU t1, zero, 0x0101: UV (1,1) */
+        0xad090000u  /* SW t1, 0(t0): UV 2 */
+    };
+    uint16_t sampled = 0u;
+
+    psx_machine_reset(&psx_machine);
+    for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
+        if (!psx_memory_write32(&psx_machine.memory,
+                                (uint32_t)(i * sizeof(uint32_t)), program[i]))
+            return false;
+    }
+    psx_machine.cpu.pc = 0u;
+    psx_machine.cpu.next_pc = 4u;
+    for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
+        if (!psx_machine_step(&psx_machine)) return false;
+    }
+
+    return psx_gpu_vram_read(&psx_machine.gpu, 651u, 451u, &sampled) &&
+           sampled == 0x4210u;
+}
+
 /* Execute a two-packet GPU DMA linked list through CPU MMIO. */
 static bool run_gpu_dma_linked_list_smoke_test(void)
 {
@@ -637,6 +699,12 @@ int main(int argc, char **argv)
         return 1;
     }
     printf("PS1 GPU textured triangle MMIO passed (15-bit VRAM texture)\\n");
+
+    if (!run_gpu_textured_4bit_clut_mmio_smoke_test()) {
+        printf("ERROR: PS1 GPU 4-bit texture/CLUT CPU-MMIO smoke test failed\\n");
+        return 1;
+    }
+    printf("PS1 GPU 4-bit texture/CLUT MMIO passed (GP0 uploads + indexed sampling)\\n");
 
     if (!run_gpu_dma_manual_smoke_test()) {
         printf("ERROR: PS1 GPU manual DMA smoke test failed\\n");
