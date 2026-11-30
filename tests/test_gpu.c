@@ -323,6 +323,8 @@ int main(void)
     assert(pixel == 0x4210u);
 
     /* Variable textured rectangles must apply the same texture window. */
+    vram[9u * PSX_GPU_VRAM_WIDTH + 9u] = 0x4210u;
+    assert(psx_gpu_gp0_write(&gpu, 0xe1000100u)); /* 15-bit texture page. */
     assert(psx_gpu_gp0_write(&gpu, 0xe2000000u | 1u | (1u << 5u) |
                              (1u << 10u) | (1u << 15u)));
     assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
