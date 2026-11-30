@@ -152,6 +152,60 @@ static bool run_gpu_mmio_smoke_test(void)
            (gpu_status & (1u << 26u)) != 0u;
 }
 
+/* Upload one VRAM pixel, then read it back through CPU GPUREAD. */
+static bool run_gpu_vram_roundtrip_smoke_test(void)
+{
+    static const uint32_t program[] = {
+        0x3c081f80u, /* LUI t0, 0x1f80 */
+        0x35081810u, /* ORI t0, t0, 0x1810: GPU GP0 */
+        0x3c09a000u, /* LUI t1, 0xa000: CPU-to-VRAM upload */
+        0xad090000u, /* SW t1, 0(t0): A0 command */
+        0x3c09001eu, /* LUI t1, 0x001e: y = 30 */
+        0x35290014u, /* ORI t1, t1, 20: x = 20 */
+        0xad090000u, /* SW t1, 0(t0): XY */
+        0x3c090001u, /* LUI t1, 1 */
+        0x35290001u, /* ORI t1, t1, 1: 1 x 1 pixel */
+        0xad090000u, /* SW t1, 0(t0): WH */
+        0x24097c1fu, /* ADDIU t1, zero, 0x7c1f: pixel data */
+        0xad090000u, /* SW t1, 0(t0): upload pixel */
+        0x3c09c000u, /* LUI t1, 0xc000: VRAM-to-CPU readback */
+        0xad090000u, /* SW t1, 0(t0): C0 command */
+        0x3c09001eu, /* LUI t1, 0x001e: same Y */
+        0x35290014u, /* ORI t1, t1, 20: same X */
+        0xad090000u, /* SW t1, 0(t0): XY */
+        0x3c090001u, /* LUI t1, 1 */
+        0x35290001u, /* ORI t1, t1, 1: 1 x 1 pixel */
+        0xad090000u, /* SW t1, 0(t0): WH */
+        0x3c0a1f80u, /* LUI t2, 0x1f80 */
+        0x354a1814u, /* ORI t2, t2, 0x1814: GPU GP1 */
+        0x3c090400u, /* LUI t1, 0x0400 */
+        0x35290003u, /* ORI t1, t1, 3: GPUREAD-to-CPU DMA direction */
+        0xad490000u, /* SW t1, 0(t2): GP1(04h) */
+        0x8d090000u, /* LW t1, 0(t0): read GPUREAD */
+        0x00000000u, /* NOP: respect the R3000A load delay */
+        0xac090100u  /* SW t1, 0x100(zero): preserve returned pixel */
+    };
+    uint16_t pixel = 0u;
+    uint32_t readback = 0u;
+
+    psx_machine_reset(&psx_machine);
+    for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
+        if (!psx_memory_write32(&psx_machine.memory,
+                                (uint32_t)(i * sizeof(uint32_t)), program[i]))
+            return false;
+    }
+    psx_machine.cpu.pc = 0u;
+    psx_machine.cpu.next_pc = 4u;
+    for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
+        if (!psx_machine_step(&psx_machine)) return false;
+    }
+
+    return psx_gpu_vram_read(&psx_machine.gpu, 20u, 30u, &pixel) &&
+           pixel == 0x7c1fu &&
+           psx_bus_read32(&psx_machine.bus, 0x00000100u, &readback) &&
+           readback == 0x00007c1fu;
+}
+
 /* Run a small PS1 program through the shared CPU/device scheduler. */
 static bool run_machine_loop_smoke_test(void)
 {
@@ -255,6 +309,12 @@ int main(int argc, char **argv)
         return 1;
     }
     printf("PS1 GPU MMIO smoke test passed (CPU GP0 fill)\\n");
+
+    if (!run_gpu_vram_roundtrip_smoke_test()) {
+        printf("ERROR: PS1 GPU VRAM upload/readback smoke test failed\\n");
+        return 1;
+    }
+    printf("PS1 GPU VRAM round-trip passed (CPU GP0 upload + GPUREAD)\\n");
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
                                           &psx_machine.audio_output)) {
