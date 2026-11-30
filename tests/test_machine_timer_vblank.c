@@ -166,6 +166,31 @@ int main(void)
         assert(hblank_count == 1u);
     }
 
+
+    /* GP1(06h) changes the horizontal edge. End=0x800 moves HBlank
+     * to master cycle 1292; the event remains exact across split calls. */
+    psx_machine_reset(&machine);
+    assert(psx_gpu_gp1_write(&machine.gpu,
+        0x06000000u | (0x800u << 12u) | 0x200u));
+    assert(psx_gpu_gp1_write(&machine.gpu, 0x08000000u));
+    assert(psx_timers_write16(&machine.timers,
+        PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE + 4u,
+        (uint16_t)(1u << PSX_TIMER_MODE_CLOCK_SHIFT)));
+    assert(psx_machine_advance_system_cycles(&machine, 1291u));
+    {
+        uint16_t hblank_count = 0u;
+        assert(psx_timers_read16(&machine.timers,
+            PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE, &hblank_count));
+        assert(hblank_count == 0u);
+    }
+    assert(psx_machine_advance_system_cycles(&machine, 1u));
+    {
+        uint16_t hblank_count = 0u;
+        assert(psx_timers_read16(&machine.timers,
+            PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE, &hblank_count));
+        assert(hblank_count == 1u);
+    }
+
     free(vram);
     free(bios);
     free(ram);
