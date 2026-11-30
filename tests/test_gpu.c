@@ -525,14 +525,18 @@ int main(void)
             vram[501u * PSX_GPU_VRAM_WIDTH + x + 1u] = 0x001fu;
             assert(psx_gpu_gp0_write(&gpu, 0x36808080u));
             assert(psx_gpu_gp0_write(&gpu, x | (500u << 16u)));
-            assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+            assert(psx_gpu_gp0_write(&gpu,
+                                     (30u << 22u) | (1u << 16u) |
+                                     1u | (1u << 8u)));
             assert(psx_gpu_gp0_write(&gpu, 0x00808080u));
             assert(psx_gpu_gp0_write(&gpu, (x + 4u) | (500u << 16u)));
             assert(psx_gpu_gp0_write(&gpu,
                                      (mode << 21u) | 1u | (1u << 8u)));
             assert(psx_gpu_gp0_write(&gpu, 0x00808080u));
             assert(psx_gpu_gp0_write(&gpu, x | (504u << 16u)));
-            assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+            assert(psx_gpu_gp0_write(&gpu,
+                                     (30u << 22u) | (5u << 16u) |
+                                     1u | (1u << 8u)));
             assert(psx_gpu_vram_read(&gpu, x + 1u, 501u, &pixel));
             assert(pixel == expected_gouraud_indexed[mode]);
         }
