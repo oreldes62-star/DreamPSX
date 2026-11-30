@@ -67,6 +67,28 @@ int main(void)
     assert(state.scanline == 0u && !state.field_odd);
     assert(state.frame_started && state.frame_counter == 1u);
 
+    /* The field input updates the hardware odd/even status bit without
+     * moving the raster or changing the frame counter. Progressive mode
+     * must reject an externally supplied field. */
+    assert(psx_gpu_gp1_write(&gpu, 0x08000000u));
+    assert(!psx_gpu_set_display_field(&gpu, true));
+    assert(psx_gpu_gp1_write(&gpu, 0x08000024u));
+    advance(&gpu, &state, 7u);
+    {
+        const unsigned scanline_before = gpu.display.video_scanline;
+        const uint64_t frame_before = gpu.display.video_frame_counter;
+        assert(psx_gpu_set_display_field(&gpu, true));
+        assert(gpu.display.field_odd);
+        assert(gpu.display.video_scanline == scanline_before);
+        assert(gpu.display.video_frame_counter == frame_before);
+        assert(psx_gpu_read_status(&gpu, &status));
+        assert((status & (1u << 31u)) != 0u);
+        assert(psx_gpu_set_display_field(&gpu, false));
+        assert(!gpu.display.field_odd);
+        assert(psx_gpu_read_status(&gpu, &status));
+        assert((status & (1u << 31u)) == 0u);
+    }
+
     /* PAL 480i: alternating 312/313-line fields. */
     assert(psx_gpu_gp1_write(&gpu, 0x0800002cu));
     advance(&gpu, &state, 312u);
