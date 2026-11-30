@@ -109,10 +109,10 @@ int main(int argc, char **argv)
     printf("R3000A CPU smoke test passed (ADDIU result = 42)\n");
 
     if (!run_branch_delay_smoke_test()) {
-        printf("ERROR: R3000A branch delay-slot smoke test failed\\n");
+        printf("ERROR: R3000A branch delay-slot smoke test failed\n");
         return 1;
     }
-    printf("R3000A branch delay-slot smoke test passed\\n");
+    printf("R3000A branch delay-slot smoke test passed\n");
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
                                           &psx_machine.audio_output)) {
