@@ -145,10 +145,10 @@ int main(int argc, char **argv)
     printf("R3000A branch delay-slot smoke test passed\n");
 
     if (!run_machine_loop_smoke_test()) {
-        printf("ERROR: PS1 machine loop smoke test failed\\n");
+        printf("ERROR: PS1 machine loop smoke test failed\n");
         return 1;
     }
-    printf("PS1 machine loop smoke test passed (16 loop iterations)\\n");
+    printf("PS1 machine loop smoke test passed (16 loop iterations)\n");
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
                                           &psx_machine.audio_output)) {
