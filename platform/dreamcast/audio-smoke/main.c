@@ -445,8 +445,7 @@ static bool run_gpu_textured_4bit_clut_mmio_smoke_test(void)
         0x35081810u, /* ORI t0, t0, 0x1810: GP0 */
         0x3c09a000u, /* LUI t1, 0xa000: upload packed texture word */
         0xad090000u, /* SW t1, 0(t0): GP0(A0h) */
-        0x3c090001u, /* LUI t1, 1: texture Y = 257 */
-        0x35290101u, /* ORI t1, t1, 0x0101: X = 257? */
+        0x3c090101u, /* LUI t1, 0x0101: texture origin X=0,Y=257 */
         0xad090000u, /* SW t1, 0(t0): texture origin */
         0x24090001u, /* ADDIU t1, zero, 1: 1x1 transfer */
         0x35290001u, /* ORI t1, t1, 1: width/height = 1 */
@@ -455,8 +454,8 @@ static bool run_gpu_textured_4bit_clut_mmio_smoke_test(void)
         0xad090000u, /* SW t1, 0(t0): upload packed texel */
         0x3c09a000u, /* LUI t1, 0xa000: upload CLUT entry */
         0xad090000u, /* SW t1, 0(t0): GP0(A0h) */
-        0x2409001eu, /* ADDIU t1, zero, 30: CLUT Y = 30 */
-        0xad090000u, /* SW t1, 0(t0): CLUT origin X=0,Y=30 */
+        0x3c09001eu, /* LUI t1, 0x001e: CLUT origin X=0,Y=30 */
+        0xad090000u, /* SW t1, 0(t0): CLUT origin */
         0x24090001u, /* ADDIU t1, zero, 1: 1x1 transfer */
         0x35290001u, /* ORI t1, t1, 1 */
         0xad090000u, /* SW t1, 0(t0): CLUT dimensions */
@@ -467,7 +466,8 @@ static bool run_gpu_textured_4bit_clut_mmio_smoke_test(void)
         0x3c0901c2u, /* LUI t1, 0x01c2: y = 450 */
         0x3529028au, /* ORI t1, t1, 650: x = 650 */
         0xad090000u, /* SW t1, 0(t0): vertex 0 */
-        0x3c097801u, /* LUI t1, 0x7801: CLUT Y=30, UV=(1,1) */
+        0x3c090780u, /* LUI t1, 0x0780: CLUT Y=30 */
+        0x35290101u, /* ORI t1, t1, 0x0101: UV=(1,1) */
         0xad090000u, /* SW t1, 0(t0): UV 0 + CLUT */
         0x3c0901c2u, /* LUI t1, 0x01c2: y = 450 */
         0x3529028eu, /* ORI t1, t1, 654: x = 654 */
