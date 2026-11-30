@@ -248,11 +248,28 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
             }
         }
 
-        /* VBlank may have changed through a GP1 timing reset since the last
-         * CPU slice. Apply its level before this slice clocks Timer 1. */
-        if (!psx_timers_set_sync_signal(&machine->timers, 1u,
-                                        machine->gpu.display.video_vblank))
-            return false;
+        /* The machine commits scanline transitions at the end of each
+         * line. During the line itself, drive timer synchronization from
+         * the upcoming raster line rather than the previous committed line. */
+        {
+            const unsigned base_lines = pal ? 312u : 262u;
+            const bool interlaced =
+                (mode & (1u << 5u)) != 0u &&
+                (mode & (1u << 2u)) != 0u;
+            const unsigned lines_per_field = interlaced ?
+                base_lines + (machine->gpu.display.field_odd ? 1u : 0u) :
+                (pal ? 314u : 263u);
+            unsigned next_line = machine->gpu.display.video_scanline + 1u;
+            if (next_line >= lines_per_field) next_line = 0u;
+            const bool next_visible =
+                machine->gpu.display.vertical_end >
+                    machine->gpu.display.vertical_start &&
+                next_line >= machine->gpu.display.vertical_start &&
+                next_line < machine->gpu.display.vertical_end;
+            if (!psx_timers_set_sync_signal(
+                    &machine->timers, 1u, !next_visible))
+                return false;
+        }
 
         for (unsigned timer = 0u; timer < 3u; ++timer) {
             if (!psx_machine_timer_advance_clock(machine, timer,
