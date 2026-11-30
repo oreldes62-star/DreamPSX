@@ -100,33 +100,39 @@ int main(void)
     }
 
 
-    /* Timer 0 receives the resolution-dependent GPU dot clock. One NTSC
-     * line is 3413 GPU clocks: /10 yields 341 dots, /8 yields 426.
-     * Splitting the master-clock interval must not change the result. */
-    psx_machine_reset(&machine);
-    assert(psx_gpu_gp1_write(&machine.gpu, 0x08000000u));
-    assert(psx_timers_write16(&machine.timers,
-        PSX_TIMER_BASE_ADDR + 4u,
-        (uint16_t)(1u << PSX_TIMER_MODE_CLOCK_SHIFT)));
-    assert(psx_machine_advance_system_cycles(&machine, 1u));
-    assert(psx_machine_advance_system_cycles(&machine, 1000u));
-    assert(psx_machine_advance_system_cycles(&machine, 1152u));
+    /* Timer 0 receives the resolution-dependent GPU dot clock. Test all
+     * five horizontal divisors in NTSC and PAL, preserving fractional GPU
+     * clocks across arbitrary CPU instruction-sized chunks. */
     {
-        uint16_t dot_count = 0u;
-        assert(psx_timers_read16(&machine.timers,
-            PSX_TIMER_BASE_ADDR, &dot_count));
-        assert(dot_count == 341u);
-    }
-
-    /* Switching to 320-pixel mode selects the /8 dot divider. */
-    assert(psx_gpu_gp1_write(&machine.gpu, 0x08000001u));
-    assert(psx_timers_write16(&machine.timers, PSX_TIMER_BASE_ADDR, 0u));
-    assert(psx_machine_advance_system_cycles(&machine, 2153u));
-    {
-        uint16_t dot_count = 0u;
-        assert(psx_timers_read16(&machine.timers,
-            PSX_TIMER_BASE_ADDR, &dot_count));
-        assert(dot_count == 426u);
+        static const unsigned divisors[5] = {10u, 8u, 5u, 4u, 7u};
+        for (unsigned pal = 0u; pal < 2u; ++pal) {
+            const uint32_t line_cycles = pal ? 2169u : 2153u;
+            const uint32_t gpu_clocks = pal ? 3406u : 3413u;
+            for (unsigned hres = 0u; hres < 5u; ++hres) {
+                const uint32_t mode = (pal ? 8u : 0u) |
+                    (hres == 4u ? 0x40u : hres);
+                psx_machine_reset(&machine);
+                assert(psx_gpu_gp1_write(&machine.gpu,
+                                          0x08000000u | mode));
+                assert(psx_timers_write16(&machine.timers,
+                    PSX_TIMER_BASE_ADDR + 4u,
+                    (uint16_t)(1u << PSX_TIMER_MODE_CLOCK_SHIFT)));
+                if (pal == 0u && hres == 0u) {
+                    const uint32_t chunks[] = {1u, 1000u, 1152u};
+                    for (size_t i = 0u; i < sizeof(chunks) /
+                         sizeof(chunks[0]); ++i)
+                        assert(psx_machine_advance_system_cycles(
+                            &machine, chunks[i]));
+                } else {
+                    assert(psx_machine_advance_system_cycles(
+                        &machine, line_cycles));
+                }
+                uint16_t dot_count = 0u;
+                assert(psx_timers_read16(&machine.timers,
+                    PSX_TIMER_BASE_ADDR, &dot_count));
+                assert(dot_count == gpu_clocks / divisors[hres]);
+            }
+        }
     }
 
     free(vram);
