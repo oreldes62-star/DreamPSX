@@ -102,6 +102,8 @@ void psx_machine_reset(PsxMachine *machine)
     machine->timer2_div8_phase = 0u;
     machine->gpu_dot_divider_phase = 0u;
     machine->gpu_dot_divisor = 0u;
+    machine->gpu_line_clock_count = 0u;
+    machine->gpu_hblank_fired = false;
     machine->gpu_timing_initialized = false;
     machine->gpu_timing_pal = false;
     machine->gpu_clock_phase = 0u;
@@ -184,6 +186,9 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
                                     4u : (mode & 3u);
         const uint8_t dot_divisor = dot_divisors[hres_index];
         const uint32_t gpu_clocks_per_line = pal ? 3406u : 3413u;
+        uint32_t hblank_clock = machine->gpu.display.horizontal_end;
+        if (hblank_clock == 0u || hblank_clock > gpu_clocks_per_line)
+            hblank_clock = gpu_clocks_per_line;
         if (!machine->gpu_timing_initialized ||
             machine->gpu_timing_pal != pal) {
             machine->gpu_clock_phase = 0u;
@@ -203,7 +208,24 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
         }
         const uint32_t until_line =
             line_period - machine->gpu_scanline_cycle_phase;
-        const uint32_t step = remaining < until_line ? remaining : until_line;
+        uint32_t step = remaining < until_line ? remaining : until_line;
+        if (!machine->gpu_hblank_fired) {
+            if (machine->gpu_line_clock_count >= hblank_clock) {
+                if (!psx_machine_timer_advance_clock(
+                        machine, 1u, PSX_TIMER_CLOCK_HBLANK, 1u))
+                    return false;
+                machine->gpu_hblank_fired = true;
+            } else {
+                const uint64_t required_numerator =
+                    (uint64_t)hblank_clock * line_period -
+                    machine->gpu_clock_phase;
+                uint32_t until_hblank = (uint32_t)(
+                    (required_numerator + gpu_clocks_per_line - 1u) /
+                    gpu_clocks_per_line);
+                if (until_hblank == 0u) until_hblank = 1u;
+                if (step > until_hblank) step = until_hblank;
+            }
+        }
 
         /* VBlank may have changed through a GP1 timing reset since the last
          * CPU slice. Apply its level before this slice clocks Timer 1. */
@@ -236,6 +258,7 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
                 (uint32_t)(dot_accumulated / dot_divisor);
             machine->gpu_dot_divider_phase =
                 (uint8_t)(dot_accumulated % dot_divisor);
+            machine->gpu_line_clock_count += gpu_ticks;
             if (dot_ticks != 0u &&
                 !psx_machine_timer_advance_clock(machine, 0u,
                     PSX_TIMER_CLOCK_DOT, dot_ticks))
@@ -257,6 +280,7 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
         if (machine->gpu_scanline_cycle_phase >= line_period) {
             PsxGpuVideoState video;
             machine->gpu_scanline_cycle_phase = 0u;
+            machine->gpu_line_clock_count = 0u;
             if (!psx_machine_video_advance_scanline(machine, &video))
                 return false;
         }
