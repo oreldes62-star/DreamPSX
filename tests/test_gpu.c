@@ -427,6 +427,47 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 929u, 301u, &pixel));
     assert(pixel == 0x001fu);
 
+    /* Indexed CLUT STP texels blend after RGB modulation. */
+    {
+        static const uint16_t expected_indexed_blends[4] = {
+            0x3dffu, 0x7fffu, 0x0000u, 0x1cffu
+        };
+
+        /* 4-bit CLUT: U=1 selects index 1, whose palette entry has STP. */
+        vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0010u;
+        vram[30u * PSX_GPU_VRAM_WIDTH + 1u] = 0xffffu;
+        vram[321u * PSX_GPU_VRAM_WIDTH + 941u] = 0x001fu;
+        assert(psx_gpu_gp0_write(&gpu, 0x26808080u));
+        assert(psx_gpu_gp0_write(&gpu, 940u | (320u << 16u)));
+        assert(psx_gpu_gp0_write(&gpu, (30u << 22u) | 1u | (1u << 8u)));
+        assert(psx_gpu_gp0_write(&gpu, 944u | (320u << 16u)));
+        assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+        assert(psx_gpu_gp0_write(&gpu, 940u | (324u << 16u)));
+        assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+        assert(psx_gpu_vram_read(&gpu, 941u, 321u, &pixel));
+        assert(pixel == expected_indexed_blends[0]);
+
+        /* 8-bit CLUT: verify each of the four TPage blend modes. */
+        vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0500u;
+        vram[30u * PSX_GPU_VRAM_WIDTH + 5u] = 0xffffu;
+        for (unsigned mode = 0u; mode < 4u; ++mode) {
+            const unsigned x = 950u + mode * 8u;
+            vram[321u * PSX_GPU_VRAM_WIDTH + x + 1u] = 0x001fu;
+            assert(psx_gpu_gp0_write(&gpu, 0x26808080u));
+            assert(psx_gpu_gp0_write(&gpu, x | (320u << 16u)));
+            assert(psx_gpu_gp0_write(&gpu,
+                                     (30u << 22u) | 1u | (1u << 8u)));
+            assert(psx_gpu_gp0_write(&gpu, (x + 4u) | (320u << 16u)));
+            assert(psx_gpu_gp0_write(&gpu,
+                                     0x00800000u | (mode << 21u) |
+                                     1u | (1u << 8u)));
+            assert(psx_gpu_gp0_write(&gpu, x | (324u << 16u)));
+            assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+            assert(psx_gpu_vram_read(&gpu, x + 1u, 321u, &pixel));
+            assert(pixel == expected_indexed_blends[mode]);
+        }
+    }
+
     /* GP0(36h): Gouraud modulation and STP blending in all four modes. */
     {
         static const uint16_t expected_blends[4] = {
