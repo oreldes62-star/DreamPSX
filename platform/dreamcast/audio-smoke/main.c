@@ -122,9 +122,16 @@ static bool run_gpu_mmio_smoke_test(void)
         0xad090000u, /* SW t1, 0(t0): XY */
         0x3c090001u, /* LUI t1, 0x0001 */
         0x35290010u, /* ORI t1, t1, 0x0010: 16 x 1 */
-        0xad090000u  /* SW t1, 0(t0): WH */
+        0xad090000u, /* SW t1, 0(t0): WH */
+        0x3c081f80u, /* LUI t0, 0x1f80 */
+        0x35081814u, /* ORI t0, t0, 0x1814: GPUSTAT */
+        0x8d090000u, /* LW t1, 0(t0): read GPU status */
+        0x00000000u, /* NOP: respect the R3000A load delay */
+        0x240a0100u, /* ADDIU t2, zero, 0x100 */
+        0xad490000u  /* SW t1, 0(t2): save GPUSTAT in RAM */
     };
     uint16_t pixel = 0u;
+    uint32_t gpu_status = 0u;
 
     psx_machine_reset(&psx_machine);
     for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
@@ -134,13 +141,15 @@ static bool run_gpu_mmio_smoke_test(void)
     }
     psx_machine.cpu.pc = 0u;
     psx_machine.cpu.next_pc = 4u;
-    for (unsigned step = 0u; step < 10u; ++step) {
+    for (unsigned step = 0u; step < 16u; ++step) {
         if (!psx_machine_step(&psx_machine)) return false;
     }
     return psx_gpu_vram_read(&psx_machine.gpu, 0u, 10u, &pixel) &&
            pixel == 0x001fu &&
            psx_gpu_vram_read(&psx_machine.gpu, 15u, 10u, &pixel) &&
-           pixel == 0x001fu;
+           pixel == 0x001fu &&
+           psx_bus_read32(&psx_machine.bus, 0x00000100u, &gpu_status) &&
+           (gpu_status & (1u << 26u)) != 0u;
 }
 
 /* Run a small PS1 program through the shared CPU/device scheduler. */
