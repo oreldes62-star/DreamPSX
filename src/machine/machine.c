@@ -251,7 +251,15 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
         /* The machine commits scanline transitions at the end of each
          * line. During the line itself, drive timer synchronization from
          * the upcoming raster line rather than the previous committed line. */
-        {
+        if (machine->gpu_scanline_cycle_phase == 0u &&
+            machine->gpu_line_clock_count == 0u) {
+            /* At the beginning of a freshly committed line (including a
+             * GP1 timing reset), use the GPU's current output level. */
+            if (!psx_timers_set_sync_signal(
+                    &machine->timers, 1u,
+                    machine->gpu.display.video_vblank))
+                return false;
+        } else {
             const unsigned base_lines = pal ? 312u : 262u;
             const bool interlaced =
                 (mode & (1u << 5u)) != 0u &&
