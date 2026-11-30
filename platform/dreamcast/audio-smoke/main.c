@@ -234,6 +234,73 @@ static bool run_gpu_vram_roundtrip_smoke_test(void)
            (completed_status & (1u << 25u)) == 0u;
 }
 
+/* Drive a real channel-2 manual DMA upload from R3000A MMIO writes. */
+static bool run_gpu_dma_manual_smoke_test(void)
+{
+    static const uint32_t program[] = {
+        0x3c081f80u, /* LUI t0, 0x1f80 */
+        0x35081810u, /* ORI t0, t0, 0x1810: GP0 */
+        0x3c09a000u, /* LUI t1, 0xa000: CPU-to-VRAM */
+        0xad090000u, /* SW t1, 0(t0): A0 */
+        0x3c09001eu, /* LUI t1, 0x001e: y = 30 */
+        0x35290014u, /* ORI t1, t1, 20: x = 20 */
+        0xad090000u, /* SW t1, 0(t0): XY */
+        0x3c090001u, /* LUI t1, 1 */
+        0x35290003u, /* ORI t1, t1, 3: 3 x 1 pixels */
+        0xad090000u, /* SW t1, 0(t0): WH */
+        0x3c0a1f80u, /* LUI t2, 0x1f80 */
+        0x354a1814u, /* ORI t2, t2, 0x1814: GP1 */
+        0x3c090400u, /* LUI t1, 0x0400 */
+        0x35290002u, /* ORI t1, t1, 2: DMA direction RAM-to-GP0 */
+        0xad490000u, /* SW t1, 0(t2): GP1(04h) */
+        0x3c0b1f80u, /* LUI t3, 0x1f80 */
+        0x356b1080u, /* ORI t3, t3, 0x1080: DMA register base */
+        0x24090200u, /* ADDIU t1, zero, 0x200: source MADR */
+        0xad690020u, /* SW t1, 0x20(t3): channel 2 MADR */
+        0x24090002u, /* ADDIU t1, zero, 2: two payload words */
+        0xad690024u, /* SW t1, 0x24(t3): channel 2 BCR */
+        0x3c0c1f80u, /* LUI t4, 0x1f80 */
+        0x358c10f0u, /* ORI t4, t4, 0x10f0: DPCR */
+        0x3c090765u, /* LUI t1, 0x0765 */
+        0x35294b21u, /* ORI t1, t1, 0x4b21: enable GPU DMA channel */
+        0xad890000u, /* SW t1, 0(t4): DPCR */
+        0x3c091100u, /* LUI t1, 0x1100: START + manual TRIGGER */
+        0x35290001u, /* ORI t1, t1, 1: RAM-to-device */
+        0xad690028u  /* SW t1, 0x28(t3): arm channel 2 */
+    };
+    uint16_t pixel = 0u;
+    uint32_t chcr = 0u;
+    uint32_t dicr = 0u;
+
+    psx_machine_reset(&psx_machine);
+    if (!psx_memory_write32(&psx_machine.memory, 0x200u, 0x22221111u) ||
+        !psx_memory_write32(&psx_machine.memory, 0x204u, 0xdead3333u))
+        return false;
+    for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
+        if (!psx_memory_write32(&psx_machine.memory,
+                                (uint32_t)(i * sizeof(uint32_t)), program[i]))
+            return false;
+    }
+    psx_machine.cpu.pc = 0u;
+    psx_machine.cpu.next_pc = 4u;
+    for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
+        if (!psx_machine_step(&psx_machine)) return false;
+    }
+
+    return psx_gpu_vram_read(&psx_machine.gpu, 20u, 30u, &pixel) &&
+           pixel == 0x1111u &&
+           psx_gpu_vram_read(&psx_machine.gpu, 21u, 30u, &pixel) &&
+           pixel == 0x2222u &&
+           psx_gpu_vram_read(&psx_machine.gpu, 22u, 30u, &pixel) &&
+           pixel == 0x3333u &&
+           psx_bus_read32(&psx_machine.bus, 0x1f8010a8u, &chcr) &&
+           (chcr & (1u << 24u)) == 0u &&
+           psx_bus_read32(&psx_machine.bus, 0x1f8010f4u, &dicr) &&
+           (dicr & (1u << 26u)) != 0u &&
+           psx_dma_data_words_transferred(&psx_machine.dma) == 2u &&
+           psx_dma_manual_words_transferred(&psx_machine.dma) == 2u;
+}
+
 /* Run a small PS1 program through the shared CPU/device scheduler. */
 static bool run_machine_loop_smoke_test(void)
 {
@@ -343,6 +410,12 @@ int main(int argc, char **argv)
         return 1;
     }
     printf("PS1 GPU VRAM round-trip passed (3 pixels, GPUREAD packing and DMA status)\\n");
+
+    if (!run_gpu_dma_manual_smoke_test()) {
+        printf("ERROR: PS1 GPU manual DMA smoke test failed\\n");
+        return 1;
+    }
+    printf("PS1 GPU manual DMA passed (2 words, 3 VRAM pixels, completion IRQ)\\n");
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
                                           &psx_machine.audio_output)) {
