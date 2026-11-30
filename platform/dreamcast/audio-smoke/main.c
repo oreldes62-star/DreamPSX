@@ -341,6 +341,48 @@ static bool run_gpu_triangle_mmio_smoke_test(void)
            outside == 0u;
 }
 
+/* Interpolate three vertex colors through the CPU GP0 command path. */
+static bool run_gpu_gouraud_triangle_mmio_smoke_test(void)
+{
+    static const uint32_t program[] = {
+        0x3c081f80u, /* LUI t0, 0x1f80 */
+        0x35081810u, /* ORI t0, t0, 0x1810: GP0 */
+        0x3c092000u, /* LUI t1, 0x2000 */
+        0x352900ffu, /* ORI t1, t1, 0x00ff: red vertex 0 */
+        0xad090000u, /* SW t1, 0(t0): Gouraud triangle command */
+        0x24090064u, /* ADDIU t1, zero, 100 */
+        0xad090000u, /* SW t1, 0(t0): vertex 0 (100,100) */
+        0x3c090000u, /* LUI t1, 0: green vertex 1 */
+        0x3529ff00u, /* ORI t1, t1, 0xff00 */
+        0xad090000u, /* SW t1, 0(t0): color 1 */
+        0x24090068u, /* ADDIU t1, zero, 104 */
+        0x35290064u, /* ORI t1, t1, 100 */
+        0xad090000u, /* SW t1, 0(t0): vertex 1 (104,100) */
+        0x3c0900ffu, /* LUI t1, 0x00ff: blue vertex 2 */
+        0x35290000u, /* ORI t1, t1, 0 */
+        0xad090000u, /* SW t1, 0(t0): color 2 */
+        0x3c090064u, /* LUI t1, 0x0064: y = 100 */
+        0x35290064u, /* ORI t1, t1, 100: x = 100 */
+        0xad090000u  /* SW t1, 0(t0): vertex 2 (100,104) */
+    };
+    uint16_t interpolated = 0u;
+
+    psx_machine_reset(&psx_machine);
+    for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
+        if (!psx_memory_write32(&psx_machine.memory,
+                                (uint32_t)(i * sizeof(uint32_t)), program[i]))
+            return false;
+    }
+    psx_machine.cpu.pc = 0u;
+    psx_machine.cpu.next_pc = 4u;
+    for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
+        if (!psx_machine_step(&psx_machine)) return false;
+    }
+
+    return psx_gpu_vram_read(&psx_machine.gpu, 101u, 101u, &interpolated) &&
+           interpolated == 0x2d67u;
+}
+
 /* Execute a two-packet GPU DMA linked list through CPU MMIO. */
 static bool run_gpu_dma_linked_list_smoke_test(void)
 {
@@ -529,6 +571,12 @@ int main(int argc, char **argv)
         return 1;
     }
     printf("PS1 GPU triangle MMIO passed (rasterized red triangle)\\n");
+
+    if (!run_gpu_gouraud_triangle_mmio_smoke_test()) {
+        printf("ERROR: PS1 GPU Gouraud triangle MMIO smoke test failed\\n");
+        return 1;
+    }
+    printf("PS1 GPU Gouraud triangle MMIO passed (RGB interpolation)\\n");
 
     if (!run_gpu_dma_manual_smoke_test()) {
         printf("ERROR: PS1 GPU manual DMA smoke test failed\\n");
