@@ -42,6 +42,21 @@ static bool run_cpu_smoke_test(void)
            psx_machine.cpu.pc == 4u;
 }
 
+/* Fetch and execute the first instruction from the real R3000A reset vector. */
+static bool run_bios_reset_vector_smoke_test(void)
+{
+    write_le32(psx_bios, 0x2408002au); /* ADDIU t0, zero, 42 */
+    psx_machine_reset(&psx_machine);
+
+    if (psx_machine.cpu.pc != PSX_CPU_RESET_PC ||
+        psx_machine.cpu.pc != 0xbfc00000u)
+        return false;
+    if (!psx_machine_step(&psx_machine)) return false;
+
+    return psx_cpu_read_gpr(&psx_machine.cpu, 8u) == 42u &&
+           psx_machine.cpu.pc == 0xbfc00004u;
+}
+
 /* Verify a taken branch executes its delay-slot instruction before the target. */
 static bool run_branch_delay_smoke_test(void)
 {
@@ -137,6 +152,12 @@ int main(int argc, char **argv)
         return 1;
     }
     printf("R3000A CPU smoke test passed (ADDIU result = 42)\n");
+
+    if (!run_bios_reset_vector_smoke_test()) {
+        printf("ERROR: PS1 BIOS reset-vector smoke test failed\n");
+        return 1;
+    }
+    printf("PS1 BIOS reset-vector smoke test passed (BFC00000)\n");
 
     if (!run_branch_delay_smoke_test()) {
         printf("ERROR: R3000A branch delay-slot smoke test failed\n");
