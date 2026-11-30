@@ -324,6 +324,8 @@ static bool run_gpu_dma_linked_list_smoke_test(void)
     };
     uint16_t pixel = 0u;
     uint32_t dicr = 0u;
+    uint32_t chcr = 0u;
+    uint32_t madr = 0u;
 
     psx_machine_reset(&psx_machine);
     /* Packet 1: two GP0 words, then packet 2 at 0x220. */
@@ -348,11 +350,17 @@ static bool run_gpu_dma_linked_list_smoke_test(void)
 
     return psx_gpu_vram_read(&psx_machine.gpu, 30u, 40u, &pixel) &&
            pixel == 0x001fu &&
+           psx_gpu_vram_read(&psx_machine.gpu, 31u, 40u, &pixel) &&
+           pixel == 0x001fu &&
            psx_gpu_vram_read(&psx_machine.gpu, 32u, 40u, &pixel) &&
            pixel == 0x001fu &&
            psx_dma_linked_list_headers_read(&psx_machine.dma) == 2u &&
            psx_dma_linked_list_words_transferred(&psx_machine.dma) == 3u &&
            psx_dma_data_words_transferred(&psx_machine.dma) == 3u &&
+           psx_bus_read32(&psx_machine.bus, 0x1f8010a8u, &chcr) &&
+           (chcr & (1u << 24u)) == 0u &&
+           psx_bus_read32(&psx_machine.bus, 0x1f8010a0u, &madr) &&
+           madr == 0x00ffffffu &&
            psx_bus_read32(&psx_machine.bus, 0x1f8010f4u, &dicr) &&
            (dicr & (1u << 26u)) != 0u;
 }
