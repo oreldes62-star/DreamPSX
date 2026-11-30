@@ -345,7 +345,7 @@ int main(void)
 
     /* Modulation must happen before STP semi-transparency blending. */
     vram[9u * PSX_GPU_VRAM_WIDTH + 9u] = 0xffffu;
-    vram[900u * PSX_GPU_VRAM_WIDTH + 100u] = 0x001fu;
+    vram[100u * PSX_GPU_VRAM_WIDTH + 900u] = 0x001fu;
     assert(psx_gpu_gp0_write(&gpu, 0x66404040u));
     assert(psx_gpu_gp0_write(&gpu, 900u | (100u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
