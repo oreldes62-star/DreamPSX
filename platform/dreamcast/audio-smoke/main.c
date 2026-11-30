@@ -499,6 +499,81 @@ static bool run_gpu_textured_4bit_clut_mmio_smoke_test(void)
            sampled == 0x4210u;
 }
 
+
+/* Verify indexed 4-bit STP texels blend through all four GP0 modes. */
+static bool run_gpu_textured_4bit_clut_semitransparency_mmio_smoke_test(void)
+{
+    static const uint32_t program[] = {
+        0x3c081f80u, /* LUI t0, 0x1f80 */
+        0x35081810u, /* ORI t0, t0, 0x1810: GP0 */
+        0x3c09a000u, /* LUI t1, 0xa000: upload packed texture word */
+        0xad090000u, /* SW t1, 0(t0): GP0(A0h) */
+        0x3c090101u, /* LUI t1, 0x0101: texture origin X=0,Y=257 */
+        0xad090000u, /* SW t1, 0(t0): texture origin */
+        0x24090001u, /* ADDIU t1, zero, 1: 1x1 transfer */
+        0x35290001u, /* ORI t1, t1, 1: width/height = 1 */
+        0xad090000u, /* SW t1, 0(t0): texture dimensions */
+        0x24090030u, /* ADDIU t1, zero, 0x0030: packed index 3 */
+        0xad090000u, /* SW t1, 0(t0): upload packed texel */
+        0x3c09a000u, /* LUI t1, 0xa000: upload CLUT entry */
+        0xad090000u, /* SW t1, 0(t0): GP0(A0h) */
+        0x3c09001eu, /* LUI t1, 0x001e: CLUT origin X=0,Y=30 */
+        0xad090000u, /* SW t1, 0(t0): CLUT origin */
+        0x24090001u, /* ADDIU t1, zero, 1: 1x1 transfer */
+        0x35290001u, /* ORI t1, t1, 1 */
+        0xad090000u, /* SW t1, 0(t0): CLUT dimensions */
+        0x24094210u, /* ADDIU t1, zero, 0x4210: CLUT color */
+        0xad090000u, /* SW t1, 0(t0): upload CLUT entry */
+        0x3c092500u, /* LUI t1, 0x2500: raw textured triangle */
+        0xad090000u, /* SW t1, 0(t0): command */
+        0x3c0901c2u, /* LUI t1, 0x01c2: y = 450 */
+        0x3529028au, /* ORI t1, t1, 650: x = 650 */
+        0xad090000u, /* SW t1, 0(t0): vertex 0 */
+        0x3c090780u, /* LUI t1, 0x0780: CLUT Y=30 */
+        0x35290101u, /* ORI t1, t1, 0x0101: UV=(1,1) */
+        0xad090000u, /* SW t1, 0(t0): UV 0 + CLUT */
+        0x3c0901c2u, /* LUI t1, 0x01c2: y = 450 */
+        0x3529028eu, /* ORI t1, t1, 654: x = 654 */
+        0xad090000u, /* SW t1, 0(t0): vertex 1 */
+        0x3c090010u, /* LUI t1, 0x0010: 4-bit texture page */
+        0x35290101u, /* ORI t1, t1, 0x0101: page + UV */
+        0xad090000u, /* SW t1, 0(t0): UV 1 and tpage */
+        0x3c0901c6u, /* LUI t1, 0x01c6: y = 454 */
+        0x3529028au, /* ORI t1, t1, 650: x = 650 */
+        0xad090000u, /* SW t1, 0(t0): vertex 2 */
+        0x24090101u, /* ADDIU t1, zero, 0x0101: UV (1,1) */
+        0xad090000u  /* SW t1, 0(t0): UV 2 */
+    };
+    static const uint16_t expected[4] = {0x2117u, 0x421fu, 0x000fu, 0x109fu};
+    uint32_t patched[sizeof(program) / sizeof(program[0])];
+    uint16_t sampled = 0u;
+
+    for (unsigned mode = 0u; mode < 4u; ++mode) {
+        for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i)
+            patched[i] = program[i];
+        patched[18] = 0x2409c210u; /* STP-set palette color */
+        patched[19] = 0x3c092700u; /* semi-transparent raw textured triangle */
+        patched[28] = 0x3c090010u | (mode << 5u); /* texture blend mode */
+        psx_machine_reset(&psx_machine);
+        psx_vram[451u * PSX_GPU_VRAM_WIDTH + 651u] = 0x001fu;
+        for (size_t i = 0u; i < sizeof(patched) / sizeof(patched[0]); ++i) {
+        if (!psx_memory_write32(&psx_machine.memory,
+                                (uint32_t)(i * sizeof(uint32_t)), patched[i]))
+            return false;
+    }
+        psx_machine.cpu.pc = 0u;
+        psx_machine.cpu.next_pc = 4u;
+        for (size_t i = 0u; i < sizeof(patched) / sizeof(patched[0]); ++i) {
+        if (!psx_machine_step(&psx_machine)) return false;
+    }
+
+        if (!psx_gpu_vram_read(&psx_machine.gpu, 651u, 451u, &sampled) ||
+            sampled != expected[mode])
+            return false;
+    }
+    return true;
+}
+
 /* Upload an 8-bit indexed texture and its CLUT through CPU GP0 MMIO. */
 static bool run_gpu_textured_8bit_clut_mmio_smoke_test(void)
 {
@@ -829,6 +904,12 @@ int main(int argc, char **argv)
         return 1;
     }
     printf("PS1 GPU 4-bit texture/CLUT MMIO passed (GP0 uploads + indexed sampling)\\n");
+
+    if (!run_gpu_textured_4bit_clut_semitransparency_mmio_smoke_test()) {
+        printf("ERROR: PS1 GPU 4-bit CLUT semi-transparency MMIO test failed\\n");
+        return 1;
+    }
+    printf("PS1 GPU 4-bit CLUT semi-transparency passed (four blend modes)\\n");
 
     if (!run_gpu_textured_8bit_clut_mmio_smoke_test()) {
         printf("ERROR: PS1 GPU 8-bit texture/CLUT CPU-MMIO smoke test failed\\n");
