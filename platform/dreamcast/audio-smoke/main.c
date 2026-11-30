@@ -384,6 +384,50 @@ static bool run_gpu_gouraud_triangle_mmio_smoke_test(void)
            interpolated == 0x2d67u;
 }
 
+/* Sample a 15-bit VRAM texture through a CPU-submitted GP0 triangle. */
+static bool run_gpu_textured_triangle_mmio_smoke_test(void)
+{
+    static const uint32_t program[] = {
+        0x3c081f80u, /* LUI t0, 0x1f80 */
+        0x35081810u, /* ORI t0, t0, 0x1810: GP0 */
+        0x3c092500u, /* LUI t1, 0x2500: raw textured triangle */
+        0xad090000u, /* SW t1, 0(t0): command */
+        0x3c0901c2u, /* LUI t1, 0x01c2: y = 450 */
+        0x352902bcu, /* ORI t1, t1, 700: x = 700 */
+        0xad090000u, /* SW t1, 0(t0): vertex 0 */
+        0x24090101u, /* ADDIU t1, zero, 0x0101: UV (1,1) */
+        0xad090000u, /* SW t1, 0(t0): UV 0 */
+        0x3c0901c2u, /* LUI t1, 0x01c2: y = 450 */
+        0x352902c0u, /* ORI t1, t1, 704: x = 704 */
+        0xad090000u, /* SW t1, 0(t0): vertex 1 */
+        0x3c090100u, /* LUI t1, 0x0100: 15-bit texture page */
+        0x35290101u, /* ORI t1, t1, 0x0101: page + UV (1,1) */
+        0xad090000u, /* SW t1, 0(t0): UV 1 and texture page */
+        0x3c0901c6u, /* LUI t1, 0x01c6: y = 454 */
+        0x352902bcu, /* ORI t1, t1, 700: x = 700 */
+        0xad090000u, /* SW t1, 0(t0): vertex 2 */
+        0x24090101u, /* ADDIU t1, zero, 0x0101: UV (1,1) */
+        0xad090000u  /* SW t1, 0(t0): UV 2 */
+    };
+    uint16_t sampled = 0u;
+
+    psx_machine_reset(&psx_machine);
+    psx_machine.gpu.vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x4210u;
+    for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
+        if (!psx_memory_write32(&psx_machine.memory,
+                                (uint32_t)(i * sizeof(uint32_t)), program[i]))
+            return false;
+    }
+    psx_machine.cpu.pc = 0u;
+    psx_machine.cpu.next_pc = 4u;
+    for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
+        if (!psx_machine_step(&psx_machine)) return false;
+    }
+
+    return psx_gpu_vram_read(&psx_machine.gpu, 701u, 451u, &sampled) &&
+           sampled == 0x4210u;
+}
+
 /* Execute a two-packet GPU DMA linked list through CPU MMIO. */
 static bool run_gpu_dma_linked_list_smoke_test(void)
 {
@@ -578,6 +622,12 @@ int main(int argc, char **argv)
         return 1;
     }
     printf("PS1 GPU Gouraud triangle MMIO passed (RGB interpolation)\\n");
+
+    if (!run_gpu_textured_triangle_mmio_smoke_test()) {
+        printf("ERROR: PS1 GPU textured triangle MMIO smoke test failed\\n");
+        return 1;
+    }
+    printf("PS1 GPU textured triangle MMIO passed (15-bit VRAM texture)\\n");
 
     if (!run_gpu_dma_manual_smoke_test()) {
         printf("ERROR: PS1 GPU manual DMA smoke test failed\\n");
