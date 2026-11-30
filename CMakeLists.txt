@@ -81,6 +81,7 @@ set(DREAMPSX_TESTS
     test_machine_video_irq
     test_machine_timer_vblank
     test_machine_hblank_reprogram
+    test_machine_hblank_pal
     test_timers
     test_timers_bus
     test_timers_irq
