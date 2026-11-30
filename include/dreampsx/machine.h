@@ -36,6 +36,8 @@ typedef struct {
     bool gpu_hblank_fired;
     bool gpu_timing_initialized;
     bool gpu_timing_pal;
+    bool gpu_mode_generation_initialized;
+    uint32_t gpu_mode_generation;
     uint32_t gpu_clock_phase;
     uint32_t gpu_scanline_cycle_phase;
     uint32_t cdrom_sector_cycle_phase;
