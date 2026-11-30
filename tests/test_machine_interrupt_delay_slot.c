@@ -57,7 +57,9 @@ int main(void)
     assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) ==
            PSX_EXCEPTION_INTERRUPT);
     assert(machine.cop0_epc == 0x104u);
-    assert((machine.cop0_status & (1u << 1u)) != 0u); /* EXL */
+    /* R3000A has no MIPS-II EXL bit: exception entry pushes IEc to IEp. */
+    assert((machine.cop0_status & (1u << 2u)) != 0u); /* previous IE */
+    assert((machine.cop0_status & 1u) == 0u); /* current IE cleared */
 
     free(vram);
     free(bios);
