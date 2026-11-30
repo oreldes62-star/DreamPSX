@@ -265,6 +265,31 @@ int main(void)
     }
 
 
+    /* GP1(08h) restarts the raster origin even when writing the same
+     * display mode. A partial old line must not leak into the new line's
+     * HBlank threshold or fractional GPU-clock phase. */
+    psx_machine_reset(&machine);
+    assert(psx_gpu_gp1_write(&machine.gpu, 0x08000000u));
+    assert(psx_timers_write16(&machine.timers,
+        PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE + 4u,
+        (uint16_t)(1u << PSX_TIMER_MODE_CLOCK_SHIFT)));
+    assert(psx_machine_advance_system_cycles(&machine, 1000u));
+    assert(psx_gpu_gp1_write(&machine.gpu, 0x08000000u));
+    assert(psx_machine_advance_system_cycles(&machine, 1937u));
+    {
+        uint16_t count = 0u;
+        assert(psx_timers_read16(&machine.timers,
+            PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE, &count));
+        assert(count == 0u);
+    }
+    assert(psx_machine_advance_system_cycles(&machine, 1u));
+    {
+        uint16_t count = 0u;
+        assert(psx_timers_read16(&machine.timers,
+            PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE, &count));
+        assert(count == 1u);
+    }
+
     /* Interlaced frame timing must be independent of CPU cycle batching.
      * NTSC is 262+263 lines; PAL is 312+313. Timer 1 counts one HBlank
      * per line, and both fields must return to the even-field frame origin.
