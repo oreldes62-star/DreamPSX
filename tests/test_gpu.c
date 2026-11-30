@@ -309,6 +309,19 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 801u, 101u, &pixel));
     assert(pixel == 0x4210u);
 
+    /* Texture-window offsets are ANDed with their masks before shifting. */
+    assert(psx_gpu_gp0_write(&gpu, 0xe2000000u | 1u | (1u << 5u) |
+                             (3u << 10u) | (3u << 15u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x27000000u));
+    assert(psx_gpu_gp0_write(&gpu, 860u | (100u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 864u | (100u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x01000000u | 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 860u | (104u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_vram_read(&gpu, 861u, 101u, &pixel));
+    assert(pixel == 0x4210u);
+
     /* The same transform is applied before indexed 4-bit CLUT lookup. */
     vram[265u * PSX_GPU_VRAM_WIDTH + 2u] = 0x0030u;
     vram[30u * PSX_GPU_VRAM_WIDTH + 3u] = 0x4210u;
