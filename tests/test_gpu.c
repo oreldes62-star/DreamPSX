@@ -399,6 +399,36 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 901u, 300u, &pixel));
     assert(pixel == 0x1efeu);
 
+    /* Modulated 4-bit CLUT triangle: palette white becomes red. */
+    vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0001u;
+    vram[30u * PSX_GPU_VRAM_WIDTH + 4u] = 0x7fffu;
+    assert(psx_gpu_gp0_write(&gpu, 0x240000ffu));
+    assert(psx_gpu_gp0_write(&gpu, 920u | (300u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu,
+                             (30u << 22u) | (4u << 16u) |
+                             1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 924u | (300u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 920u | (304u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_vram_read(&gpu, 921u, 301u, &pixel));
+    assert(pixel == 0x001fu);
+
+    /* Modulated 8-bit CLUT triangle uses the same RGB path. */
+    vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0500u;
+    vram[30u * PSX_GPU_VRAM_WIDTH + 5u] = 0x7fffu;
+    assert(psx_gpu_gp0_write(&gpu, 0x240000ffu));
+    assert(psx_gpu_gp0_write(&gpu, 928u | (300u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu,
+                             (30u << 22u) | (5u << 16u) |
+                             1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 932u | (300u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x00800000u | 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 928u | (304u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_vram_read(&gpu, 929u, 301u, &pixel));
+    assert(pixel == 0x001fu);
+
     /* GP0(36h): Gouraud modulation and STP blending in all four modes. */
     {
         static const uint16_t expected_blends[4] = {
