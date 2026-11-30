@@ -106,6 +106,8 @@ void psx_machine_reset(PsxMachine *machine)
     machine->gpu_hblank_fired = false;
     machine->gpu_timing_initialized = false;
     machine->gpu_timing_pal = false;
+    machine->gpu_mode_generation_initialized = false;
+    machine->gpu_mode_generation = 0u;
     machine->gpu_clock_phase = 0u;
     machine->gpu_scanline_cycle_phase = 0u;
     machine->cdrom_sector_cycle_phase = 0u;
@@ -190,10 +192,23 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
         if (hblank_clock == 0u || hblank_clock > gpu_clocks_per_line)
             hblank_clock = gpu_clocks_per_line;
         if (!machine->gpu_timing_initialized ||
-            machine->gpu_timing_pal != pal) {
+            machine->gpu_timing_pal != pal ||
+            !machine->gpu_mode_generation_initialized ||
+            machine->gpu_mode_generation !=
+                machine->gpu.display_mode_generation) {
+            /* GP1(08h) restarts the GPU raster origin even when the new
+             * mode value equals the previous one. Re-anchor every fractional
+             * clock and horizontal event phase to that new origin. */
+            machine->gpu_scanline_cycle_phase = 0u;
             machine->gpu_clock_phase = 0u;
+            machine->gpu_line_clock_count = 0u;
+            machine->gpu_dot_divider_phase = 0u;
+            machine->gpu_hblank_fired = false;
             machine->gpu_timing_pal = pal;
             machine->gpu_timing_initialized = true;
+            machine->gpu_mode_generation =
+                machine->gpu.display_mode_generation;
+            machine->gpu_mode_generation_initialized = true;
         }
         if (machine->gpu_dot_divisor != dot_divisor) {
             machine->gpu_dot_divider_phase = 0u;
