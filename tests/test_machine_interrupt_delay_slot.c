@@ -37,13 +37,13 @@ int main(void)
     /* With I_MASK closed, the request stays latched but cannot reach COP0. */
     psx_machine_refresh_interrupts(&machine);
     assert((psx_irq_read_stat(&machine.irq) & 1u) != 0u);
-    assert((machine.cop0_cause & PSX_COP0_CAUSE_IP2) == 0u);
+    assert((machine.cop0_cause & (1u << 10u)) == 0u);
     assert(!psx_machine_interrupt_eligible(&machine));
 
     /* Open I_MASK: the request reaches COP0, but delay-slot execution wins. */
     psx_irq_write_mask(&machine.irq, 1u);
     psx_machine_refresh_interrupts(&machine);
-    assert((machine.cop0_cause & PSX_COP0_CAUSE_IP2) != 0u);
+    assert((machine.cop0_cause & (1u << 10u)) != 0u);
     assert(psx_machine_interrupt_eligible(&machine));
     assert(psx_machine_step(&machine));
     assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 42u);
