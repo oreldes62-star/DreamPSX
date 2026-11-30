@@ -326,6 +326,7 @@ static bool run_gpu_dma_linked_list_smoke_test(void)
     uint32_t dicr = 0u;
     uint32_t chcr = 0u;
     uint32_t madr = 0u;
+    uint16_t irq_status = 0u;
 
     psx_machine_reset(&psx_machine);
     /* Packet 1: two GP0 words, then packet 2 at 0x220. */
@@ -362,7 +363,9 @@ static bool run_gpu_dma_linked_list_smoke_test(void)
            psx_bus_read32(&psx_machine.bus, 0x1f8010a0u, &madr) &&
            madr == 0x00ffffffu &&
            psx_bus_read32(&psx_machine.bus, 0x1f8010f4u, &dicr) &&
-           (dicr & (1u << 26u)) != 0u;
+           (dicr & (1u << 26u)) != 0u &&
+           psx_bus_read16(&psx_machine.bus, 0x1f801070u, &irq_status) &&
+           (irq_status & (1u << 3u)) != 0u;
 }
 
 /* Run a small PS1 program through the shared CPU/device scheduler. */
