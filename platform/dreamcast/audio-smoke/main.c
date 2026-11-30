@@ -164,29 +164,37 @@ static bool run_gpu_vram_roundtrip_smoke_test(void)
         0x35290014u, /* ORI t1, t1, 20: x = 20 */
         0xad090000u, /* SW t1, 0(t0): XY */
         0x3c090001u, /* LUI t1, 1 */
-        0x35290001u, /* ORI t1, t1, 1: 1 x 1 pixel */
+        0x35290003u, /* ORI t1, t1, 3: 3 x 1 pixels */
         0xad090000u, /* SW t1, 0(t0): WH */
-        0x24097c1fu, /* ADDIU t1, zero, 0x7c1f: pixel data */
-        0xad090000u, /* SW t1, 0(t0): upload pixel */
+        0x3c092222u, /* LUI t1, 0x2222 */
+        0x35291111u, /* ORI t1, t1, 0x1111 */
+        0xad090000u, /* SW t1, 0(t0): pixels 0 and 1 */
+        0x3c09deadu, /* LUI t1, 0xdead */
+        0x35293333u, /* ORI t1, t1, 0x3333 */
+        0xad090000u, /* SW t1, 0(t0): pixel 2 (upper half ignored) */
         0x3c09c000u, /* LUI t1, 0xc000: VRAM-to-CPU readback */
         0xad090000u, /* SW t1, 0(t0): C0 command */
         0x3c09001eu, /* LUI t1, 0x001e: same Y */
         0x35290014u, /* ORI t1, t1, 20: same X */
         0xad090000u, /* SW t1, 0(t0): XY */
         0x3c090001u, /* LUI t1, 1 */
-        0x35290001u, /* ORI t1, t1, 1: 1 x 1 pixel */
+        0x35290003u, /* ORI t1, t1, 3: 3 x 1 pixels */
         0xad090000u, /* SW t1, 0(t0): WH */
         0x3c0a1f80u, /* LUI t2, 0x1f80 */
         0x354a1814u, /* ORI t2, t2, 0x1814: GPU GP1 */
         0x3c090400u, /* LUI t1, 0x0400 */
         0x35290003u, /* ORI t1, t1, 3: GPUREAD-to-CPU DMA direction */
         0xad490000u, /* SW t1, 0(t2): GP1(04h) */
-        0x8d090000u, /* LW t1, 0(t0): read GPUREAD */
+        0x8d090000u, /* LW t1, 0(t0): read pixels 0 and 1 */
         0x00000000u, /* NOP: respect the R3000A load delay */
-        0xac090100u  /* SW t1, 0x100(zero): preserve returned pixel */
+        0xac090100u, /* SW t1, 0x100(zero): save first GPUREAD word */
+        0x8d090000u, /* LW t1, 0(t0): read pixel 2 */
+        0x00000000u, /* NOP: respect the R3000A load delay */
+        0xac090104u  /* SW t1, 0x104(zero): save second GPUREAD word */
     };
     uint16_t pixel = 0u;
-    uint32_t readback = 0u;
+    uint32_t first_readback = 0u;
+    uint32_t second_readback = 0u;
 
     psx_machine_reset(&psx_machine);
     for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
@@ -201,9 +209,15 @@ static bool run_gpu_vram_roundtrip_smoke_test(void)
     }
 
     return psx_gpu_vram_read(&psx_machine.gpu, 20u, 30u, &pixel) &&
-           pixel == 0x7c1fu &&
-           psx_bus_read32(&psx_machine.bus, 0x00000100u, &readback) &&
-           readback == 0x00007c1fu;
+           pixel == 0x1111u &&
+           psx_gpu_vram_read(&psx_machine.gpu, 21u, 30u, &pixel) &&
+           pixel == 0x2222u &&
+           psx_gpu_vram_read(&psx_machine.gpu, 22u, 30u, &pixel) &&
+           pixel == 0x3333u &&
+           psx_bus_read32(&psx_machine.bus, 0x00000100u, &first_readback) &&
+           first_readback == 0x22221111u &&
+           psx_bus_read32(&psx_machine.bus, 0x00000104u, &second_readback) &&
+           second_readback == 0x00003333u;
 }
 
 /* Run a small PS1 program through the shared CPU/device scheduler. */
@@ -314,7 +328,7 @@ int main(int argc, char **argv)
         printf("ERROR: PS1 GPU VRAM upload/readback smoke test failed\\n");
         return 1;
     }
-    printf("PS1 GPU VRAM round-trip passed (CPU GP0 upload + GPUREAD)\\n");
+    printf("PS1 GPU VRAM round-trip passed (3 pixels, packed GPUREAD words)\\n");
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
                                           &psx_machine.audio_output)) {
