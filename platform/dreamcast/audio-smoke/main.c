@@ -604,9 +604,8 @@ static bool run_gpu_textured_semitransparency_mmio_smoke_test(void)
 
         psx_machine_reset(&psx_machine);
         /* STP-set white texel over black: each blend mode has a distinct result. */
-        if (!psx_gpu_vram_write(&psx_machine.gpu, 1u, 1u, 0xffffu) ||
-            !psx_gpu_vram_write(&psx_machine.gpu, 801u, 451u, 0u))
-            return false;
+        psx_vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0xffffu;
+        psx_vram[451u * PSX_GPU_VRAM_WIDTH + 801u] = 0u;
         for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
             if (!psx_memory_write32(&psx_machine.memory,
                                     (uint32_t)(i * sizeof(uint32_t)), program[i]))
