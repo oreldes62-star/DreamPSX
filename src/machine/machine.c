@@ -202,6 +202,7 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
         if (machine->gpu_scanline_cycle_phase >= line_period) {
             PsxGpuVideoState video;
             machine->gpu_scanline_cycle_phase = 0u;
+            machine->gpu_line_clock_count = 0u;
             if (!psx_machine_video_advance_scanline(machine, &video))
                 return false;
             continue;
@@ -347,14 +348,14 @@ bool psx_machine_video_advance_scanline(PsxMachine *machine,
     if (!psx_timers_set_sync_signal(&machine->timers, 1u, state->vblank))
         return false;
 
-    /* The current raster API advances one complete scanline at a time.
-     * Emit one abstract HBlank clock tick for Timer1 on each line. Exact
-     * horizontal phase/dot timing will be supplied by a finer scheduler.
-     */
-    if (state->hblank_pulse &&
+    /* The cycle scheduler may already have emitted HBlank at GP1(06h)'s
+     * horizontal end position. Direct scanline advances still receive one
+     * pulse here, preserving the public line-stepping API. */
+    if (state->hblank_pulse && !machine->gpu_hblank_fired &&
         !psx_machine_timer_advance_clock(machine, 1u,
                                          PSX_TIMER_CLOCK_HBLANK, 1u))
         return false;
+    machine->gpu_hblank_fired = false;
 
     psx_irq_set_line(&machine->irq, 0u, state->vblank);
     psx_machine_refresh_interrupts(machine);
