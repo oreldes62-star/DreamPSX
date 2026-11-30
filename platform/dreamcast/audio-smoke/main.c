@@ -301,6 +301,46 @@ static bool run_gpu_dma_manual_smoke_test(void)
            psx_dma_manual_words_transferred(&psx_machine.dma) == 2u;
 }
 
+/* Rasterize a flat-shaded PS1 triangle through CPU GP0 MMIO. */
+static bool run_gpu_triangle_mmio_smoke_test(void)
+{
+    static const uint32_t program[] = {
+        0x3c081f80u, /* LUI t0, 0x1f80 */
+        0x35081810u, /* ORI t0, t0, 0x1810: GP0 */
+        0x3c092000u, /* LUI t1, 0x2000: flat triangle, red */
+        0x352900ffu, /* ORI t1, t1, 0x00ff */
+        0xad090000u, /* SW t1, 0(t0): command + color */
+        0x3c090064u, /* LUI t1, 0x0064: y = 100 */
+        0x35290064u, /* ORI t1, t1, 100: x = 100 */
+        0xad090000u, /* SW t1, 0(t0): vertex 0 */
+        0x3c090064u, /* LUI t1, 0x0064: y = 100 */
+        0x35290068u, /* ORI t1, t1, 104: x = 104 */
+        0xad090000u, /* SW t1, 0(t0): vertex 1 */
+        0x3c090068u, /* LUI t1, 0x0068: y = 104 */
+        0x35290064u, /* ORI t1, t1, 100: x = 100 */
+        0xad090000u  /* SW t1, 0(t0): vertex 2 */
+    };
+    uint16_t inside = 0u;
+    uint16_t outside = 0u;
+
+    psx_machine_reset(&psx_machine);
+    for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
+        if (!psx_memory_write32(&psx_machine.memory,
+                                (uint32_t)(i * sizeof(uint32_t)), program[i]))
+            return false;
+    }
+    psx_machine.cpu.pc = 0u;
+    psx_machine.cpu.next_pc = 4u;
+    for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
+        if (!psx_machine_step(&psx_machine)) return false;
+    }
+
+    return psx_gpu_vram_read(&psx_machine.gpu, 101u, 101u, &inside) &&
+           inside == 0x001fu &&
+           psx_gpu_vram_read(&psx_machine.gpu, 103u, 103u, &outside) &&
+           outside == 0u;
+}
+
 /* Execute a two-packet GPU DMA linked list through CPU MMIO. */
 static bool run_gpu_dma_linked_list_smoke_test(void)
 {
@@ -483,6 +523,12 @@ int main(int argc, char **argv)
         return 1;
     }
     printf("PS1 GPU linked-list DMA passed (2 packets, 3 GP0 words)\\n");
+
+    if (!run_gpu_triangle_mmio_smoke_test()) {
+        printf("ERROR: PS1 GPU triangle CPU-MMIO smoke test failed\\n");
+        return 1;
+    }
+    printf("PS1 GPU triangle MMIO passed (rasterized red triangle)\\n");
 
     if (!run_gpu_dma_manual_smoke_test()) {
         printf("ERROR: PS1 GPU manual DMA smoke test failed\\n");
