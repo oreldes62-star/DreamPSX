@@ -89,6 +89,7 @@ typedef struct {
     size_t transfer_pixel_index;
     size_t transfer_pixel_count;
     PsxGpuDisplay display;
+    uint32_t display_mode_generation;
     bool initialized;
 } PsxGpu;
 
