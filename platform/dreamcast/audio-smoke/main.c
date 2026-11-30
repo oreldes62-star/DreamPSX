@@ -6,13 +6,18 @@
 #include "dreampsx/audio_buffer.h"
 #include "dreampsx/dreamcast_audio_stream.h"
 #include "dreampsx/kos_audio_backend.h"
+#include "dreampsx/machine.h"
 
 #define TONE_FRAMES_PER_TICK 441u
 #define TONE_FREQUENCY_HZ 440u
 #define OUTPUT_RATE_HZ 44100u
 #define TONE_AMPLITUDE 7000
 
-static PsxAudioBuffer audio_queue;
+/* Keep the PS1 backing stores in static BSS: the target has 16 MiB RAM. */
+static uint8_t psx_ram[PSX_RAM_SIZE];
+static uint8_t psx_bios[PSX_BIOS_SIZE];
+static uint16_t psx_vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
+static PsxMachine psx_machine;
 static PsxDreamcastAudioStream audio_stream;
 static PsxKosAudioBackend audio_backend;
 
@@ -46,8 +51,16 @@ int main(int argc, char **argv)
     printf("DreamPSX AICA audio smoke test\n");
     printf("Expected output: 440 Hz stereo tone\n");
 
-    if (!psx_audio_buffer_init(&audio_queue) ||
-        !psx_dreamcast_audio_stream_init(&audio_stream, &audio_queue)) {
+    if (!psx_machine_init(&psx_machine, psx_ram, sizeof(psx_ram),
+                          psx_bios, sizeof(psx_bios), psx_vram,
+                          PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT)) {
+        printf("ERROR: complete PS1 machine initialization failed\\n");
+        return 1;
+    }
+    printf("PS1 machine core initialized (CPU, GPU, DMA, CD-ROM, SPU)\\n");
+
+    if (!psx_dreamcast_audio_stream_init(&audio_stream,
+                                          &psx_machine.audio_output)) {
         printf("ERROR: audio queue initialization failed\n");
         return 1;
     }
@@ -58,7 +71,7 @@ int main(int argc, char **argv)
         size_t accepted;
         if (frames > TONE_FRAMES_PER_TICK) frames = TONE_FRAMES_PER_TICK;
         generate_tone(samples, frames, &phase);
-        accepted = psx_audio_buffer_write(&audio_queue, samples, frames);
+        accepted = psx_audio_buffer_write(&psx_machine.audio_output, samples, frames);
         if (accepted != frames) {
             printf("ERROR: initial PCM queue prefill failed\n");
             return 1;
@@ -101,9 +114,9 @@ int main(int argc, char **argv)
                    "dropped=%llu queued=%lu\n",
                    (unsigned long long)audio_stream.callback_count,
                    (unsigned long long)audio_stream.silence_frames,
-                   (unsigned long long)audio_queue.underrun_frames,
-                   (unsigned long long)audio_queue.dropped_frames,
-                   (unsigned long)audio_queue.frame_count);
+                   (unsigned long long)psx_machine.audio_output.underrun_frames,
+                   (unsigned long long)psx_machine.audio_output.dropped_frames,
+                   (unsigned long)psx_machine.audio_output.frame_count);
             ticks_since_report = 0u;
         }
     }
