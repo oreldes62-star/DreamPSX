@@ -112,6 +112,7 @@ void psx_machine_reset(PsxMachine *machine)
     machine->gpu_scanline_cycle_phase = 0u;
     machine->cdrom_sector_cycle_phase = 0u;
     machine->spu_audio_cycle_phase = 0u;
+    machine->elapsed_system_cycles = 0u;
     machine->cop0_status = 0u;
     machine->cop0_cause = 0u;
     machine->cop0_epc = 0u;
