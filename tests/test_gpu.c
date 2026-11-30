@@ -526,8 +526,7 @@ int main(void)
             assert(psx_gpu_gp0_write(&gpu, 0x36808080u));
             assert(psx_gpu_gp0_write(&gpu, x | (500u << 16u)));
             assert(psx_gpu_gp0_write(&gpu,
-                                     (30u << 22u) | (1u << 16u) |
-                                     1u | (1u << 8u)));
+                                     (30u << 22u) | 1u | (1u << 8u)));
             assert(psx_gpu_gp0_write(&gpu, 0x00808080u));
             assert(psx_gpu_gp0_write(&gpu, (x + 4u) | (500u << 16u)));
             assert(psx_gpu_gp0_write(&gpu,
