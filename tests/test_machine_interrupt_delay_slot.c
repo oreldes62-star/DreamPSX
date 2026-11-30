@@ -27,7 +27,7 @@ int main(void)
 
     /* The device raises IRQ0, but the interrupt-controller mask is closed. */
     psx_irq_set_line(&machine.irq, 0u, true);
-    machine.cop0_status = PSX_COP0_STATUS_IEC | (1u << 10u);
+    machine.cop0_status = 1u | (1u << 10u);
 
     machine.cpu.pc = 0x100u;
     machine.cpu.next_pc = 0x104u;
