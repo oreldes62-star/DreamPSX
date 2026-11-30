@@ -93,6 +93,8 @@ int main(void)
            sliced.machine.timer2_div8_phase);
     assert(whole.machine.spu_audio_cycle_phase ==
            sliced.machine.spu_audio_cycle_phase);
+    assert(whole.machine.elapsed_system_cycles == 10000u);
+    assert(sliced.machine.elapsed_system_cycles == 10000u);
 
     test_machine_destroy(&sliced);
     test_machine_destroy(&whole);
