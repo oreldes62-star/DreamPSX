@@ -563,6 +563,67 @@ static bool run_gpu_textured_8bit_clut_mmio_smoke_test(void)
            sampled == 0x6318u;
 }
 
+/* Exercise all four textured-triangle semi-transparency blend modes via CPU GP0. */
+static bool run_gpu_textured_semitransparency_mmio_smoke_test(void)
+{
+    static const uint16_t expected[4] = {
+        0x3defu, /* (B + F) / 2 */
+        0x7fffu, /* B + F, saturated */
+        0x0000u, /* B - F, clamped */
+        0x1ce7u  /* B + F / 4 */
+    };
+    static const uint32_t base_program[] = {
+        0x3c081f80u, /* LUI t0, 0x1f80 */
+        0x35081810u, /* ORI t0, t0, 0x1810: GP0 */
+        0x3c092700u, /* LUI t1, 0x2700: raw semi-transparent textured triangle */
+        0xad090000u, /* SW t1, 0(t0): command */
+        0x3c0901c2u, /* LUI t1, 0x01c2: y = 450 */
+        0x35290320u, /* ORI t1, t1, 800: x = 800 */
+        0xad090000u, /* SW t1, 0(t0): vertex 0 */
+        0x24090101u, /* ADDIU t1, zero, 0x0101: UV (1,1) */
+        0xad090000u, /* SW t1, 0(t0): UV 0 */
+        0x3c0901c2u, /* LUI t1, 0x01c2: y = 450 */
+        0x35290324u, /* ORI t1, t1, 804: x = 804 */
+        0xad090000u, /* SW t1, 0(t0): vertex 1 */
+        0x3c090100u, /* LUI t1, 0x0100: mode bits patched per iteration */
+        0x35290101u, /* ORI t1, t1, 0x0101: tpage + UV */
+        0xad090000u, /* SW t1, 0(t0): UV 1 and tpage */
+        0x3c0901c6u, /* LUI t1, 0x01c6: y = 454 */
+        0x35290320u, /* ORI t1, t1, 800: x = 800 */
+        0xad090000u, /* SW t1, 0(t0): vertex 2 */
+        0x24090101u, /* ADDIU t1, zero, 0x0101: UV (1,1) */
+        0xad090000u  /* SW t1, 0(t0): UV 2 */
+    };
+    uint32_t program[sizeof(base_program) / sizeof(base_program[0])];
+    uint16_t sampled = 0u;
+
+    for (unsigned mode = 0u; mode < 4u; ++mode) {
+        for (size_t i = 0u; i < sizeof(base_program) / sizeof(base_program[0]); ++i)
+            program[i] = base_program[i];
+        program[12] = 0x3c090100u | (mode << 5u);
+
+        psx_machine_reset(&psx_machine);
+        /* STP-set white texel over black: each blend mode has a distinct result. */
+        if (!psx_gpu_vram_write(&psx_machine.gpu, 1u, 1u, 0xffffu) ||
+            !psx_gpu_vram_write(&psx_machine.gpu, 801u, 451u, 0u))
+            return false;
+        for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
+            if (!psx_memory_write32(&psx_machine.memory,
+                                    (uint32_t)(i * sizeof(uint32_t)), program[i]))
+                return false;
+        }
+        psx_machine.cpu.pc = 0u;
+        psx_machine.cpu.next_pc = 4u;
+        for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
+            if (!psx_machine_step(&psx_machine)) return false;
+        }
+        if (!psx_gpu_vram_read(&psx_machine.gpu, 801u, 451u, &sampled) ||
+            sampled != expected[mode])
+            return false;
+    }
+    return true;
+}
+
 /* Execute a two-packet GPU DMA linked list through CPU MMIO. */
 static bool run_gpu_dma_linked_list_smoke_test(void)
 {
@@ -775,6 +836,12 @@ int main(int argc, char **argv)
         return 1;
     }
     printf("PS1 GPU 8-bit texture/CLUT MMIO passed (GP0 uploads + indexed sampling)\\n");
+
+    if (!run_gpu_textured_semitransparency_mmio_smoke_test()) {
+        printf("ERROR: PS1 GPU textured semi-transparency MMIO smoke test failed\\n");
+        return 1;
+    }
+    printf("PS1 GPU textured semi-transparency MMIO passed (all four blend modes)\\n");
 
     if (!run_gpu_dma_manual_smoke_test()) {
         printf("ERROR: PS1 GPU manual DMA smoke test failed\\n");
