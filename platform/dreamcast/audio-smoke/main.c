@@ -109,6 +109,40 @@ static bool run_ram_bus_smoke_test(void)
            psx_cpu_read_gpr(&psx_machine.cpu, 11u) == 42u;
 }
 
+/* Send a real GP0 fill command from R3000A code through the MMIO bus. */
+static bool run_gpu_mmio_smoke_test(void)
+{
+    static const uint32_t program[] = {
+        0x3c081f80u, /* LUI t0, 0x1f80 */
+        0x35081810u, /* ORI t0, t0, 0x1810: GPU GP0 */
+        0x3c090200u, /* LUI t1, 0x0200: red fill command */
+        0x352900ffu, /* ORI t1, t1, 0x00ff */
+        0xad090000u, /* SW t1, 0(t0): GP0 command */
+        0x3c09000au, /* LUI t1, 0x000a: y = 10, x = 0 */
+        0xad090000u, /* SW t1, 0(t0): XY */
+        0x3c090001u, /* LUI t1, 0x0001 */
+        0x35290010u, /* ORI t1, t1, 0x0010: 16 x 1 */
+        0xad090000u  /* SW t1, 0(t0): WH */
+    };
+    uint16_t pixel = 0u;
+
+    psx_machine_reset(&psx_machine);
+    for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
+        if (!psx_memory_write32(&psx_machine.memory,
+                                (uint32_t)(i * sizeof(uint32_t)), program[i]))
+            return false;
+    }
+    psx_machine.cpu.pc = 0u;
+    psx_machine.cpu.next_pc = 4u;
+    for (unsigned step = 0u; step < 10u; ++step) {
+        if (!psx_machine_step(&psx_machine)) return false;
+    }
+    return psx_gpu_vram_read(&psx_machine.gpu, 0u, 10u, &pixel) &&
+           pixel == 0x001fu &&
+           psx_gpu_vram_read(&psx_machine.gpu, 15u, 10u, &pixel) &&
+           pixel == 0x001fu;
+}
+
 /* Run a small PS1 program through the shared CPU/device scheduler. */
 static bool run_machine_loop_smoke_test(void)
 {
@@ -206,6 +240,12 @@ int main(int argc, char **argv)
         return 1;
     }
     printf("PS1 RAM bus smoke test passed (SW/LW + load delay)\n");
+
+    if (!run_gpu_mmio_smoke_test()) {
+        printf("ERROR: PS1 GPU MMIO smoke test failed\\n");
+        return 1;
+    }
+    printf("PS1 GPU MMIO smoke test passed (CPU GP0 fill)\\n");
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
                                           &psx_machine.audio_output)) {
