@@ -100,6 +100,7 @@ void psx_machine_reset(PsxMachine *machine)
     psx_spu_reset(&machine->spu);
     psx_audio_buffer_reset(&machine->audio_output);
     machine->timer2_div8_phase = 0u;
+    machine->gpu_scanline_cycle_phase = 0u;
     machine->cdrom_sector_cycle_phase = 0u;
     machine->spu_audio_cycle_phase = 0u;
     machine->cop0_status = 0u;
@@ -160,30 +161,55 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
 {
     if (!machine) return false;
 
-    /* GP1(08h) can reset GPU timing between scanline callbacks. Mirror the
-     * current VBlank level before consuming any timer clock cycles. */
-    if (!psx_timers_set_sync_signal(&machine->timers, 1u,
+    /* NTSC and PAL horizontal periods expressed in PS1 master-clock cycles.
+     * The GPU currently exposes whole-line timing, so half-line phase is
+     * intentionally deferred to the interlace scheduler refinement. */
+    uint32_t remaining = cycles;
+    if (remaining == 0u &&
+        !psx_timers_set_sync_signal(&machine->timers, 1u,
                                     machine->gpu.display.video_vblank))
         return false;
 
-    for (unsigned timer = 0u; timer < 3u; ++timer) {
-        if (!psx_machine_timer_advance_clock(machine, timer,
-                                              PSX_TIMER_CLOCK_SYSTEM,
-                                              cycles))
+    while (remaining != 0u) {
+        const bool pal = (machine->gpu.display.mode & (1u << 3u)) != 0u;
+        const uint32_t line_period = pal ? 2169u : 2153u;
+        const uint32_t until_line =
+            line_period - machine->gpu_scanline_cycle_phase;
+        const uint32_t step = remaining < until_line ? remaining : until_line;
+
+        /* VBlank may have changed through a GP1 timing reset since the last
+         * CPU slice. Apply its level before this slice clocks Timer 1. */
+        if (!psx_timers_set_sync_signal(&machine->timers, 1u,
+                                        machine->gpu.display.video_vblank))
             return false;
+
+        for (unsigned timer = 0u; timer < 3u; ++timer) {
+            if (!psx_machine_timer_advance_clock(machine, timer,
+                                                  PSX_TIMER_CLOCK_SYSTEM,
+                                                  step))
+                return false;
+        }
+
+        const uint64_t accumulated =
+            (uint64_t)machine->timer2_div8_phase + (uint64_t)step;
+        const uint32_t divided_ticks = (uint32_t)(accumulated / 8u);
+        machine->timer2_div8_phase = (uint8_t)(accumulated % 8u);
+        if (divided_ticks != 0u &&
+            !psx_machine_timer_advance_clock(machine, 2u,
+                                             PSX_TIMER_CLOCK_SYSTEM_DIV8,
+                                             divided_ticks))
+            return false;
+
+        machine->gpu_scanline_cycle_phase += step;
+        remaining -= step;
+        if (machine->gpu_scanline_cycle_phase >= line_period) {
+            PsxGpuVideoState video;
+            machine->gpu_scanline_cycle_phase = 0u;
+            if (!psx_machine_video_advance_scanline(machine, &video))
+                return false;
+        }
     }
 
-    const uint64_t accumulated =
-        (uint64_t)machine->timer2_div8_phase + (uint64_t)cycles;
-    const uint32_t divided_ticks = (uint32_t)(accumulated / 8u);
-    machine->timer2_div8_phase = (uint8_t)(accumulated % 8u);
-    if (divided_ticks != 0u &&
-        !psx_machine_timer_advance_clock(machine, 2u,
-                                         PSX_TIMER_CLOCK_SYSTEM_DIV8,
-                                         divided_ticks))
-        return false;
-
-    /* CD-ROM command completion and sector cadence share the PS1 clock. */
     /* The PS1 master clock is 33.8688 MHz; the SPU output cadence is
      * 44.1 kHz (one stereo frame per 768 master-clock cycles). Preserve
      * fractional phase across calls so instruction-sized chunks do not drift.
