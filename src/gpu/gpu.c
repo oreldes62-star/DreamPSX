@@ -626,6 +626,7 @@ void psx_gpu_reset(PsxGpu *gpu)
     gpu->display.vertical_start = 0x10u;
     gpu->display.vertical_end = 0x100u;
     gpu->display.mode = 0u;
+    ++gpu->display_mode_generation;
     gpu->display.disabled = true;
     gpu->display.field_odd = false;
     gpu->display.video_scanline = 0u;
@@ -828,6 +829,7 @@ bool psx_gpu_gp1_write(PsxGpu *gpu, uint32_t value)
         break;
     case 0x08u: /* GP1(08h): display mode and GPUSTAT mirrors. */
         gpu->display.mode = value & 0xffu;
+        ++gpu->display_mode_generation;
         gpu->status &= ~((0x7fu << 16u) | (1u << 14u));
         gpu->status |= ((gpu->display.mode & 0x40u) << 10u) |
                        ((gpu->display.mode & 0x3fu) << 17u) |
