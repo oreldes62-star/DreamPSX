@@ -511,6 +511,54 @@ int main(void)
         assert(pixel == 0x7fffu);
     }
 
+    /* Gouraud-shaded indexed textures: CLUT, modulation and STP blend. */
+    {
+        static const uint16_t expected_gouraud_indexed[4] = {
+            0x3dffu, 0x7fffu, 0x0000u, 0x1cffu
+        };
+
+        /* 4-bit CLUT index 1 points to an STP white texel. */
+        vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0010u;
+        vram[30u * PSX_GPU_VRAM_WIDTH + 1u] = 0xffffu;
+        for (unsigned mode = 0u; mode < 4u; ++mode) {
+            const unsigned x = 960u + mode * 8u;
+            vram[501u * PSX_GPU_VRAM_WIDTH + x + 1u] = 0x001fu;
+            assert(psx_gpu_gp0_write(&gpu, 0x36808080u));
+            assert(psx_gpu_gp0_write(&gpu, x | (500u << 16u)));
+            assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+            assert(psx_gpu_gp0_write(&gpu, 0x00808080u));
+            assert(psx_gpu_gp0_write(&gpu, (x + 4u) | (500u << 16u)));
+            assert(psx_gpu_gp0_write(&gpu,
+                                     (mode << 21u) | 1u | (1u << 8u)));
+            assert(psx_gpu_gp0_write(&gpu, 0x00808080u));
+            assert(psx_gpu_gp0_write(&gpu, x | (504u << 16u)));
+            assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+            assert(psx_gpu_vram_read(&gpu, x + 1u, 501u, &pixel));
+            assert(pixel == expected_gouraud_indexed[mode]);
+        }
+
+        /* 8-bit CLUT index 5 exercises the indexed Gouraud path too. */
+        vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0500u;
+        vram[30u * PSX_GPU_VRAM_WIDTH + 5u] = 0xffffu;
+        for (unsigned mode = 0u; mode < 4u; ++mode) {
+            const unsigned x = 960u + mode * 8u;
+            vram[521u * PSX_GPU_VRAM_WIDTH + x + 1u] = 0x001fu;
+            assert(psx_gpu_gp0_write(&gpu, 0x36808080u));
+            assert(psx_gpu_gp0_write(&gpu, x | (520u << 16u)));
+            assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+            assert(psx_gpu_gp0_write(&gpu, 0x00808080u));
+            assert(psx_gpu_gp0_write(&gpu, (x + 4u) | (520u << 16u)));
+            assert(psx_gpu_gp0_write(&gpu,
+                                     0x00800000u | (mode << 21u) |
+                                     1u | (1u << 8u)));
+            assert(psx_gpu_gp0_write(&gpu, 0x00808080u));
+            assert(psx_gpu_gp0_write(&gpu, x | (524u << 16u)));
+            assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+            assert(psx_gpu_vram_read(&gpu, x + 1u, 521u, &pixel));
+            assert(pixel == expected_gouraud_indexed[mode]);
+        }
+    }
+
     /* GPU reset clears texture-window state. */
     assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
     assert(gpu.texture_window_mask_x == 0u);
