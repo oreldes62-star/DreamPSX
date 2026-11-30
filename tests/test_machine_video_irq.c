@@ -97,6 +97,24 @@ int main(void)
     psx_machine_refresh_interrupts(&machine);
     assert((machine.cop0_cause & PSX_COP0_CAUSE_IP2) == 0u);
 
+
+    /* Timer 1 follows the actual GPU VBlank level in all four sync modes.
+     * With visible lines [16, 256), lines 1..15 are in VBlank. */
+    for (unsigned sync_mode = 0u; sync_mode < 4u; ++sync_mode) {
+        psx_machine_reset(&machine);
+        assert(psx_gpu_gp1_write(&machine.gpu,
+            0x07000000u | (256u << 10u) | 16u));
+        assert(psx_gpu_gp1_write(&machine.gpu, 0x08000000u));
+        assert(psx_timers_write16(&machine.timers, 0x1f801114u,
+            (uint16_t)(PSX_TIMER_MODE_SYNC_ENABLE |
+                       (sync_mode << PSX_TIMER_MODE_SYNC_SHIFT) |
+                       (1u << PSX_TIMER_MODE_CLOCK_SHIFT))));
+        for (unsigned line = 0u; line < 16u; ++line)
+            assert(psx_machine_video_advance_scanline(&machine, &video));
+        const uint16_t expected[] = {1u, 16u, 15u, 16u};
+        assert(machine.timers.timer[1].counter == expected[sync_mode]);
+    }
+
     free(vram);
     free(bios);
     free(ram);
