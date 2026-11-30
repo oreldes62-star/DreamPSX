@@ -50,6 +50,47 @@ static uint16_t run_timer1_mode(PsxMachine *machine, unsigned sync_mode,
     return counter;
 }
 
+
+static uint16_t run_interlaced_frame(PsxMachine *machine, bool pal,
+                                     bool chunked)
+{
+    const uint32_t line_cycles = pal ? 2169u : 2153u;
+    const unsigned lines = pal ? 625u : 525u;
+    uint32_t remaining = line_cycles * lines;
+    uint16_t count = 0u;
+
+    psx_machine_reset(machine);
+    assert(psx_gpu_gp1_write(machine->gpu.initialized ? &machine->gpu : NULL,
+                             0x08000000u | (pal ? 0x2cu : 0x24u)));
+    assert(psx_timers_write16(&machine->timers,
+        PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE + 4u,
+        (uint16_t)(1u << PSX_TIMER_MODE_CLOCK_SHIFT)));
+
+    if (chunked) {
+        static const uint32_t chunks[] = {
+            1u, 17u, 1023u, 2152u, 4097u, 31u, 8191u, 257u
+        };
+        size_t index = 0u;
+        while (remaining != 0u) {
+            uint32_t step = chunks[index %
+                (sizeof(chunks) / sizeof(chunks[0]))];
+            if (step > remaining) step = remaining;
+            assert(psx_machine_advance_system_cycles(machine, step));
+            remaining -= step;
+            ++index;
+        }
+    } else {
+        assert(psx_machine_advance_system_cycles(machine, remaining));
+    }
+
+    assert(machine->gpu.display.video_scanline == 0u);
+    assert(!machine->gpu.display.field_odd);
+    assert(machine->gpu.display.video_frame_counter == 1u);
+    assert(psx_timers_read16(&machine->timers,
+        PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE, &count));
+    return count;
+}
+
 int main(void)
 {
     PsxMachine machine;
@@ -221,6 +262,21 @@ int main(void)
         assert(psx_timers_read16(&machine.timers,
             PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE, &hblank_count));
         assert(hblank_count == 1u);
+    }
+
+
+    /* Interlaced frame timing must be independent of CPU cycle batching.
+     * NTSC is 262+263 lines; PAL is 312+313. Timer 1 counts one HBlank
+     * per line, and both fields must return to the even-field frame origin.
+     */
+    for (unsigned pal = 0u; pal < 2u; ++pal) {
+        const unsigned expected_lines = pal ? 625u : 525u;
+        const uint16_t bulk = run_interlaced_frame(&machine, pal != 0u,
+                                                    false);
+        const uint16_t chunked = run_interlaced_frame(&machine, pal != 0u,
+                                                       true);
+        assert(bulk == expected_lines);
+        assert(chunked == bulk);
     }
 
     free(vram);
