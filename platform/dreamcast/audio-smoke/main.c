@@ -21,6 +21,27 @@ static PsxMachine psx_machine;
 static PsxDreamcastAudioStream audio_stream;
 static PsxKosAudioBackend audio_backend;
 
+static void write_le32(uint8_t *destination, uint32_t value)
+{
+    destination[0] = (uint8_t)value;
+    destination[1] = (uint8_t)(value >> 8u);
+    destination[2] = (uint8_t)(value >> 16u);
+    destination[3] = (uint8_t)(value >> 24u);
+}
+
+/* Execute one known R3000A instruction on the actual Dreamcast target. */
+static bool run_cpu_smoke_test(void)
+{
+    const uint32_t addiu_t0_zero_42 = 0x2408002au;
+    write_le32(psx_ram, addiu_t0_zero_42);
+    psx_machine.cpu.pc = 0u;
+    psx_machine.cpu.next_pc = 4u;
+    psx_machine.cpu.delay_slot_pending = false;
+    if (!psx_machine_step(&psx_machine)) return false;
+    return psx_cpu_read_gpr(&psx_machine.cpu, 8u) == 42u &&
+           psx_machine.cpu.pc == 4u;
+}
+
 static void generate_tone(int16_t *samples, size_t frames, uint32_t *phase)
 {
     size_t i;
@@ -58,6 +79,12 @@ int main(int argc, char **argv)
         return 1;
     }
     printf("PS1 machine core initialized (CPU, GPU, DMA, CD-ROM, SPU)\n");
+
+    if (!run_cpu_smoke_test()) {
+        printf("ERROR: R3000A CPU execution smoke test failed\\n");
+        return 1;
+    }
+    printf("R3000A CPU smoke test passed (ADDIU result = 42)\\n");
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
                                           &psx_machine.audio_output)) {
