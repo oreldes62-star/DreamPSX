@@ -400,13 +400,12 @@ int main(void)
     assert(pixel == 0x1efeu);
 
     /* Modulated 4-bit CLUT triangle: palette white becomes red. */
-    vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0001u;
-    vram[30u * PSX_GPU_VRAM_WIDTH + 4u] = 0x7fffu;
+    vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0010u; /* U=1 selects nibble 1. */
+    vram[30u * PSX_GPU_VRAM_WIDTH + 5u] = 0x7fffu;
     assert(psx_gpu_gp0_write(&gpu, 0x240000ffu));
     assert(psx_gpu_gp0_write(&gpu, 920u | (300u << 16u)));
     assert(psx_gpu_gp0_write(&gpu,
-                             (30u << 22u) | (4u << 16u) |
-                             1u | (1u << 8u)));
+                             (30u << 22u) | 1u | (1u << 8u)));
     assert(psx_gpu_gp0_write(&gpu, 924u | (300u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
     assert(psx_gpu_gp0_write(&gpu, 920u | (304u << 16u)));
@@ -420,8 +419,7 @@ int main(void)
     assert(psx_gpu_gp0_write(&gpu, 0x240000ffu));
     assert(psx_gpu_gp0_write(&gpu, 928u | (300u << 16u)));
     assert(psx_gpu_gp0_write(&gpu,
-                             (30u << 22u) | (5u << 16u) |
-                             1u | (1u << 8u)));
+                             (30u << 22u) | 1u | (1u << 8u)));
     assert(psx_gpu_gp0_write(&gpu, 932u | (300u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 0x00800000u | 1u | (1u << 8u)));
     assert(psx_gpu_gp0_write(&gpu, 928u | (304u << 16u)));
