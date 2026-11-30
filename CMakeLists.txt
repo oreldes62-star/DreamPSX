@@ -83,6 +83,7 @@ set(DREAMPSX_TESTS
     test_machine_hblank_reprogram
     test_machine_hblank_pal
     test_machine_hblank_ntsc
+    test_machine_scheduler_chunking
     test_timers
     test_timers_bus
     test_timers_irq
