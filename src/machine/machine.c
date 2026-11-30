@@ -160,6 +160,12 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
 {
     if (!machine) return false;
 
+    /* GP1(08h) can reset GPU timing between scanline callbacks. Mirror the
+     * current VBlank level before consuming any timer clock cycles. */
+    if (!psx_timers_set_sync_signal(&machine->timers, 1u,
+                                    machine->gpu.display.video_vblank))
+        return false;
+
     for (unsigned timer = 0u; timer < 3u; ++timer) {
         if (!psx_machine_timer_advance_clock(machine, timer,
                                               PSX_TIMER_CLOCK_SYSTEM,
@@ -231,6 +237,12 @@ bool psx_machine_video_advance_scanline(PsxMachine *machine,
 {
     if (!machine || !state ||
         !psx_gpu_video_advance_scanline(&machine->gpu, state))
+        return false;
+
+    /* Timer 1 synchronization follows the live VBlank level. Update the
+     * gate before the line's HBlank pulse so edge-triggered resets happen
+     * at a deterministic point in the raster timeline. */
+    if (!psx_timers_set_sync_signal(&machine->timers, 1u, state->vblank))
         return false;
 
     /* The current raster API advances one complete scanline at a time.
