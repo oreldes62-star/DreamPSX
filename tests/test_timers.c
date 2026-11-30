@@ -58,6 +58,66 @@ int main(void)
     assert(!psx_timers_advance_clock(&timers, 3u, PSX_TIMER_CLOCK_SYSTEM,
                                      1u, &irq));
 
+
+    /* Timer 1 VBlank synchronization modes gate its HBlank clock. */
+    psx_timers_reset(&timers);
+    for (unsigned sync_mode = 0u; sync_mode < 4u; ++sync_mode) {
+        const uint16_t sync_config = (uint16_t)(
+            PSX_TIMER_MODE_SYNC_ENABLE |
+            (sync_mode << PSX_TIMER_MODE_SYNC_SHIFT) |
+            (1u << PSX_TIMER_MODE_CLOCK_SHIFT));
+        assert(psx_timers_set_sync_signal(&timers, 1u, false));
+        assert(psx_timers_write16(&timers,
+            PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE + 4u, sync_config));
+        if (sync_mode == 0u) {
+            assert(psx_timers_advance_clock(&timers, 1u,
+                PSX_TIMER_CLOCK_HBLANK, 3u, &irq));
+            assert(timers.timer[1].counter == 3u);
+            assert(psx_timers_set_sync_signal(&timers, 1u, true));
+            assert(psx_timers_advance_clock(&timers, 1u,
+                PSX_TIMER_CLOCK_HBLANK, 4u, &irq));
+            assert(timers.timer[1].counter == 3u);
+            assert(psx_timers_set_sync_signal(&timers, 1u, false));
+            assert(psx_timers_advance_clock(&timers, 1u,
+                PSX_TIMER_CLOCK_HBLANK, 1u, &irq));
+            assert(timers.timer[1].counter == 4u);
+        } else if (sync_mode == 1u) {
+            assert(psx_timers_advance_clock(&timers, 1u,
+                PSX_TIMER_CLOCK_HBLANK, 2u, &irq));
+            assert(psx_timers_set_sync_signal(&timers, 1u, true));
+            assert(timers.timer[1].counter == 0u);
+            assert(psx_timers_advance_clock(&timers, 1u,
+                PSX_TIMER_CLOCK_HBLANK, 2u, &irq));
+            assert(timers.timer[1].counter == 2u);
+            assert(psx_timers_set_sync_signal(&timers, 1u, false));
+            assert(psx_timers_set_sync_signal(&timers, 1u, true));
+            assert(timers.timer[1].counter == 0u);
+        } else if (sync_mode == 2u) {
+            assert(psx_timers_advance_clock(&timers, 1u,
+                PSX_TIMER_CLOCK_HBLANK, 2u, &irq));
+            assert(timers.timer[1].counter == 0u);
+            assert(psx_timers_set_sync_signal(&timers, 1u, true));
+            assert(psx_timers_advance_clock(&timers, 1u,
+                PSX_TIMER_CLOCK_HBLANK, 3u, &irq));
+            assert(timers.timer[1].counter == 3u);
+            assert(psx_timers_set_sync_signal(&timers, 1u, false));
+            assert(psx_timers_advance_clock(&timers, 1u,
+                PSX_TIMER_CLOCK_HBLANK, 2u, &irq));
+            assert(timers.timer[1].counter == 3u);
+        } else {
+            assert(psx_timers_advance_clock(&timers, 1u,
+                PSX_TIMER_CLOCK_HBLANK, 2u, &irq));
+            assert(timers.timer[1].counter == 0u);
+            assert(psx_timers_set_sync_signal(&timers, 1u, true));
+            assert(psx_timers_advance_clock(&timers, 1u,
+                PSX_TIMER_CLOCK_HBLANK, 3u, &irq));
+            assert(psx_timers_set_sync_signal(&timers, 1u, false));
+            assert(psx_timers_advance_clock(&timers, 1u,
+                PSX_TIMER_CLOCK_HBLANK, 2u, &irq));
+            assert(timers.timer[1].counter == 5u);
+        }
+    }
+
     assert(!psx_timers_advance(&timers, 3u, 1u));
     assert(!psx_timers_read16(&timers, PSX_TIMER_BASE_ADDR + 12u, &half));
     assert(!psx_timers_read32(&timers, PSX_TIMER_BASE_ADDR + 2u, &word));
