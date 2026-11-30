@@ -30,6 +30,11 @@ typedef struct {
     PsxSpu spu;
     PsxAudioBuffer audio_output;
     uint8_t timer2_div8_phase;
+    uint8_t gpu_dot_divider_phase;
+    uint8_t gpu_dot_divisor;
+    bool gpu_timing_initialized;
+    bool gpu_timing_pal;
+    uint32_t gpu_clock_phase;
     uint32_t gpu_scanline_cycle_phase;
     uint32_t cdrom_sector_cycle_phase;
     uint32_t spu_audio_cycle_phase;
@@ -42,12 +47,8 @@ typedef struct {
 /* Load SYSTEM.CNF's PS-X EXE and initialize CPU entry, GP and SP. */
 bool psx_machine_boot_from_iso(PsxMachine *machine, const PsxIso9660 *iso,
                                PsxBootConfig *config);
-/* Boots from a caller-owned 2048-byte-sector ISO image and mounts the same
- * image as CD-ROM media for subsequent guest reads. */
 bool psx_machine_boot_from_disc(PsxMachine *machine, const uint8_t *image,
                                 size_t image_size, PsxBootConfig *config);
-/* Boots directly from caller-owned CUE text and BIN bytes without expanding
- * raw sectors into a separate ISO buffer. Both inputs must remain alive. */
 bool psx_machine_boot_from_cue(PsxMachine *machine, const char *cue_text,
                                size_t cue_size, const uint8_t *bin_data,
                                size_t bin_size, PsxBootConfig *config);
@@ -58,21 +59,15 @@ bool psx_machine_init(PsxMachine *machine,
 void psx_machine_reset(PsxMachine *machine);
 void psx_machine_refresh_interrupts(PsxMachine *machine);
 bool psx_machine_interrupt_eligible(const PsxMachine *machine);
-/* Advance one GPU scanline, route its HBlank pulse to Timer1, and route
- * VBlank level transitions to IRQ0. */
+/* Advance one GPU scanline, route HBlank to Timer1 and VBlank to IRQ0. */
 bool psx_machine_timer_advance_clock(PsxMachine *machine, unsigned timer,
                                      PsxTimerClock clock, uint32_t ticks);
-/* Advance the shared system-clock domain, including the raster line scheduler.
- * Timer2's /8 source and GPU scanline phase retain fractional cycles. */
+/* Advance shared system cycles, including GPU raster and dot-clock timers. */
 bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles);
-/* Advance the next CD-ROM sector event after the current sector is drained. */
 bool psx_machine_cdrom_advance_sector(PsxMachine *machine);
 bool psx_machine_video_advance_scanline(PsxMachine *machine,
                                         PsxGpuVideoState *state);
 bool psx_machine_step(PsxMachine *machine);
-/* Render SPU PCM into the bounded machine output queue; read it via read_audio.
- * The shared system clock also schedules 44.1 kHz output automatically.
- */
 bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
                               size_t *frames_queued);
 size_t psx_machine_read_audio(PsxMachine *machine, int16_t *interleaved_stereo,
