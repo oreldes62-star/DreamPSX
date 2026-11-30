@@ -100,6 +100,11 @@ void psx_machine_reset(PsxMachine *machine)
     psx_spu_reset(&machine->spu);
     psx_audio_buffer_reset(&machine->audio_output);
     machine->timer2_div8_phase = 0u;
+    machine->gpu_dot_divider_phase = 0u;
+    machine->gpu_dot_divisor = 0u;
+    machine->gpu_timing_initialized = false;
+    machine->gpu_timing_pal = false;
+    machine->gpu_clock_phase = 0u;
     machine->gpu_scanline_cycle_phase = 0u;
     machine->cdrom_sector_cycle_phase = 0u;
     machine->spu_audio_cycle_phase = 0u;
@@ -171,8 +176,24 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
         return false;
 
     while (remaining != 0u) {
-        const bool pal = (machine->gpu.display.mode & (1u << 3u)) != 0u;
+        const unsigned mode = machine->gpu.display.mode;
+        const bool pal = (mode & (1u << 3u)) != 0u;
         const uint32_t line_period = pal ? 2169u : 2153u;
+        static const uint8_t dot_divisors[5] = {10u, 8u, 5u, 4u, 7u};
+        const unsigned hres_index = (mode & (1u << 6u)) != 0u ?
+                                    4u : (mode & 3u);
+        const uint8_t dot_divisor = dot_divisors[hres_index];
+        const uint32_t gpu_clocks_per_line = pal ? 3406u : 3413u;
+        if (!machine->gpu_timing_initialized ||
+            machine->gpu_timing_pal != pal) {
+            machine->gpu_clock_phase = 0u;
+            machine->gpu_timing_pal = pal;
+            machine->gpu_timing_initialized = true;
+        }
+        if (machine->gpu_dot_divisor != dot_divisor) {
+            machine->gpu_dot_divider_phase = 0u;
+            machine->gpu_dot_divisor = dot_divisor;
+        }
         if (machine->gpu_scanline_cycle_phase >= line_period) {
             PsxGpuVideoState video;
             machine->gpu_scanline_cycle_phase = 0u;
@@ -194,6 +215,30 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
             if (!psx_machine_timer_advance_clock(machine, timer,
                                                   PSX_TIMER_CLOCK_SYSTEM,
                                                   step))
+                return false;
+        }
+
+        /* Convert master-clock cycles to GPU clocks with a rational
+         * per-line ratio. The remainder is retained across CPU instruction
+         * slices, then divided by the active horizontal-resolution divisor
+         * to produce Timer 0 dot-clock ticks. */
+        {
+            const uint64_t gpu_accumulated =
+                (uint64_t)machine->gpu_clock_phase +
+                (uint64_t)step * (uint64_t)gpu_clocks_per_line;
+            const uint32_t gpu_ticks =
+                (uint32_t)(gpu_accumulated / line_period);
+            machine->gpu_clock_phase =
+                (uint32_t)(gpu_accumulated % line_period);
+            const uint64_t dot_accumulated =
+                (uint64_t)machine->gpu_dot_divider_phase + gpu_ticks;
+            const uint32_t dot_ticks =
+                (uint32_t)(dot_accumulated / dot_divisor);
+            machine->gpu_dot_divider_phase =
+                (uint8_t)(dot_accumulated % dot_divisor);
+            if (dot_ticks != 0u &&
+                !psx_machine_timer_advance_clock(machine, 0u,
+                    PSX_TIMER_CLOCK_DOT, dot_ticks))
                 return false;
         }
 
