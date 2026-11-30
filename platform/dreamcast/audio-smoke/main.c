@@ -390,6 +390,16 @@ static bool run_gpu_textured_triangle_mmio_smoke_test(void)
     static const uint32_t program[] = {
         0x3c081f80u, /* LUI t0, 0x1f80 */
         0x35081810u, /* ORI t0, t0, 0x1810: GP0 */
+        0x3c09a000u, /* LUI t1, 0xa000: upload one texture pixel */
+        0xad090000u, /* SW t1, 0(t0): GP0(A0h) */
+        0x3c090001u, /* LUI t1, 1: transfer Y = 1 */
+        0x35290001u, /* ORI t1, t1, 1: transfer X = 1 */
+        0xad090000u, /* SW t1, 0(t0): transfer origin */
+        0x3c090001u, /* LUI t1, 1: transfer height = 1 */
+        0x35290001u, /* ORI t1, t1, 1: transfer width = 1 */
+        0xad090000u, /* SW t1, 0(t0): transfer dimensions */
+        0x24094210u, /* ADDIU t1, zero, 0x4210: RGB555 texture */
+        0xad090000u, /* SW t1, 0(t0): upload texture pixel */
         0x3c092500u, /* LUI t1, 0x2500: raw textured triangle */
         0xad090000u, /* SW t1, 0(t0): command */
         0x3c0901c2u, /* LUI t1, 0x01c2: y = 450 */
@@ -412,7 +422,6 @@ static bool run_gpu_textured_triangle_mmio_smoke_test(void)
     uint16_t sampled = 0u;
 
     psx_machine_reset(&psx_machine);
-    psx_machine.gpu.vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x4210u;
     for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
         if (!psx_memory_write32(&psx_machine.memory,
                                 (uint32_t)(i * sizeof(uint32_t)), program[i]))
