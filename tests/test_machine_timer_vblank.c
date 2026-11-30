@@ -99,6 +99,36 @@ int main(void)
         assert(chunked == bulk);
     }
 
+
+    /* Timer 0 receives the resolution-dependent GPU dot clock. One NTSC
+     * line is 3413 GPU clocks: /10 yields 341 dots, /8 yields 426.
+     * Splitting the master-clock interval must not change the result. */
+    psx_machine_reset(&machine);
+    assert(psx_gpu_gp1_write(&machine.gpu, 0x08000000u));
+    assert(psx_timers_write16(&machine.timers,
+        PSX_TIMER_BASE_ADDR + 4u,
+        (uint16_t)(1u << PSX_TIMER_MODE_CLOCK_SHIFT)));
+    assert(psx_machine_advance_system_cycles(&machine, 1u));
+    assert(psx_machine_advance_system_cycles(&machine, 1000u));
+    assert(psx_machine_advance_system_cycles(&machine, 1152u));
+    {
+        uint16_t dot_count = 0u;
+        assert(psx_timers_read16(&machine.timers,
+            PSX_TIMER_BASE_ADDR, &dot_count));
+        assert(dot_count == 341u);
+    }
+
+    /* Switching to 320-pixel mode selects the /8 dot divider. */
+    assert(psx_gpu_gp1_write(&machine.gpu, 0x08000001u));
+    assert(psx_timers_write16(&machine.timers, PSX_TIMER_BASE_ADDR, 0u));
+    assert(psx_machine_advance_system_cycles(&machine, 2153u));
+    {
+        uint16_t dot_count = 0u;
+        assert(psx_timers_read16(&machine.timers,
+            PSX_TIMER_BASE_ADDR, &dot_count));
+        assert(dot_count == 426u);
+    }
+
     free(vram);
     free(bios);
     free(ram);
