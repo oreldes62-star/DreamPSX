@@ -64,6 +64,36 @@ static bool run_branch_delay_smoke_test(void)
            psx_machine.cpu.pc == 12u;
 }
 
+/* Run a small PS1 program through the shared CPU/device scheduler. */
+static bool run_machine_loop_smoke_test(void)
+{
+    static const uint32_t program[] = {
+        0x24080000u, /* ADDIU t0, zero, 0 */
+        0x24090010u, /* ADDIU t1, zero, 16 */
+        0x25080001u, /* loop: ADDIU t0, t0, 1 */
+        0x1509fffeu, /* BNE t0, t1, loop */
+        0x00000000u, /* branch delay slot: NOP */
+        0x240a002au  /* ADDIU t2, zero, 42 */
+    };
+
+    psx_machine_reset(&psx_machine);
+    for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
+        if (!psx_memory_write32(&psx_machine.memory,
+                                (uint32_t)(i * sizeof(uint32_t)), program[i]))
+            return false;
+    }
+
+    psx_machine.cpu.pc = 0u;
+    psx_machine.cpu.next_pc = 4u;
+    for (unsigned step = 0u; step < 64u; ++step) {
+        if (!psx_machine_step(&psx_machine)) return false;
+        if (psx_cpu_read_gpr(&psx_machine.cpu, 10u) == 42u)
+            return psx_cpu_read_gpr(&psx_machine.cpu, 8u) == 16u &&
+                   psx_machine.cpu.pc == 24u;
+    }
+    return false;
+}
+
 static void generate_tone(int16_t *samples, size_t frames, uint32_t *phase)
 {
     size_t i;
@@ -113,6 +143,12 @@ int main(int argc, char **argv)
         return 1;
     }
     printf("R3000A branch delay-slot smoke test passed\n");
+
+    if (!run_machine_loop_smoke_test()) {
+        printf("ERROR: PS1 machine loop smoke test failed\\n");
+        return 1;
+    }
+    printf("PS1 machine loop smoke test passed (16 loop iterations)\\n");
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
                                           &psx_machine.audio_output)) {
