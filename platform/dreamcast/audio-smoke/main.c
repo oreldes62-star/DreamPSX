@@ -81,10 +81,10 @@ int main(int argc, char **argv)
     printf("PS1 machine core initialized (CPU, GPU, DMA, CD-ROM, SPU)\n");
 
     if (!run_cpu_smoke_test()) {
-        printf("ERROR: R3000A CPU execution smoke test failed\\n");
+        printf("ERROR: R3000A CPU execution smoke test failed\n");
         return 1;
     }
-    printf("R3000A CPU smoke test passed (ADDIU result = 42)\\n");
+    printf("R3000A CPU smoke test passed (ADDIU result = 42)\n");
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
                                           &psx_machine.audio_output)) {
