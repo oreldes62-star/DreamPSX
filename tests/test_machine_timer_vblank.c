@@ -135,6 +135,37 @@ int main(void)
         }
     }
 
+
+    /* Timer 1 HBlank clock fires at GP1(06h)'s horizontal end, not at
+     * the end of the full scanline. Default NTSC end=0xC00 maps to
+     * master cycle 1938 of the 2153-cycle line. */
+    psx_machine_reset(&machine);
+    assert(psx_gpu_gp1_write(&machine.gpu, 0x08000000u));
+    assert(psx_timers_write16(&machine.timers,
+        PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE + 4u,
+        (uint16_t)(1u << PSX_TIMER_MODE_CLOCK_SHIFT)));
+    assert(psx_machine_advance_system_cycles(&machine, 1937u));
+    {
+        uint16_t hblank_count = 0u;
+        assert(psx_timers_read16(&machine.timers,
+            PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE, &hblank_count));
+        assert(hblank_count == 0u);
+    }
+    assert(psx_machine_advance_system_cycles(&machine, 1u));
+    {
+        uint16_t hblank_count = 0u;
+        assert(psx_timers_read16(&machine.timers,
+            PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE, &hblank_count));
+        assert(hblank_count == 1u);
+    }
+    assert(psx_machine_advance_system_cycles(&machine, 2153u - 1938u));
+    {
+        uint16_t hblank_count = 0u;
+        assert(psx_timers_read16(&machine.timers,
+            PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE, &hblank_count));
+        assert(hblank_count == 1u);
+    }
+
     free(vram);
     free(bios);
     free(ram);
