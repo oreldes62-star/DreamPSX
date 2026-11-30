@@ -14,6 +14,8 @@
 #define PSX_TIMER_MODE_IRQ_TARGET (1u << 4)
 #define PSX_TIMER_MODE_IRQ_OVERFLOW (1u << 5)
 #define PSX_TIMER_MODE_IRQ_REPEAT (1u << 6)
+#define PSX_TIMER_MODE_SYNC_ENABLE (1u << 0)
+#define PSX_TIMER_MODE_SYNC_SHIFT 1u
 #define PSX_TIMER_MODE_CLOCK_SHIFT 8u
 
 typedef enum {
@@ -23,12 +25,13 @@ typedef enum {
     PSX_TIMER_CLOCK_SYSTEM_DIV8 = 3
 } PsxTimerClock;
 
-
 typedef struct {
     uint16_t counter;
     uint16_t mode;
     uint16_t target;
     bool irq_fired;
+    bool sync_signal_active;
+    bool sync_started;
 } PsxTimer;
 
 typedef struct {
@@ -44,10 +47,10 @@ bool psx_timers_write16(PsxTimers *timers, uint32_t address,
                         uint16_t value);
 bool psx_timers_write32(PsxTimers *timers, uint32_t address,
                         uint32_t value);
-/* Advance one selected counter by external clock ticks. Clock-source
- * selection, synchronization and IRQ generation are intentionally separate
- * follow-up work; this primitive is deterministic and host-testable.
- */
+/* Synchronization input: Timer 1 is driven by the GPU VBlank level. */
+bool psx_timers_set_sync_signal(PsxTimers *timers, unsigned timer,
+                                bool active);
+/* Advance one selected counter by external clock ticks. */
 bool psx_timers_advance(PsxTimers *timers, unsigned timer,
                         uint32_t ticks);
 /* Advance only when the supplied clock matches the timer's selected source.
