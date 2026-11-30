@@ -79,6 +79,36 @@ static bool run_branch_delay_smoke_test(void)
            psx_machine.cpu.pc == 12u;
 }
 
+/* Exercise CPU SW/LW through the mapped bus, including the load delay. */
+static bool run_ram_bus_smoke_test(void)
+{
+    static const uint32_t program[] = {
+        0x24080100u, /* ADDIU t0, zero, 0x100 */
+        0x24091234u, /* ADDIU t1, zero, 0x1234 */
+        0xad090000u, /* SW t1, 0(t0) */
+        0x8d0a0000u, /* LW t2, 0(t0) */
+        0x240b002au  /* ADDIU t3, zero, 42: load-delay interlock */
+    };
+    uint32_t stored = 0u;
+
+    psx_machine_reset(&psx_machine);
+    for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
+        if (!psx_memory_write32(&psx_machine.memory,
+                                (uint32_t)(i * sizeof(uint32_t)), program[i]))
+            return false;
+    }
+    psx_machine.cpu.pc = 0u;
+    psx_machine.cpu.next_pc = 4u;
+    for (size_t i = 0u; i < sizeof(program) / sizeof(program[0]); ++i) {
+        if (!psx_machine_step(&psx_machine)) return false;
+    }
+    if (!psx_bus_read32(&psx_machine.bus, 0x80000100u, &stored))
+        return false;
+    return stored == 0x1234u &&
+           psx_cpu_read_gpr(&psx_machine.cpu, 10u) == 0x1234u &&
+           psx_cpu_read_gpr(&psx_machine.cpu, 11u) == 42u;
+}
+
 /* Run a small PS1 program through the shared CPU/device scheduler. */
 static bool run_machine_loop_smoke_test(void)
 {
@@ -170,6 +200,12 @@ int main(int argc, char **argv)
         return 1;
     }
     printf("PS1 machine loop smoke test passed (16 loop iterations)\n");
+
+    if (!run_ram_bus_smoke_test()) {
+        printf("ERROR: PS1 RAM bus SW/LW smoke test failed\n");
+        return 1;
+    }
+    printf("PS1 RAM bus smoke test passed (SW/LW + load delay)\n");
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
                                           &psx_machine.audio_output)) {
