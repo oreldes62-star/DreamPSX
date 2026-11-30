@@ -401,7 +401,7 @@ int main(void)
 
     /* Modulated 4-bit CLUT triangle: palette white becomes red. */
     vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0010u; /* U=1 selects nibble 1. */
-    vram[30u * PSX_GPU_VRAM_WIDTH + 5u] = 0x7fffu;
+    vram[30u * PSX_GPU_VRAM_WIDTH + 1u] = 0x7fffu;
     assert(psx_gpu_gp0_write(&gpu, 0x240000ffu));
     assert(psx_gpu_gp0_write(&gpu, 920u | (300u << 16u)));
     assert(psx_gpu_gp0_write(&gpu,
