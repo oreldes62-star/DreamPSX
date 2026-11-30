@@ -350,18 +350,19 @@ static bool run_gpu_gouraud_triangle_mmio_smoke_test(void)
         0x3c092000u, /* LUI t1, 0x2000 */
         0x352900ffu, /* ORI t1, t1, 0x00ff: red vertex 0 */
         0xad090000u, /* SW t1, 0(t0): Gouraud triangle command */
-        0x24090064u, /* ADDIU t1, zero, 100 */
+        0x3c090064u, /* LUI t1, 0x0064: y = 100 */
+        0x35290064u, /* ORI t1, t1, 100: x = 100 */
         0xad090000u, /* SW t1, 0(t0): vertex 0 (100,100) */
         0x3c090000u, /* LUI t1, 0: green vertex 1 */
         0x3529ff00u, /* ORI t1, t1, 0xff00 */
         0xad090000u, /* SW t1, 0(t0): color 1 */
-        0x24090068u, /* ADDIU t1, zero, 104 */
-        0x35290064u, /* ORI t1, t1, 100 */
+        0x3c090064u, /* LUI t1, 0x0064: y = 100 */
+        0x35290068u, /* ORI t1, t1, 104: x = 104 */
         0xad090000u, /* SW t1, 0(t0): vertex 1 (104,100) */
         0x3c0900ffu, /* LUI t1, 0x00ff: blue vertex 2 */
         0x35290000u, /* ORI t1, t1, 0 */
         0xad090000u, /* SW t1, 0(t0): color 2 */
-        0x3c090064u, /* LUI t1, 0x0064: y = 100 */
+        0x3c090068u, /* LUI t1, 0x0068: y = 104 */
         0x35290064u, /* ORI t1, t1, 100: x = 100 */
         0xad090000u  /* SW t1, 0(t0): vertex 2 (100,104) */
     };
