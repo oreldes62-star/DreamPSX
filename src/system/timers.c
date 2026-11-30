@@ -22,6 +22,8 @@ void psx_timers_reset(PsxTimers *timers)
         timers->timer[i].mode = 0u;
         timers->timer[i].target = 0u;
         timers->timer[i].irq_fired = false;
+        timers->timer[i].sync_signal_active = false;
+        timers->timer[i].sync_started = false;
     }
 }
 
@@ -68,6 +70,7 @@ bool psx_timers_write16(PsxTimers *timers, uint32_t address,
         timer->counter = 0u;
         timer->mode = (uint16_t)(value & 0x03ffu);
         timer->irq_fired = false;
+        timer->sync_started = false;
     } else {
         timer->target = value;
     }
@@ -79,6 +82,39 @@ bool psx_timers_write32(PsxTimers *timers, uint32_t address,
 {
     if ((address & 3u) != 0u) return false;
     return psx_timers_write16(timers, address, (uint16_t)value);
+}
+
+bool psx_timers_set_sync_signal(PsxTimers *timers, unsigned index,
+                                bool active)
+{
+    if (!timers || index >= PSX_TIMER_COUNT) return false;
+    PsxTimer *timer = &timers->timer[index];
+    const bool rising = !timer->sync_signal_active && active;
+    timer->sync_signal_active = active;
+    if (rising && (timer->mode & PSX_TIMER_MODE_SYNC_ENABLE) != 0u) {
+        const unsigned sync_mode =
+            (timer->mode >> PSX_TIMER_MODE_SYNC_SHIFT) & 3u;
+        if (sync_mode == 1u || sync_mode == 2u)
+            timer->counter = 0u;
+        if (sync_mode == 3u)
+            timer->sync_started = true;
+    }
+    return true;
+}
+
+static bool timer_sync_allows_ticks(const PsxTimer *timer)
+{
+    if ((timer->mode & PSX_TIMER_MODE_SYNC_ENABLE) == 0u)
+        return true;
+    const unsigned sync_mode =
+        (timer->mode >> PSX_TIMER_MODE_SYNC_SHIFT) & 3u;
+    switch (sync_mode) {
+    case 0u: return !timer->sync_signal_active;
+    case 1u: return true;
+    case 2u: return timer->sync_signal_active;
+    case 3u: return timer->sync_started;
+    default: return true;
+    }
 }
 
 bool psx_timers_advance(PsxTimers *timers, unsigned index,
@@ -119,7 +155,9 @@ bool psx_timers_advance_clock(PsxTimers *timers, unsigned index,
         return false;
     if (irq_sources) *irq_sources = 0u;
     PsxTimer *timer = &timers->timer[index];
-    if (selected_clock(index, timer->mode) != clock) return true;
+    if (selected_clock(index, timer->mode) != clock ||
+        !timer_sync_allows_ticks(timer))
+        return true;
 
     while (ticks-- != 0u) {
         const uint16_t previous = timer->counter;
