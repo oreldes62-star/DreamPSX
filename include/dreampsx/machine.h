@@ -42,6 +42,7 @@ typedef struct {
     uint32_t gpu_scanline_cycle_phase;
     uint32_t cdrom_sector_cycle_phase;
     uint32_t spu_audio_cycle_phase;
+    uint64_t elapsed_system_cycles;
     uint32_t cop0_status;
     uint32_t cop0_cause;
     uint32_t cop0_epc;
