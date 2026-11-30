@@ -191,6 +191,38 @@ int main(void)
         assert(hblank_count == 1u);
     }
 
+    /* PAL uses a different GPU/master-clock ratio. The same GP1(06h)
+     * horizontal end must therefore land at cycle 1305, with no early
+     * Timer 1 edge and no duplicate pulse at the end of the line. */
+    psx_machine_reset(&machine);
+    assert(psx_gpu_gp1_write(&machine.gpu,
+        0x06000000u | (0x800u << 12u) | 0x200u));
+    assert(psx_gpu_gp1_write(&machine.gpu, 0x08000008u));
+    assert(psx_timers_write16(&machine.timers,
+        PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE + 4u,
+        (uint16_t)(1u << PSX_TIMER_MODE_CLOCK_SHIFT)));
+    assert(psx_machine_advance_system_cycles(&machine, 1304u));
+    {
+        uint16_t hblank_count = 0u;
+        assert(psx_timers_read16(&machine.timers,
+            PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE, &hblank_count));
+        assert(hblank_count == 0u);
+    }
+    assert(psx_machine_advance_system_cycles(&machine, 1u));
+    {
+        uint16_t hblank_count = 0u;
+        assert(psx_timers_read16(&machine.timers,
+            PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE, &hblank_count));
+        assert(hblank_count == 1u);
+    }
+    assert(psx_machine_advance_system_cycles(&machine, 2169u - 1305u));
+    {
+        uint16_t hblank_count = 0u;
+        assert(psx_timers_read16(&machine.timers,
+            PSX_TIMER_BASE_ADDR + PSX_TIMER_STRIDE, &hblank_count));
+        assert(hblank_count == 1u);
+    }
+
     free(vram);
     free(bios);
     free(ram);
