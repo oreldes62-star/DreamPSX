@@ -633,7 +633,8 @@ int main(void)
                                (8u << 16u))); /* lw t0,0(t1) */
         machine.cpu.next_pc = PSX_SCRATCH_BASE + 8u;
         assert(psx_machine_step(&machine));
-        assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 0x12345678u);
+        assert(machine.cpu.load_delay_pending);
+        assert(machine.cpu.load_delay_value == 0x12345678u);
         assert(machine.dma.chopping_dma_cycles_remaining == 5u);
 
         /* Return to main RAM: execution must wait for the remaining DMA
