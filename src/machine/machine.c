@@ -367,6 +367,16 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
 
         machine->gpu_scanline_cycle_phase += step;
         remaining -= step;
+
+        /* SIO0 shifts controller bytes on the PS1 master clock. Its /ACK
+         * event is routed to IRQ7 only when the emulated byte has completed. */
+        if (!psx_sio0_advance_cycles(&machine->sio, step))
+            return false;
+        if (psx_sio0_take_irq_event(&machine->sio)) {
+            psx_irq_set_line(&machine->irq, 7u, true);
+            psx_irq_set_line(&machine->irq, 7u, false);
+            psx_machine_refresh_interrupts(machine);
+        }
         if (machine->gpu_scanline_cycle_phase >= line_period) {
             PsxGpuVideoState video;
             machine->gpu_scanline_cycle_phase = 0u;
