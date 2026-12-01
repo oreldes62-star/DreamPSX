@@ -94,6 +94,18 @@ int main(void)
     assert(!machine.sio.selected);
     assert(machine.sio.protocol_phase == 0u);
 
+    /* INTRST resets serial registers while preserving external pad buttons. */
+    assert(psx_bus_write16(&machine.bus, SIO0_DR + 0x08u, 0xffffu));
+    assert(psx_bus_write16(&machine.bus, SIO0_DR + 0x0eu, 0x1234u));
+    assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x0040u));
+    assert(psx_bus_read16(&machine.bus, SIO0_DR + 0x08u, &value16));
+    assert(value16 == 0x000du);
+    assert(psx_bus_read16(&machine.bus, SIO0_DR + 0x0eu, &value16));
+    assert(value16 == 0x0088u);
+    assert(machine.sio.buttons == 0xffefu);
+    assert(psx_bus_read32(&machine.bus, SIO0_SR, &status));
+    assert(status == 0x00000005u);
+
     puts("SIO0 digital controller protocol tests passed");
     return 0;
 }
