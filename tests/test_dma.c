@@ -224,6 +224,63 @@ int main(void)
     assert(psx_dma_read32(&dma, PSX_DMA_DPCR_ADDR, &value));
     assert(value == 0x07654321u);
 
+    /* CD-ROM DMA3: transfer one complete ReadN sector into main RAM. */
+    {
+        PsxDmaController cd_dma = {0};
+        PsxCdrom cdrom = {0};
+        PsxMemory memory = {0};
+        static uint8_t ram[PSX_RAM_SIZE];
+        static uint8_t bios[PSX_BIOS_SIZE];
+        static uint8_t iso[PSX_CDROM_SECTOR_SIZE];
+        uint32_t word = 0u;
+
+        for (unsigned i = 0u; i < sizeof(iso); ++i)
+            iso[i] = (uint8_t)(i * 13u + 7u);
+
+        assert(psx_dma_init(&cd_dma));
+        assert(psx_cdrom_init(&cdrom));
+        assert(psx_memory_init(&memory, ram, sizeof(ram),
+                               bios, sizeof(bios)));
+        assert(psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso)));
+
+        /* ReadN LBA 0 (00:02:00), then enable the data FIFO request. */
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 2u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+        assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 2u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
+
+        /* DMA3 must be enabled in DPCR and force-started in burst mode. */
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_DPCR_ADDR,
+                               cd_dma.dpcr | (1u << 15u)));
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x30u, 0x100u));
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x34u, 512u));
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x38u,
+                               (1u << 24u) | (1u << 28u)));
+        assert(psx_dma_execute_cdrom(&cd_dma, &memory, &cdrom));
+        assert(cdrom.data_count == 0u);
+        assert(psx_dma_cdrom_words_transferred(&cd_dma) == 512u);
+        assert(psx_dma_data_words_transferred(&cd_dma) == 512u);
+        assert(psx_memory_read32(&memory, 0x100u, &word));
+        assert(word == ((uint32_t)iso[0] | ((uint32_t)iso[1] << 8u) |
+                        ((uint32_t)iso[2] << 16u) |
+                        ((uint32_t)iso[3] << 24u)));
+        assert(psx_memory_read32(&memory, 0x8fcu, &word));
+        assert(word == ((uint32_t)iso[2044] |
+                        ((uint32_t)iso[2045] << 8u) |
+                        ((uint32_t)iso[2046] << 16u) |
+                        ((uint32_t)iso[2047] << 24u)));
+        assert((cd_dma.dicr & (1u << 27u)) != 0u);
+        assert((cd_dma.channel[3].chcr & (1u << 24u)) == 0u);
+
+        psx_cdrom_unmount(&cdrom);
+    }
+
     puts("dma register tests passed");
     return 0;
 }
