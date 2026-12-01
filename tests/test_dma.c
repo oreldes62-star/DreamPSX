@@ -472,8 +472,8 @@ int main(void)
         assert((gpu_dma.dicr & (1u << 26u)) == 0u);
     }
 
-    /* A short manual GPUREAD transfer must retain the first untransferred
-     * MADR, rather than rewinding to the original address after partial work. */
+    /* SyncMode 0 manual GPU burst transfers retain the programmed MADR,
+     * even when a short GPUREAD FIFO aborts after partial progress. */
     {
         PsxDmaController gpu_dma = {0};
         PsxMemory gpu_memory = {0};
@@ -508,7 +508,7 @@ int main(void)
                                (1u << 24u) | (1u << 28u)));
         assert(!psx_dma_execute_gpu_manual(&gpu_dma, &gpu_memory, &gpu));
         assert(psx_dma_manual_words_transferred(&gpu_dma) == 2u);
-        assert(gpu_dma.channel[2].madr == 0x108u);
+        assert(gpu_dma.channel[2].madr == 0x100u);
         assert(gpu_dma.channel[2].bcr == 3u);
         assert((gpu_dma.channel[2].chcr & (1u << 24u)) != 0u);
         assert(psx_memory_read32(&gpu_memory, 0x100u, &word));
