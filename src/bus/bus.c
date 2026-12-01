@@ -46,7 +46,52 @@ bool psx_bus_init(PsxBus *bus, PsxMemory *memory, PsxIrqController *irq,
     bus->timers = timers;
     bus->dma = NULL;
     bus->cdrom = NULL;
+    bus->spu = NULL;
+    bus->write_queue_count = 0u;
     bus->initialized = true;
+    return true;
+}
+
+bool psx_bus_write_queue_full(const PsxBus *bus)
+{
+    return bus && bus->write_queue_count >= PSX_BUS_WRITE_QUEUE_CAPACITY;
+}
+
+static bool psx_bus_queue_main_ram_write(PsxBus *bus, uint32_t address,
+                                         uint32_t value, uint8_t width)
+{
+    PsxBusQueuedWrite *entry;
+    if (!bus || !bus->dma || !bus->dma->chopping_in_progress ||
+        bus->dma->chopping_dma_cycles_remaining == 0u ||
+        address >= PSX_RAM_MIRROR_END)
+        return false;
+    if (psx_bus_write_queue_full(bus)) return false;
+    entry = &bus->write_queue[bus->write_queue_count++];
+    entry->address = address;
+    entry->value = value;
+    entry->width = width;
+    return true;
+}
+
+bool psx_bus_drain_write_queue(PsxBus *bus)
+{
+    unsigned i;
+    if (!bus || !bus->initialized) return false;
+    for (i = 0u; i < bus->write_queue_count; ++i) {
+        const PsxBusQueuedWrite *entry = &bus->write_queue[i];
+        bool ok;
+        if (entry->width == 1u)
+            ok = psx_memory_write8(bus->memory, entry->address,
+                                   (uint8_t)entry->value);
+        else if (entry->width == 2u)
+            ok = psx_memory_write16(bus->memory, entry->address,
+                                    (uint16_t)entry->value);
+        else
+            ok = psx_memory_write32(bus->memory, entry->address,
+                                    entry->value);
+        if (!ok) return false;
+    }
+    bus->write_queue_count = 0u;
     return true;
 }
 
@@ -115,6 +160,10 @@ bool psx_bus_write8(PsxBus *bus, uint32_t address, uint8_t value)
 {
     if (!bus || !bus->initialized) return false;
     address = physical_address(address);
+    if (bus->dma && bus->dma->chopping_in_progress &&
+        bus->dma->chopping_dma_cycles_remaining != 0u &&
+        address < PSX_RAM_MIRROR_END)
+        return psx_bus_queue_main_ram_write(bus, address, value, 1u);
     if (bus->cdrom && psx_cdrom_write8(bus->cdrom, address, value)) {
         psx_irq_set_line(bus->irq, 2u, psx_cdrom_irq_output(bus->cdrom));
         return true;
@@ -128,6 +177,10 @@ bool psx_bus_write16(PsxBus *bus, uint32_t address, uint16_t value)
 {
     if (!bus || !bus->initialized) return false;
     address = physical_address(address);
+    if (bus->dma && bus->dma->chopping_in_progress &&
+        bus->dma->chopping_dma_cycles_remaining != 0u &&
+        address < PSX_RAM_MIRROR_END)
+        return psx_bus_queue_main_ram_write(bus, address, value, 2u);
     if (bus->spu && psx_spu_write16(bus->spu, address, value)) return true;
     if (psx_irq_mmio_write16(bus->irq, address, value)) return true;
     if (psx_timers_write16(bus->timers, address, value)) return true;
@@ -217,6 +270,9 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
             }
             cpu_cycles -= dma->chopping_dma_cycles_remaining;
             dma->chopping_dma_cycles_remaining = 0u;
+            /* DMA releases the main RAM bus between chopped windows. Commit
+             * queued CPU stores in order before another DMA burst can start. */
+            if (!psx_bus_drain_write_queue(bus)) return false;
             if (dma->chopping_completion_pending) {
                 dma->chopping_completion_pending = false;
                 dma->chopping_in_progress = false;
@@ -273,6 +329,10 @@ bool psx_bus_write32(PsxBus *bus, uint32_t address, uint32_t value)
 {
     if (!bus || !bus->initialized) return false;
     address = physical_address(address);
+    if (bus->dma && bus->dma->chopping_in_progress &&
+        bus->dma->chopping_dma_cycles_remaining != 0u &&
+        address < PSX_RAM_MIRROR_END)
+        return psx_bus_queue_main_ram_write(bus, address, value, 4u);
     if (bus->dma && psx_dma_write32(bus->dma, address, value)) {
         bool transfer_ok = true;
         /* Re-arbitrate after any channel is armed or DPCR is changed. */
