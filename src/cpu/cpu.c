@@ -348,7 +348,7 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
         }
     }
     starts_another_read = data_access_cycles != 0u;
-    if (cpu->memory_transaction.active && !was_delay_slot) {
+    if (cpu->memory_transaction.active && !previous_load_pending) {
         const uint32_t sources =
             psx_cpu_instruction_gpr_sources(instruction);
         const uint8_t destination =
@@ -802,8 +802,7 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
         psx_cpu_memory_transaction_begin(&cpu->memory_transaction,
                                           data_access_cycles);
         cpu->memory_transaction.destination_register =
-            (is_load && write_result && current_register != 0u)
-                ? (uint8_t)current_register : 0u;
+            is_load ? psx_cpu_instruction_gpr_destination(instruction) : 0u;
     }
     cpu->gpr[0] = 0u;
     return PSX_CPU_STEP_OK;
