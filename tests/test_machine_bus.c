@@ -611,12 +611,24 @@ int main(void)
         assert(machine.dma.channel[2].madr == 0x1004u);
         assert(machine.dma.channel[2].bcr == 2u);
         assert((machine.dma.channel[2].chcr & (1u << 24u)) != 0u);
-        machine.cpu.pc = 0x200u;
-        machine.cpu.next_pc = 0x204u;
-
+        /* Scratchpad-resident code can execute while the external bus is
+         * owned by DMA; this ADDIU must retire without waiting for the window. */
+        assert(psx_bus_write32(&machine.bus, PSX_SCRATCH_BASE,
+                               0x24080001u)); /* addiu t0,zero,1 */
+        machine.cpu.memory_transaction.active = false;
+        machine.cpu.pc = PSX_SCRATCH_BASE;
+        machine.cpu.next_pc = PSX_SCRATCH_BASE + 4u;
         assert(machine.dma.chopping_dma_cycles_remaining == 7u);
         assert(psx_machine_step(&machine));
-        assert(machine.cpu.pc == 0x200u);
+        assert(machine.cpu.pc == PSX_SCRATCH_BASE + 4u);
+        assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 1u);
+        assert(machine.dma.chopping_dma_cycles_remaining == 6u);
+
+        /* Return to main RAM: execution must wait for the remaining DMA
+         * clocks, after which the configured CPU window becomes available. */
+        machine.cpu.pc = 0x200u;
+        machine.cpu.next_pc = 0x204u;
+        assert(psx_machine_advance_system_cycles(&machine, 6u));
         assert(machine.dma.chopping_dma_cycles_remaining == 0u);
         assert(machine.dma.chopping_cpu_cycles_remaining == 2u);
         assert(psx_machine_advance_system_cycles(&machine, 1u));
