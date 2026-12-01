@@ -27,6 +27,8 @@ bool psx_bus_init(PsxBus *bus, PsxMemory *memory, PsxIrqController *irq,
                   PsxGpu *gpu, PsxTimers *timers);
 void psx_bus_attach_dma(PsxBus *bus, PsxDmaController *dma);
 void psx_bus_attach_cdrom(PsxBus *bus, PsxCdrom *cdrom);
+/* Advance the CPU-owned gaps between active chopped DMA windows. */
+bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles);
 /* Measured baseline CPU load cost in R3000A cycles, including issue:
  * scratchpad=1, on-die I/O=5, main RAM=7, BIOS=27 (default timing).
  * Returns 0 for unmapped regions. BIOS timing-register overrides and
