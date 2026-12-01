@@ -377,6 +377,7 @@ int main(void)
     {
         PsxDmaController dma = {0};
         PsxCdrom cdrom = {0};
+        PsxDmaTransferEvent event = {0};
         static uint8_t iso[PSX_CDROM_SECTOR_SIZE];
         uint16_t stat = 0u;
         uint32_t dicr = 0u;
