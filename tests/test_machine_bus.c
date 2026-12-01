@@ -659,6 +659,9 @@ int main(void)
         assert(psx_bus_write32(&machine.bus, 0x2008u, 0x22222222u));
         assert(psx_bus_write32(&machine.bus, 0x200cu, 0x33333333u));
         assert(psx_bus_write_queue_full(&machine.bus));
+        /* Four stores in one 1 KiB page require a ten-cycle W-buffer flush. */
+        assert(psx_bus_write_queue_drain_cycles(&machine.bus) == 10u);
+        assert(machine.bus.write_queue_drain_cycles_remaining == 0u);
         psx_cpu_write_gpr(&machine.cpu, 10u, 0x2010u);
         psx_cpu_write_gpr(&machine.cpu, 11u, 0x44444444u);
         assert(psx_bus_write32(&machine.bus, PSX_SCRATCH_BASE + 12u,
@@ -667,6 +670,7 @@ int main(void)
         machine.cpu.next_pc = PSX_SCRATCH_BASE + 16u;
         assert(psx_machine_step(&machine));
         assert(machine.cpu.pc == PSX_SCRATCH_BASE + 12u);
+        assert(machine.bus.write_queue_drain_cycles_remaining == 0u);
         assert(machine.bus.write_queue_count == 0u);
         assert(psx_bus_read32(&machine.bus, 0x2000u, &word));
         assert(word == 0xdeadbeefu);
