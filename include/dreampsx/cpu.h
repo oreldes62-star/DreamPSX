@@ -41,6 +41,7 @@ typedef struct {
     uint32_t fault_address;
     uint32_t load_delay_value;
     uint32_t last_step_cycles;
+    PsxCpuMemoryTransaction memory_transaction;
     uint32_t hilo_pending_hi;
     uint32_t hilo_pending_lo;
     uint8_t hilo_busy_cycles;
