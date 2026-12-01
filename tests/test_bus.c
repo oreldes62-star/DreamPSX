@@ -338,6 +338,22 @@ int main(void)
         /* Cancel the stalled DMA request, reset only the GP0 command
          * parser, then prove a fresh command can be accepted and drawn. */
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u, 0u));
+
+        /* A later DMA packet may finish the still-pending GP0 command.
+         * The two parameters arrive in a separate, valid linked-list burst. */
+        assert(psx_bus_write32(&bus, 0x480u, 0x02ffffffu));
+        assert(psx_bus_write32(&bus, 0x484u, 42u | (31u << 16u)));
+        assert(psx_bus_write32(&bus, 0x488u, 1u | (1u << 16u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0x480u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
+                               (1u << 24u) | (2u << 9u) | 1u));
+        assert(gpu.parameter_expected == 0u);
+        assert(gpu.parameter_count == 0u);
+        assert(psx_gpu_vram_read(&gpu, 42u, 31u, &pixel));
+        assert(pixel == 0x001fu);
+
+        /* GP1 command-buffer reset also discards a separately incomplete
+         * command; then prove a fresh CPU-written command still works. */
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x01000000u));
         assert(gpu.parameter_expected == 0u);
         assert(gpu.parameter_count == 0u);
