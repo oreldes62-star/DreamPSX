@@ -28,6 +28,7 @@ typedef enum {
  * are carried into following instructions. */
 typedef struct {
     uint32_t remaining_cycles;
+    uint8_t destination_register;
     bool active;
 } PsxCpuMemoryTransaction;
 
