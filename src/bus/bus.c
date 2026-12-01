@@ -208,6 +208,8 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
                     dma, 2u, dma->chopping_control,
                     dma->chopping_payload_before,
                     dma->chopping_headers_before, false);
+                psx_dma_refresh_queue(dma);
+                psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(dma));
                 break;
             }
             if (completed) {
