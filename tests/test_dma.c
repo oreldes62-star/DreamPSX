@@ -294,9 +294,9 @@ int main(void)
         assert(psx_dma_cdrom_words_transferred(&cd_dma) == 512u);
         assert((cd_dma.dicr & (1u << 27u)) == 0u);
 
-        /* An undersupplied FIFO exposes the endpoint's current partial-
-         * transfer behavior: one available word is committed, then the
-         * second read fails. The bus layer is responsible for aborting it. */
+        /* An undersupplied FIFO commits one word, then fails on the
+         * second read. MADR must expose the exact committed position while
+         * burst-mode BCR and CHCR remain available for diagnosis. */
         assert(psx_dma_write32(&cd_dma, PSX_DMA_DPCR_ADDR,
                                cd_dma.dpcr | (1u << 15u)));
         assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x30u, 0x200u));
@@ -312,6 +312,8 @@ int main(void)
                         ((uint32_t)iso[3] << 24u)));
         assert((cd_dma.dicr & (1u << 27u)) == 0u);
         assert((cd_dma.channel[3].chcr & (1u << 24u)) != 0u);
+        assert(cd_dma.channel[3].madr == 0x204u);
+        assert(cd_dma.channel[3].bcr == 2u);
 
         psx_cdrom_unmount(&cdrom);
     }
