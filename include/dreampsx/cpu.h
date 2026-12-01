@@ -74,9 +74,9 @@ void psx_cpu_write_gpr(PsxCpu *cpu, unsigned index, uint32_t value);
 bool psx_cpu_fetch_instruction(const PsxCpu *cpu, const PsxBus *bus,
                                uint32_t *instruction);
 /* Estimated cycles for the most recent instruction, including HI/LO/GTE
- * interlocks and baseline CPU data-read latency. Slow reads currently use a
- * conservative full-access stall; load overlap, I-cache timing and bus
- * contention are not modeled yet.
+ * interlocks and waits for outstanding data reads. Independent instructions
+ * overlap a read; I-cache timing, write queues and bus contention remain
+ * outside this timing model.
  */
 uint32_t psx_cpu_last_step_cycles(const PsxCpu *cpu);
 /* Detailed result lets the machine translate CPU faults into COP0 exceptions. */
