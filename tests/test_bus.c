@@ -309,7 +309,9 @@ int main(void)
          * pointer must be recorded as incomplete by bus arbitration. It
          * must not raise the DMA completion IRQ or clear CHCR START. */
         assert(psx_bus_write32(&bus, 0x460u, (1u << 24u) | 0x461u));
-        assert(psx_bus_write32(&bus, 0x464u, 0xe1000000u));
+        /* The first payload starts a three-word GP0 fill command. The
+         * malformed next pointer aborts DMA before its two parameters arrive. */
+        assert(psx_bus_write32(&bus, 0x464u, 0x020000ffu));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0x460u));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u, 0u));
         assert(!psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
@@ -330,6 +332,20 @@ int main(void)
         assert((irq.source_level & (1u << 3u)) == 0u);
         assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
         assert((stat & (1u << 3u)) == 0u);
+        assert(gpu.parameter_expected == 2u);
+        assert(gpu.parameter_count == 0u);
+
+        /* Cancel the stalled DMA request, reset only the GP0 command
+         * parser, then prove a fresh command can be accepted and drawn. */
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u, 0u));
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x01000000u));
+        assert(gpu.parameter_expected == 0u);
+        assert(gpu.parameter_count == 0u);
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0x020000ffu));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 40u | (30u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 1u | (1u << 16u)));
+        assert(psx_gpu_vram_read(&gpu, 40u, 30u, &pixel));
+        assert(pixel == 0x001fu);
 
         psx_bus_attach_dma(&bus, NULL);
     }
