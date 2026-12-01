@@ -64,6 +64,46 @@ int main(void)
     assert(psx_cpu_step(&machine.cpu, &machine.bus)); /* retire LW */
     assert(psx_cpu_read_gpr(&machine.cpu, 10u) == 0xfeed1234u);
 
+    /* CPU data loads charge the measured region latency to the shared
+     * machine clock. Access costs include issue, so RAM LW costs 7 total.
+     */
+    psx_cpu_reset(&machine.cpu);
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0x180u);
+    put_word(ram, 0x700u, (0x23u << 26) | (8u << 21) | (9u << 16));
+    system_cycles_before = machine.elapsed_system_cycles;
+    machine.cpu.pc = 0x700u; machine.cpu.next_pc = 0x704u;
+    assert(psx_machine_step(&machine));
+    assert(psx_cpu_last_step_cycles(&machine.cpu) == 7u);
+    assert(machine.elapsed_system_cycles == system_cycles_before + 7u);
+
+    psx_cpu_reset(&machine.cpu);
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0x1f800000u);
+    put_word(ram, 0x700u, (0x23u << 26) | (8u << 21) | (9u << 16));
+    assert(psx_cpu_step(&machine.cpu, &machine.bus));
+    assert(psx_cpu_last_step_cycles(&machine.cpu) == 1u);
+
+    psx_cpu_reset(&machine.cpu);
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0x1f801070u);
+    put_word(ram, 0x700u, (0x23u << 26) | (8u << 21) | (9u << 16));
+    assert(psx_cpu_step(&machine.cpu, &machine.bus));
+    assert(psx_cpu_last_step_cycles(&machine.cpu) == 5u);
+
+    psx_cpu_reset(&machine.cpu);
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0xbfc00000u);
+    put_word(ram, 0x700u, (0x23u << 26) | (8u << 21) | (9u << 16));
+    assert(psx_cpu_step(&machine.cpu, &machine.bus));
+    assert(psx_cpu_last_step_cycles(&machine.cpu) == 27u);
+
+    /* A misaligned LW faults without charging a memory transaction. */
+    psx_cpu_reset(&machine.cpu);
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0x181u);
+    put_word(ram, 0x700u, (0x23u << 26) | (8u << 21) | (9u << 16));
+    assert(psx_cpu_step_result_with_cop0_gte(
+        &machine.cpu, &machine.bus, &machine.cop0_status,
+        &machine.cop0_cause, &machine.cop0_epc,
+        &machine.cop0_badvaddr, &machine.gte) ==
+        PSX_CPU_STEP_ADDRESS_ERROR_LOAD);
+    assert(psx_cpu_last_step_cycles(&machine.cpu) == 1u);
 
     /* A not-taken branch still has a delay slot for exception EPC/BD tracking. */
     put_word(ram, 0x140u, 0x15090001u); /* BNE t0,t1,+1 (equal: not taken) */
