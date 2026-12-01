@@ -46,13 +46,19 @@ int main(void)
     assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x0013u)); /* ACK /ACK. */
 
     assert(exchange(&machine, 0x42u) == 0x41u); /* Digital pad ID low. */
-    assert(psx_sio0_take_irq_event(&machine.sio) == false);
+    assert(machine.sio.irq_pending);
+    assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x0013u));
     assert(exchange(&machine, 0x00u) == 0x5au); /* Digital pad ID high. */
+    assert(machine.sio.irq_pending);
+    assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x0013u));
     assert(exchange(&machine, 0x00u) == 0xefu); /* Button low byte. */
+    assert(machine.sio.irq_pending);
+    assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x0013u));
     assert(exchange(&machine, 0x00u) == 0xffu); /* Button high byte. */
     assert((machine.sio.buttons & (1u << 4u)) == 0u);
 
     /* The final response byte does not generate another /ACK interrupt. */
+    assert(!machine.sio.irq_pending);
     assert(!machine.sio.irq_event);
     assert(psx_bus_read32(&machine.bus, SIO0_SR, &status));
     assert((status & (1u << 1u)) == 0u);
