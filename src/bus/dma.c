@@ -22,6 +22,7 @@ void psx_dma_reset(PsxDmaController *dma)
     dma->chopping_headers_before = 0u;
     dma->chopping_control = 0u;
     dma->chopping_cpu_cycles_remaining = 0u;
+    dma->chopping_dma_cycles_remaining = 0u;
     dma->chopping_in_progress = false;
     dma->last_transfer.sequence = 0u;
     dma->last_transfer.payload_words = 0u;
