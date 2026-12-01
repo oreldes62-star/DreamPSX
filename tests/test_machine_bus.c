@@ -624,11 +624,23 @@ int main(void)
         assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 1u);
         assert(machine.dma.chopping_dma_cycles_remaining == 6u);
 
+        /* Scratchpad data reads also proceed while DMA owns main RAM. */
+        assert(psx_bus_write32(&machine.bus, PSX_SCRATCH_BASE + 0x100u,
+                               0x12345678u));
+        psx_cpu_write_gpr(&machine.cpu, 9u, PSX_SCRATCH_BASE + 0x100u);
+        assert(psx_bus_write32(&machine.bus, PSX_SCRATCH_BASE + 4u,
+                               (0x23u << 26u) | (9u << 21u) |
+                               (8u << 16u))); /* lw t0,0(t1) */
+        machine.cpu.next_pc = PSX_SCRATCH_BASE + 8u;
+        assert(psx_machine_step(&machine));
+        assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 0x12345678u);
+        assert(machine.dma.chopping_dma_cycles_remaining == 5u);
+
         /* Return to main RAM: execution must wait for the remaining DMA
          * clocks, after which the configured CPU window becomes available. */
         machine.cpu.pc = 0x200u;
         machine.cpu.next_pc = 0x204u;
-        assert(psx_machine_advance_system_cycles(&machine, 6u));
+        assert(psx_machine_advance_system_cycles(&machine, 5u));
         assert(machine.dma.chopping_dma_cycles_remaining == 0u);
         assert(machine.dma.chopping_cpu_cycles_remaining == 2u);
         assert(psx_machine_advance_system_cycles(&machine, 1u));
