@@ -23,6 +23,15 @@ int main(void)
     assert(psx_gpu_init(&gpu, gpu_vram, PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT));
     assert(psx_memory_init(&memory, ram, sizeof(ram), bios, sizeof(bios)));
     assert(psx_bus_init(&bus, &memory, &irq, &gpu, &timers));
+
+    /* Hardware-measured baseline CPU load timing, including issue cycle. */
+    assert(psx_bus_read_access_cycles(&bus, 0x00000100u) == 7u);
+    assert(psx_bus_read_access_cycles(&bus, 0x80600100u) == 7u);
+    assert(psx_bus_read_access_cycles(&bus, 0x1f800000u) == 1u);
+    assert(psx_bus_read_access_cycles(&bus, 0xbf801070u) == 5u);
+    assert(psx_bus_read_access_cycles(&bus, 0xbfc00000u) == 27u);
+    assert(psx_bus_read_access_cycles(&bus, 0x1f000000u) == 0u);
+    assert(psx_bus_read_access_cycles(NULL, 0u) == 0u);
     assert(psx_spu_init(&spu));
     bus.spu = &spu;
 
