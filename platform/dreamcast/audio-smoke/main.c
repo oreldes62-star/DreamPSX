@@ -953,19 +953,22 @@ static uint16_t map_dreamcast_controller(const cont_state_t *state)
     return buttons;
 }
 
-static bool update_demo_controller(maple_device_t *controller,
+static bool update_demo_controller(maple_device_t **controller,
                                    unsigned *cursor_x, unsigned *cursor_y)
 {
     cont_state_t *state;
     unsigned next_x, next_y;
 
-    if (!cursor_x || !cursor_y) return false;
-    if (!controller) {
+    if (!controller || !cursor_x || !cursor_y) return false;
+    if (!*controller)
+        *controller = maple_enum_type(0u, MAPLE_FUNC_CONTROLLER);
+    if (!*controller) {
         psx_sio0_set_buttons(&psx_machine.sio, 0xffffu);
         return true;
     }
-    state = (cont_state_t *)maple_dev_status(controller);
+    state = (cont_state_t *)maple_dev_status(*controller);
     if (!state) {
+        *controller = NULL;
         psx_sio0_set_buttons(&psx_machine.sio, 0xffffu);
         return true;
     }
@@ -1263,7 +1266,7 @@ int main(int argc, char **argv)
         /* Poll Maple at 12.5 Hz to avoid moving the test square too quickly. */
         if (++input_poll_ticks >= 8u) {
             input_poll_ticks = 0u;
-            if (!update_demo_controller(controller, &demo_cursor_x,
+            if (!update_demo_controller(&controller, &demo_cursor_x,
                                         &demo_cursor_y)) {
                 printf("ERROR: controller-driven GPU display update failed\n");
                 psx_kos_audio_backend_stop(&audio_backend);
