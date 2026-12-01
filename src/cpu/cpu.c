@@ -115,8 +115,8 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
 
     if (!cpu || !cpu->initialized || !bus)
         return PSX_CPU_STEP_FETCH_BUS_ERROR;
-    /* Conservative baseline: one system cycle per attempted instruction.
-     * Bus wait states and instruction-specific latency are future work. */
+    /* Start from one issue cycle. The decoded instruction may replace
+     * this with a measured data-read cost or a functional-unit interlock. */
     cpu->last_step_cycles = 1u;
     if ((cpu->pc & 3u) != 0u) {
         cpu->fault_address = cpu->pc;
