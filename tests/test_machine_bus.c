@@ -686,12 +686,30 @@ int main(void)
         assert(psx_bus_read32(&machine.bus, 0x2010u, &word));
         assert(word == 0x44444444u);
 
+        /* A CPU read from main RAM must wait for the next DMA burst and
+         * observe the queued stores only after their buffer flush. */
+        assert(psx_machine_advance_system_cycles(&machine, 1u));
+        assert(machine.dma.chopping_dma_cycles_remaining == 7u);
+        psx_cpu_write_gpr(&machine.cpu, 10u, 0x2000u);
+        assert(psx_bus_write32(&machine.bus, PSX_SCRATCH_BASE + 20u,
+                               (0x23u << 26u) | (10u << 21u) |
+                               (12u << 16u))); /* lw t4,0(t2) */
+        machine.cpu.pc = PSX_SCRATCH_BASE + 20u;
+        machine.cpu.next_pc = PSX_SCRATCH_BASE + 24u;
+        assert(psx_machine_step(&machine));
+        assert(machine.cpu.pc == PSX_SCRATCH_BASE + 20u);
+        assert(machine.dma.chopping_dma_cycles_remaining == 0u);
+        assert(machine.dma.chopping_cpu_cycles_remaining == 2u);
+        assert(psx_machine_step(&machine));
+        assert(machine.cpu.load_delay_pending);
+        assert(machine.cpu.load_delay_value == 0xdeadbeefu);
+
         /* Continue from main RAM after the chopped DMA window. */
         machine.cpu.pc = 0x200u;
         machine.cpu.next_pc = 0x204u;
         assert(machine.dma.chopping_dma_cycles_remaining == 0u);
-        assert(machine.dma.chopping_cpu_cycles_remaining == 1u);
-        assert(psx_machine_advance_system_cycles(&machine, 1u));
+        assert(machine.dma.chopping_cpu_cycles_remaining == 0u);
+        assert(psx_machine_advance_system_cycles(&machine, 2u));
         assert(machine.dma.channel[2].madr == 0x1008u);
         assert(machine.dma.channel[2].bcr == 1u);
         assert(machine.dma.chopping_dma_cycles_remaining == 7u);
