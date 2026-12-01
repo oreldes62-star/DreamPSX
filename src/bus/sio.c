@@ -1,0 +1,347 @@
+#include "dreampsx/sio.h"
+
+#include <string.h>
+
+#define SIO0_DR_OFFSET   0x00u
+#define SIO0_SR_OFFSET   0x04u
+#define SIO0_MR_OFFSET   0x08u
+#define SIO0_CR_OFFSET   0x0au
+#define SIO0_BR_OFFSET   0x0eu
+
+#define SIO0_CR_TXEN     (1u << 0u)
+#define SIO0_CR_DTR      (1u << 1u)
+#define SIO0_CR_RXEN     (1u << 2u)
+#define SIO0_CR_ERRRST   (1u << 4u)
+#define SIO0_CR_RESET    (1u << 6u)
+#define SIO0_CR_PORT2    (1u << 13u)
+
+#define SIO0_SR_TX_READY (1u << 0u)
+#define SIO0_SR_RX_READY (1u << 1u)
+#define SIO0_SR_TX_EMPTY (1u << 2u)
+#define SIO0_SR_DSR      (1u << 7u)
+#define SIO0_SR_IRQ      (1u << 9u)
+
+static uint32_t sio0_status(const PsxSio0 *sio)
+{
+    uint32_t status = SIO0_SR_TX_READY | SIO0_SR_TX_EMPTY;
+    if (sio->rx_count != 0u) status |= SIO0_SR_RX_READY;
+    if (sio->dsr) status |= SIO0_SR_DSR;
+    if (sio->irq_pending) status |= SIO0_SR_IRQ;
+    return status;
+}
+
+static void sio0_clear_rx(PsxSio0 *sio)
+{
+    sio->rx_head = 0u;
+    sio->rx_count = 0u;
+}
+
+static void sio0_push_rx(PsxSio0 *sio, uint8_t value)
+{
+    uint8_t tail;
+    if (sio->rx_count >= PSX_SIO0_RX_FIFO_CAPACITY) return;
+    tail = (uint8_t)((sio->rx_head + sio->rx_count) %
+                     PSX_SIO0_RX_FIFO_CAPACITY);
+    sio->rx_fifo[tail] = value;
+    ++sio->rx_count;
+}
+
+static uint8_t sio0_pop_rx(PsxSio0 *sio)
+{
+    uint8_t value;
+    if (sio->rx_count == 0u) return 0xffu;
+    value = sio->rx_fifo[sio->rx_head];
+    sio->rx_head = (uint8_t)((sio->rx_head + 1u) %
+                             PSX_SIO0_RX_FIFO_CAPACITY);
+    --sio->rx_count;
+    return value;
+}
+
+static uint8_t sio0_peek_rx(const PsxSio0 *sio, unsigned index)
+{
+    if (index >= sio->rx_count) return 0xffu;
+    return sio->rx_fifo[(sio->rx_head + index) %
+                        PSX_SIO0_RX_FIFO_CAPACITY];
+}
+
+static void sio0_ack(PsxSio0 *sio)
+{
+    sio->dsr = true;
+    sio->irq_pending = true;
+    sio->irq_event = true;
+}
+
+static uint8_t sio0_exchange(PsxSio0 *sio, uint8_t sent)
+{
+    uint8_t received = 0xffu;
+    bool acknowledge = false;
+
+    if ((sio->control & (SIO0_CR_TXEN | SIO0_CR_DTR)) !=
+        (SIO0_CR_TXEN | SIO0_CR_DTR))
+        return received;
+
+    /* Only the first controller port is populated by this initial device. */
+    if ((sio->control & SIO0_CR_PORT2) != 0u) return received;
+
+    if (!sio->selected) {
+        if (sent == 0x01u) {
+            sio->selected = true;
+            sio->protocol_phase = 1u;
+            acknowledge = true;
+        }
+    } else {
+        switch (sio->protocol_phase) {
+        case 1u: /* Command */
+            if (sent == 0x42u) {
+                received = 0x41u; /* Digital pad, one following halfword. */
+                sio->protocol_phase = 2u;
+                acknowledge = true;
+            } else {
+                sio->protocol_phase = 0u;
+                sio->selected = false;
+            }
+            break;
+        case 2u: /* TAP byte */
+            received = 0x5au;
+            sio->protocol_phase = 3u;
+            acknowledge = true;
+            break;
+        case 3u: /* First motor byte; return button bits 0..7. */
+            received = (uint8_t)sio->buttons;
+            sio->protocol_phase = 4u;
+            acknowledge = true;
+            break;
+        case 4u: /* Second motor byte; final byte has no /ACK. */
+            received = (uint8_t)(sio->buttons >> 8u);
+            sio->protocol_phase = 5u;
+            break;
+        default:
+            sio->protocol_phase = 0u;
+            sio->selected = false;
+            break;
+        }
+    }
+
+    sio0_push_rx(sio, received);
+    if (acknowledge) sio0_ack(sio);
+    return received;
+}
+
+static void sio0_write_control(PsxSio0 *sio, uint16_t value)
+{
+    const bool was_selected = (sio->control & SIO0_CR_DTR) != 0u;
+    const uint16_t next = (uint16_t)(value & 0x3f07u);
+
+    if ((value & SIO0_CR_RESET) != 0u) {
+        const uint16_t buttons = sio->buttons;
+        psx_sio0_reset(sio);
+        sio->buttons = buttons;
+        return;
+    }
+
+    if ((value & SIO0_CR_ERRRST) != 0u) {
+        sio->irq_pending = false;
+        sio->dsr = false;
+    }
+
+    sio->control = next;
+    if ((next & SIO0_CR_DTR) == 0u) {
+        sio->selected = false;
+        sio->protocol_phase = 0u;
+        sio0_clear_rx(sio);
+    } else if (!was_selected) {
+        sio->selected = false;
+        sio->protocol_phase = 0u;
+        sio0_clear_rx(sio);
+    }
+}
+
+bool psx_sio0_init(PsxSio0 *sio)
+{
+    if (!sio) return false;
+    memset(sio, 0, sizeof(*sio));
+    sio->initialized = true;
+    sio->buttons = 0xffffu;
+    psx_sio0_reset(sio);
+    return true;
+}
+
+void psx_sio0_reset(PsxSio0 *sio)
+{
+    uint16_t buttons;
+    if (!sio) return;
+    buttons = sio->buttons;
+    memset(sio, 0, sizeof(*sio));
+    sio->buttons = buttons;
+    sio->mode = 0x000du; /* Eight data bits, no parity, clock idle high. */
+    sio->baud = 0x0088u; /* Standard controller clock reload. */
+    sio->initialized = true;
+}
+
+void psx_sio0_set_buttons(PsxSio0 *sio, uint16_t buttons)
+{
+    if (sio && sio->initialized) sio->buttons = buttons;
+}
+
+bool psx_sio0_take_irq_event(PsxSio0 *sio)
+{
+    bool event;
+    if (!sio || !sio->initialized) return false;
+    event = sio->irq_event;
+    sio->irq_event = false;
+    return event;
+}
+
+bool psx_sio0_read8(const PsxSio0 *sio, uint32_t address, uint8_t *value)
+{
+    uint32_t offset;
+    uint16_t reg;
+    PsxSio0 *mutable_sio;
+    if (!sio || !sio->initialized || !value ||
+        address < PSX_SIO0_BASE_ADDR ||
+        address >= PSX_SIO0_BASE_ADDR + 0x10u)
+        return false;
+    offset = address - PSX_SIO0_BASE_ADDR;
+    mutable_sio = (PsxSio0 *)(uintptr_t)sio;
+
+    if (offset < 4u) {
+        *value = offset == 0u ? sio0_pop_rx(mutable_sio) : 0xffu;
+        return true;
+    }
+    if (offset >= SIO0_SR_OFFSET && offset < SIO0_SR_OFFSET + 4u) {
+        *value = (uint8_t)(sio0_status(sio) >> ((offset - SIO0_SR_OFFSET) * 8u));
+        return true;
+    }
+    if (offset >= SIO0_MR_OFFSET && offset < SIO0_MR_OFFSET + 2u)
+        reg = sio->mode;
+    else if (offset >= SIO0_CR_OFFSET && offset < SIO0_CR_OFFSET + 2u)
+        reg = sio->control;
+    else if (offset >= SIO0_BR_OFFSET && offset < SIO0_BR_OFFSET + 2u)
+        reg = sio->baud;
+    else {
+        *value = 0xffu;
+        return true;
+    }
+    *value = (uint8_t)(reg >> ((offset & 1u) * 8u));
+    return true;
+}
+
+bool psx_sio0_read16(PsxSio0 *sio, uint32_t address, uint16_t *value)
+{
+    uint32_t offset;
+    if (!sio || !sio->initialized || !value ||
+        address < PSX_SIO0_BASE_ADDR ||
+        address >= PSX_SIO0_BASE_ADDR + 0x10u)
+        return false;
+    offset = address - PSX_SIO0_BASE_ADDR;
+    if (offset == SIO0_DR_OFFSET) {
+        *value = sio0_pop_rx(sio);
+        return true;
+    }
+    if (offset == SIO0_SR_OFFSET) {
+        *value = (uint16_t)sio0_status(sio);
+        return true;
+    }
+    if (offset == SIO0_MR_OFFSET) {
+        *value = sio->mode;
+        return true;
+    }
+    if (offset == SIO0_CR_OFFSET) {
+        *value = sio->control;
+        return true;
+    }
+    if (offset == SIO0_BR_OFFSET) {
+        *value = sio->baud;
+        return true;
+    }
+    return false;
+}
+
+bool psx_sio0_read32(PsxSio0 *sio, uint32_t address, uint32_t *value)
+{
+    uint32_t offset;
+    if (!sio || !sio->initialized || !value ||
+        address < PSX_SIO0_BASE_ADDR ||
+        address >= PSX_SIO0_BASE_ADDR + 0x10u)
+        return false;
+    offset = address - PSX_SIO0_BASE_ADDR;
+    if (offset == SIO0_DR_OFFSET) {
+        *value = (uint32_t)sio0_pop_rx(sio) |
+                 ((uint32_t)sio0_peek_rx(sio, 0u) << 8u) |
+                 ((uint32_t)sio0_peek_rx(sio, 1u) << 16u) |
+                 ((uint32_t)sio0_peek_rx(sio, 2u) << 24u);
+        return true;
+    }
+    if (offset == SIO0_SR_OFFSET) {
+        *value = sio0_status(sio);
+        return true;
+    }
+    return false;
+}
+
+bool psx_sio0_write8(PsxSio0 *sio, uint32_t address, uint8_t value)
+{
+    uint32_t offset;
+    if (!sio || !sio->initialized || address < PSX_SIO0_BASE_ADDR ||
+        address >= PSX_SIO0_BASE_ADDR + 0x10u)
+        return false;
+    offset = address - PSX_SIO0_BASE_ADDR;
+    if (offset < 4u) {
+        if (offset == SIO0_DR_OFFSET)
+            sio0_exchange(sio, value);
+        return true;
+    }
+    if (offset >= SIO0_MR_OFFSET && offset < SIO0_MR_OFFSET + 2u) {
+        const unsigned shift = (offset & 1u) * 8u;
+        sio->mode = (uint16_t)((sio->mode & ~(0xffu << shift)) |
+                               ((uint16_t)value << shift));
+        return true;
+    }
+    if (offset >= SIO0_CR_OFFSET && offset < SIO0_CR_OFFSET + 2u) {
+        const unsigned shift = (offset & 1u) * 8u;
+        const uint16_t next = (uint16_t)((sio->control & ~(0xffu << shift)) |
+                                         ((uint16_t)value << shift));
+        sio0_write_control(sio, next);
+        return true;
+    }
+    if (offset >= SIO0_BR_OFFSET && offset < SIO0_BR_OFFSET + 2u) {
+        const unsigned shift = (offset & 1u) * 8u;
+        sio->baud = (uint16_t)((sio->baud & ~(0xffu << shift)) |
+                               ((uint16_t)value << shift));
+        return true;
+    }
+    return true;
+}
+
+bool psx_sio0_write16(PsxSio0 *sio, uint32_t address, uint16_t value)
+{
+    uint32_t offset;
+    if (!sio || !sio->initialized || address < PSX_SIO0_BASE_ADDR ||
+        address >= PSX_SIO0_BASE_ADDR + 0x10u)
+        return false;
+    offset = address - PSX_SIO0_BASE_ADDR;
+    if (offset == SIO0_DR_OFFSET) {
+        sio0_exchange(sio, (uint8_t)value);
+        return true;
+    }
+    if (offset == SIO0_MR_OFFSET) {
+        sio->mode = value;
+        return true;
+    }
+    if (offset == SIO0_CR_OFFSET) {
+        sio0_write_control(sio, value);
+        return true;
+    }
+    if (offset == SIO0_BR_OFFSET) {
+        sio->baud = value;
+        return true;
+    }
+    return false;
+}
+
+bool psx_sio0_write32(PsxSio0 *sio, uint32_t address, uint32_t value)
+{
+    if (address == PSX_SIO0_BASE_ADDR)
+        return psx_sio0_write8(sio, address, (uint8_t)value);
+    return false;
+}
