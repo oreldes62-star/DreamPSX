@@ -466,6 +466,62 @@ int main(void)
         psx_bus_attach_dma(&bus, NULL);
     }
 
+    /* GPU DMA2 request mode: GPUREAD -> RAM for a four-pixel VRAM row. */
+    {
+        PsxDmaController dma = {0};
+        uint32_t dicr = 0u;
+        uint32_t first = 0u;
+        uint32_t second = 0u;
+        uint32_t gpu_status = 0u;
+
+        assert(psx_dma_init(&dma));
+        psx_bus_attach_dma(&bus, &dma);
+        assert(psx_bus_write16(&bus, PSX_IRQ_MASK_ADDR,
+                               (uint16_t)(1u << 3u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_DICR_ADDR,
+                               (1u << 23u) | (1u << 18u)));
+
+        /* Seed four known pixels through GP0(A0h), then request C0h readback. */
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0xa0000000u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 100u | (50u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 4u | (1u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0x22221111u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0x44443333u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0xc0000000u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 100u | (50u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 4u | (1u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000003u));
+        assert(psx_bus_read32(&bus, 0x1f801814u, &gpu_status));
+        assert((gpu_status & (1u << 27u)) != 0u);
+        assert((gpu_status & (1u << 25u)) != 0u);
+
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 11u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0x600u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u,
+                               (1u << 16u) | 2u));
+        /* SyncMode 1, device-to-RAM; CHCR bit 28 is not used in request mode. */
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
+                               (1u << 24u) | (1u << 9u)));
+        assert(psx_bus_read32(&bus, 0x600u, &first));
+        assert(psx_bus_read32(&bus, 0x604u, &second));
+        assert(first == 0x22221111u);
+        assert(second == 0x44443333u);
+        assert(psx_dma_request_words_transferred(&dma) == 2u);
+        assert(psx_bus_read32(&bus, 0x1f801814u, &gpu_status));
+        assert((gpu_status & (1u << 27u)) == 0u);
+        assert(psx_bus_read32(&bus, PSX_DMA_DICR_ADDR, &dicr));
+        assert((dicr & (1u << 26u)) != 0u);
+        assert((dicr & (1u << 31u)) != 0u);
+        assert((irq.source_level & (1u << 3u)) != 0u);
+
+        assert(psx_bus_write32(&bus, PSX_DMA_DICR_ADDR,
+                               (1u << 23u) | (1u << 18u) | (1u << 26u)));
+        assert((irq.source_level & (1u << 3u)) == 0u);
+        psx_bus_attach_dma(&bus, NULL);
+    }
+
     puts("bus tests passed");
     return 0;
 }
