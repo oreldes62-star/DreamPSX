@@ -708,9 +708,8 @@ int main(void)
         assert(machine.cpu.load_delay_pending);
         assert(machine.cpu.load_delay_value == 0xdeadbeefu);
 
-        /* Continue from main RAM after the chopped DMA window. */
-        /* Isolate the fetch from pipeline state left by the preceding
-         * load-delay and exception-path checks. */
+        /* Continue from main RAM. The scratchpad LW costs two CPU cycles,
+         * so its completion has already launched the next DMA burst. */
         machine.cpu.memory_transaction.active = false;
         machine.cpu.load_delay_pending = false;
         machine.cpu.load_delay_mergeable = false;
@@ -718,24 +717,25 @@ int main(void)
         assert(psx_bus_write32(&machine.bus, 0x200u, 0u)); /* NOP */
         machine.cpu.pc = 0x200u;
         machine.cpu.next_pc = 0x204u;
-        assert(machine.dma.chopping_dma_cycles_remaining == 0u);
-        /* The scratchpad-resident LW used one of the two CPU-window cycles. */
-        assert(machine.dma.chopping_cpu_cycles_remaining == 1u);
-        /* Main-RAM instruction fetches resume during the CPU window. This
-         * NOP retires, then the scheduler starts the next DMA burst. */
-        assert(psx_machine_step(&machine));
-        assert(machine.cpu.pc == 0x204u);
         assert(machine.dma.channel[2].madr == 0x1008u);
         assert(machine.dma.channel[2].bcr == 1u);
         assert(machine.dma.chopping_dma_cycles_remaining == 7u);
-        assert(machine.dma.chopping_in_progress);
-        assert(machine.dma.chopping_cpu_cycles_remaining == 0u);
-        assert(psx_machine_advance_system_cycles(&machine, 2u));
-        assert(machine.dma.channel[2].madr == 0x100cu);
-        assert(machine.dma.chopping_dma_cycles_remaining == 7u);
+        /* Main-RAM instruction fetch waits for the DMA burst, then resumes
+         * during the two-cycle CPU window. */
         assert(psx_machine_step(&machine));
-        assert(!machine.dma.chopping_in_progress);
         assert(machine.cpu.pc == 0x200u);
+        assert(machine.dma.chopping_dma_cycles_remaining == 0u);
+        assert(machine.dma.chopping_cpu_cycles_remaining == 2u);
+        assert(psx_machine_step(&machine));
+        assert(machine.cpu.pc == 0x204u);
+        assert(machine.dma.chopping_cpu_cycles_remaining == 1u);
+        assert(psx_machine_step(&machine));
+        assert(machine.cpu.pc == 0x208u);
+        assert(machine.dma.channel[2].madr == 0x100cu);
+        assert(machine.dma.channel[2].bcr == 0u);
+        assert(machine.dma.chopping_dma_cycles_remaining == 7u);
+        assert(psx_machine_advance_system_cycles(&machine, 7u));
+        assert(!machine.dma.chopping_in_progress);
         assert(machine.dma.channel[2].madr == 0x100cu);
         assert(machine.dma.channel[2].bcr == 0u);
         assert((machine.dma.channel[2].chcr & (1u << 24u)) == 0u);
