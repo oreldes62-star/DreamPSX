@@ -711,6 +711,7 @@ int main(void)
         /* The scratchpad-resident LW used one of the two CPU-window cycles. */
         assert(machine.dma.chopping_cpu_cycles_remaining == 1u);
         assert(psx_machine_advance_system_cycles(&machine, 1u));
+        fprintf(stderr, "DMA debug: madr=%08x bcr=%08x dma_cycles=%u cpu_cycles=%u pc=%08x\\n", machine.dma.channel[2].madr, machine.dma.channel[2].bcr, machine.dma.chopping_dma_cycles_remaining, machine.dma.chopping_cpu_cycles_remaining, machine.cpu.pc);
         assert(machine.dma.channel[2].madr == 0x1008u);
         assert(machine.dma.channel[2].bcr == 1u);
         assert(machine.dma.chopping_dma_cycles_remaining == 7u);
