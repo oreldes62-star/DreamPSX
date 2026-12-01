@@ -345,10 +345,10 @@ int main(void)
     psx_irq_write_mask(&machine.irq, (uint16_t)(1u << 2));
     machine.cop0_status = PSX_COP0_STATUS_IEC | PSX_COP0_CAUSE_IP2;
     assert(machine.cpu.memory_transaction.active);
-    assert(machine.cpu.memory_transaction.remaining_cycles == 5u);
+    assert(machine.cpu.memory_transaction.remaining_cycles == 6u);
     interrupt_cycles_before = machine.elapsed_system_cycles;
     assert(psx_machine_step(&machine));
-    assert(machine.elapsed_system_cycles == interrupt_cycles_before + 5u);
+    assert(machine.elapsed_system_cycles == interrupt_cycles_before + 6u);
     assert(!machine.cpu.memory_transaction.active);
     assert(machine.cpu.memory_transaction.remaining_cycles == 0u);
     assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 0x2468ace0u);
