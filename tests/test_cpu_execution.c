@@ -149,8 +149,8 @@ int main(void)
     assert(psx_cpu_step(&machine.cpu, &machine.bus)); /* retire LW */
     assert(psx_cpu_read_gpr(&machine.cpu, 10u) == 0xfeed1234u);
 
-    /* CPU data loads charge the measured region latency to the shared
-     * machine clock. Access costs include issue, so RAM LW costs 7 total.
+    /* Data reads issue in one cycle; their remaining bus occupancy overlaps
+     * later independent instructions and is charged only when required.
      */
     psx_cpu_reset(&machine.cpu);
     psx_cpu_write_gpr(&machine.cpu, 8u, 0x180u);
@@ -158,8 +158,10 @@ int main(void)
     system_cycles_before = machine.elapsed_system_cycles;
     machine.cpu.pc = 0x700u; machine.cpu.next_pc = 0x704u;
     assert(psx_machine_step(&machine));
-    assert(psx_cpu_last_step_cycles(&machine.cpu) == 7u);
-    assert(machine.elapsed_system_cycles == system_cycles_before + 7u);
+    assert(psx_cpu_last_step_cycles(&machine.cpu) == 1u);
+    assert(machine.elapsed_system_cycles == system_cycles_before + 1u);
+    assert(machine.cpu.memory_transaction.active &&
+           machine.cpu.memory_transaction.remaining_cycles == 6u);
 
     psx_cpu_reset(&machine.cpu);
     psx_cpu_write_gpr(&machine.cpu, 8u, 0x1f800000u);
@@ -173,14 +175,14 @@ int main(void)
     put_word(ram, 0x700u, (0x23u << 26) | (8u << 21) | (9u << 16));
     machine.cpu.pc = 0x700u; machine.cpu.next_pc = 0x704u;
     assert(psx_cpu_step(&machine.cpu, &machine.bus));
-    assert(psx_cpu_last_step_cycles(&machine.cpu) == 5u);
+    assert(psx_cpu_last_step_cycles(&machine.cpu) == 1u);
 
     psx_cpu_reset(&machine.cpu);
     psx_cpu_write_gpr(&machine.cpu, 8u, 0xbfc00000u);
     put_word(ram, 0x700u, (0x23u << 26) | (8u << 21) | (9u << 16));
     machine.cpu.pc = 0x700u; machine.cpu.next_pc = 0x704u;
     assert(psx_cpu_step(&machine.cpu, &machine.bus));
-    assert(psx_cpu_last_step_cycles(&machine.cpu) == 27u);
+    assert(psx_cpu_last_step_cycles(&machine.cpu) == 1u);
 
     /* A misaligned LW faults without charging a memory transaction. */
     psx_cpu_reset(&machine.cpu);
@@ -1328,10 +1330,9 @@ int main(void)
     assert(machine.cpu.hi == 0x12345678u);
     assert(machine.cpu.lo == 0x9abcdef0u);
 
-    /* Load-shadow characterization baseline: independent instructions
-     * currently execute after the load's conservative full access charge.
-     * Keep this sequence explicit so the overlap implementation can replace
-     * these totals with measured hardware behavior without losing coverage.
+    /* Load-shadow timing: independent instructions overlap the outstanding
+     * RAM read. One instruction is issued per cycle; after N NOPs the
+     * transaction has six minus N cycles remaining, saturating at zero.
      */
     {
         unsigned nop_count;
@@ -1348,11 +1349,13 @@ int main(void)
             machine.cpu.pc = 0x740u;
             machine.cpu.next_pc = 0x744u;
             assert(psx_machine_step(&machine));
-            assert(psx_cpu_last_step_cycles(&machine.cpu) == 7u);
+            assert(psx_cpu_last_step_cycles(&machine.cpu) == 1u);
             for (n = 0u; n < nop_count; ++n)
                 assert(psx_machine_step(&machine));
             assert(machine.elapsed_system_cycles - before ==
-                   7u + nop_count);
+                   1u + nop_count);
+            assert(machine.cpu.memory_transaction.remaining_cycles ==
+                   (nop_count >= 6u ? 0u : 6u - nop_count));
             if (nop_count != 0u)
                 assert(psx_cpu_read_gpr(&machine.cpu, 9u) == 0x13579bdfu);
         }
@@ -1377,6 +1380,24 @@ int main(void)
     assert(psx_cpu_read_gpr(&machine.cpu, 9u) == 0x22222222u);
     assert(psx_cpu_step(&machine.cpu, &machine.bus));
     assert(psx_cpu_read_gpr(&machine.cpu, 11u) == 0x22222222u);
+    assert(psx_cpu_last_step_cycles(&machine.cpu) == 6u);
+    assert(!machine.cpu.memory_transaction.active);
+
+    /* A second load cannot begin its bus read until the first has retired. */
+    psx_cpu_reset(&machine.cpu);
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0x180u);
+    put_word(ram, 0x180u, 0x33333333u);
+    put_word(ram, 0x184u, 0x44444444u);
+    put_word(ram, 0x790u, (0x23u << 26) | (8u << 21) | (9u << 16));
+    put_word(ram, 0x794u, (0x23u << 26) | (8u << 21) | (10u << 16));
+    machine.cpu.pc = 0x790u;
+    machine.cpu.next_pc = 0x794u;
+    assert(psx_cpu_step(&machine.cpu, &machine.bus));
+    assert(psx_cpu_step(&machine.cpu, &machine.bus));
+    assert(psx_cpu_last_step_cycles(&machine.cpu) == 7u);
+    assert(machine.cpu.memory_transaction.active &&
+           machine.cpu.memory_transaction.remaining_cycles == 6u);
+    assert(psx_cpu_read_gpr(&machine.cpu, 9u) == 0x33333333u);
 
     free(bios); free(ram);
     puts("DreamPSX R3000A execution tests: OK");
