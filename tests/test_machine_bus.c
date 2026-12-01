@@ -587,6 +587,51 @@ int main(void)
     assert(((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) >>
             PSX_COP0_CAUSE_EXCCODE_SHIFT) == PSX_EXCEPTION_ADDRESS_STORE);
 
+    /* Chopped manual DMA yields to CPU time between one-word windows.
+     * The first word moves at start; later windows resume at CPU-window expiry. */
+    {
+        uint32_t word = 0u;
+        assert(psx_bus_write32(&machine.bus, 0x1f801814u, 0x00000000u));
+        assert(psx_bus_write32(&machine.bus, 0x1f801814u, 0x04000002u));
+        assert(psx_bus_write32(&machine.bus, 0x1000u, 0xe1000000u));
+        assert(psx_bus_write32(&machine.bus, 0x1004u, 0xe2000000u));
+        assert(psx_bus_write32(&machine.bus, 0x1008u, 0xe3000000u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_DPCR_ADDR,
+                               machine.dma.dpcr | (1u << 11u)));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x20u,
+                               0x1000u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x24u, 3u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x28u,
+                               (1u << 24u) | (1u << 28u) | (1u << 8u) |
+                               (1u << 20u) | 1u));
+        assert(machine.dma.chopping_in_progress);
+        assert(machine.dma.channel[2].madr == 0x1004u);
+        assert(machine.dma.channel[2].bcr == 2u);
+        assert((machine.dma.channel[2].chcr & (1u << 24u)) != 0u);
+
+        assert(psx_machine_advance_system_cycles(&machine, 1u));
+        assert(machine.dma.channel[2].madr == 0x1004u);
+        assert(machine.dma.channel[2].bcr == 2u);
+        assert(psx_machine_advance_system_cycles(&machine, 1u));
+        assert(machine.dma.channel[2].madr == 0x1008u);
+        assert(machine.dma.channel[2].bcr == 1u);
+        assert(machine.dma.chopping_in_progress);
+
+        assert(psx_machine_advance_system_cycles(&machine, 2u));
+        assert(!machine.dma.chopping_in_progress);
+        assert(machine.dma.channel[2].madr == 0x100cu);
+        assert(machine.dma.channel[2].bcr == 0u);
+        assert((machine.dma.channel[2].chcr & (1u << 24u)) == 0u);
+        assert(psx_bus_read32(&machine.bus, PSX_DMA_DICR_ADDR, &word));
+        assert((word & (1u << 26u)) != 0u);
+        {
+            PsxDmaTransferEvent event = {0};
+            assert(psx_dma_last_transfer_event(&machine.dma, &event));
+            assert(event.channel == 2u && event.sync_mode == 0u);
+            assert(event.completed && event.payload_words == 3u);
+        }
+    }
+
     free(gpu_vram);
     free(bios);
     free(ram);
