@@ -17,6 +17,7 @@ int main(void)
 {
     PsxMachine machine;
     uint32_t mac0 = 0u;
+    uint64_t system_cycles_before;
     static uint16_t gpu_vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
     uint8_t *ram = (uint8_t *)calloc(1u, PSX_RAM_SIZE);
     uint8_t *bios = (uint8_t *)calloc(1u, PSX_BIOS_SIZE);
@@ -1128,14 +1129,18 @@ int main(void)
     put_word(ram, 0x668u, 0x24090001u); /* ADDIU t1,zero,1 */
     machine.cpu.pc = 0x660u;
     machine.cpu.next_pc = 0x664u;
+    system_cycles_before = machine.elapsed_system_cycles;
     assert(psx_machine_step(&machine));
+    assert(machine.elapsed_system_cycles == system_cycles_before + 1u);
     assert(psx_gte_busy_cycles(&machine.gte) == 7u);
     assert(psx_gte_read_data(&machine.gte, 24u, &mac0) && mac0 == 0u);
     assert(psx_machine_step(&machine));
     assert(psx_cpu_last_step_cycles(&machine.cpu) == 8u);
+    assert(machine.elapsed_system_cycles == system_cycles_before + 9u);
     assert(psx_gte_busy_cycles(&machine.gte) == 0u);
     assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 0u); /* MFC2 load delay */
     assert(psx_machine_step(&machine));
+    assert(machine.elapsed_system_cycles == system_cycles_before + 10u);
     assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 10000u);
     assert(psx_cpu_read_gpr(&machine.cpu, 9u) == 1u);
 
