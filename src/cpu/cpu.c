@@ -146,6 +146,17 @@ uint8_t psx_cpu_instruction_gpr_destination(uint32_t instruction)
     return destination == 0u ? 0u : (uint8_t)destination;
 }
 
+bool psx_cpu_instruction_has_gpr_dependency(uint32_t producer,
+                                            uint32_t consumer)
+{
+    const uint8_t destination =
+        psx_cpu_instruction_gpr_destination(producer);
+    if (destination == 0u)
+        return false;
+    return (psx_cpu_instruction_gpr_sources(consumer) &
+            (1u << destination)) != 0u;
+}
+
 uint32_t psx_cpu_last_step_cycles(const PsxCpu *cpu)
 {
     if (!cpu || !cpu->initialized) return 0u;
