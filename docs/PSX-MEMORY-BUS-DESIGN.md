@@ -1,6 +1,6 @@
 # DreamPSX — PS1 memory bus and interrupt design
 
-Status: architecture specification, not yet an implementation.
+Status: architecture specification with a partial implementation. CPU-visible bus decoding, RAM/scratchpad/BIOS mapping and device MMIO dispatch exist; the baseline read-latency classifier is implemented, but cycle charging, write buffering, programmable memory-control timing and cache effects are not.
 
 ## Goals
 - Centralize CPU-visible address decoding instead of embedding device checks in the CPU.
@@ -34,6 +34,25 @@ Memory not directly mapped to the CPU bus:
 - CD-ROM controller RAM/firmware/buffer and memory-card storage are device-owned.
 
 The main RAM (2 MiB), scratchpad (1 KiB) and BIOS (512 KiB) must be distinct backing stores. GPU VRAM and SPU RAM must not be treated as main-RAM aliases.
+
+## Measured baseline CPU load timing
+
+The current `psx_bus_read_access_cycles()` API exposes a conservative baseline lookup for CPU data reads. Values below are measured R3000A load costs including the instruction issue cycle; they are not yet charged to the machine scheduler:
+
+| Region | Baseline cycles | Notes |
+|---|---:|---|
+| Scratchpad | 1 | On-chip SRAM; no external bus access |
+| On-die I/O | 5 | Shared register decoder (IRQ/DMA/timers and other I/O) |
+| Main RAM | 7 | Includes the normal DRAM wait; refresh can add occasional stalls |
+| BIOS ROM | 27 | Default DEV2/COM_DELAY configuration; can be 33 after BIOS changes COM_DELAY |
+| Unmapped / expansion not implemented | 0 | No timing estimate is returned |
+
+These are measured load costs, not a complete bus scheduler. In particular, RAM stores use the write queue, slow loads can overlap independent instructions, BIOS timing is programmable, and instruction-cache hits/misses alter fetch timing. The current API deliberately does not pretend to model those cases. The next integration step must add transaction-aware CPU stalls and peripheral advancement without double-counting the issue cycle.
+
+References:
+- PSX-SPX CPU specifications (measured load timing): https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/
+- PSX-SPX memory control (DEV2/COM_DELAY timing controls): https://psx-spx.consoledev.net/dev/ps1/system/memorycontrol/
+- Psy-Q Hardware Devrefs, section 2.5 (memory access timing): https://psx.arthus.net/sdk/Psy-Q/DOCS/Devrefs/Hardware.pdf
 
 ## Proposed module boundary
 
