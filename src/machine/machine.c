@@ -521,8 +521,15 @@ static bool psx_machine_cpu_can_run_from_scratchpad(const PsxMachine *machine)
         const uint32_t address =
             psx_cpu_read_gpr(&machine->cpu, base_register) +
             (uint32_t)displacement;
-        return address >= PSX_SCRATCH_BASE &&
-               address < PSX_SCRATCH_BASE + PSX_SCRATCH_SIZE;
+        if (address >= PSX_SCRATCH_BASE &&
+            address < PSX_SCRATCH_BASE + PSX_SCRATCH_SIZE)
+            return true;
+        /* Main-RAM stores may retire into the four-entry write queue. */
+        if ((op == 0x28u || op == 0x29u || op == 0x2au ||
+             op == 0x2bu || op == 0x2eu || op == 0x3au) &&
+            address < PSX_RAM_MIRROR_END)
+            return !psx_bus_write_queue_full(&machine->bus);
+        return false;
     }
     default:
         return true;
