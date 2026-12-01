@@ -621,6 +621,28 @@ int main(void)
         }
     }
 
+    /* A partial load to a different target is not an LWL/LWR merge pair:
+     * the second read must wait for the first bus transaction to retire.
+     */
+    assert(psx_memory_write32(&machine.memory, 0x380u,
+                              (0x22u << 26) | (9u << 21) | (8u << 16)));
+    assert(psx_memory_write32(&machine.memory, 0x384u,
+                              (0x26u << 26) | (9u << 21) | (10u << 16)));
+    psx_cpu_reset(&machine.cpu);
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0xdeadbeefu);
+    psx_cpu_write_gpr(&machine.cpu, 9u, 0x220u);
+    psx_cpu_write_gpr(&machine.cpu, 10u, 0xcafebabeu);
+    machine.cpu.pc = 0x380u;
+    machine.cpu.next_pc = 0x384u;
+    assert(psx_cpu_step(&machine.cpu, &machine.bus));
+    assert(machine.cpu.memory_transaction.active);
+    assert(psx_cpu_step(&machine.cpu, &machine.bus));
+    assert(psx_cpu_last_step_cycles(&machine.cpu) == 7u);
+    assert(machine.cpu.load_delay_pending);
+    assert(machine.cpu.memory_transaction.active);
+    assert(machine.cpu.memory_transaction.remaining_cycles == 6u);
+    assert(machine.cpu.memory_transaction.destination_register == 10u);
+
     /* SWL/SWR partial-word stores: every byte offset, little-endian lanes. */
     {
         static const uint32_t swl_expected[4] = {
