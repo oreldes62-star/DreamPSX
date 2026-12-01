@@ -872,6 +872,52 @@ static bool run_machine_loop_smoke_test(void)
     return false;
 }
 
+/* Configure a small, known PS1 video mode and draw a diagnostic scene
+ * through GP0. The Dreamcast frontend then scans the PS1 VRAM into its PVR
+ * framebuffer; this exercises the actual GPU display origin and scanout path.
+ */
+static bool prepare_gpu_display_demo(void)
+{
+    uint16_t pixel = 0u;
+
+    psx_machine_reset(&psx_machine);
+
+    /* 320x240 NTSC, 15-bit output, display origin at VRAM (0,0). */
+    if (!psx_gpu_gp1_write(&psx_machine.gpu, 0x05000000u) ||
+        !psx_gpu_gp1_write(&psx_machine.gpu, 0x060c0200u) ||
+        !psx_gpu_gp1_write(&psx_machine.gpu, 0x07040010u) ||
+        !psx_gpu_gp1_write(&psx_machine.gpu, 0x08000001u) ||
+        !psx_gpu_gp1_write(&psx_machine.gpu, 0x03000000u))
+        return false;
+
+    /* Clear the visible 320x240 area to black using a real GP0 fill command. */
+    if (!psx_gpu_gp0_write(&psx_machine.gpu, 0x02000000u) ||
+        !psx_gpu_gp0_write(&psx_machine.gpu, 0x00000000u) ||
+        !psx_gpu_gp0_write(&psx_machine.gpu, 0x00f00140u))
+        return false;
+
+    /* Draw a red flat-shaded triangle using the same GP0 path as the tests. */
+    if (!psx_gpu_gp0_write(&psx_machine.gpu, 0x200000ffu) ||
+        !psx_gpu_gp0_write(&psx_machine.gpu, 0x00640064u) ||
+        !psx_gpu_gp0_write(&psx_machine.gpu, 0x00680064u) ||
+        !psx_gpu_gp0_write(&psx_machine.gpu, 0x00640068u))
+        return false;
+
+    return psx_gpu_vram_read(&psx_machine.gpu, 101u, 101u, &pixel) &&
+           pixel == 0x001fu;
+}
+
+/* Convert the PS1 display region into the current Dreamcast RGB565 framebuffer. */
+static bool present_gpu_display_frame(void)
+{
+    if (!vram_s) return false;
+    if (!psx_gpu_scanout_rgb565(&psx_machine.gpu, 320u, 240u,
+                                vram_s, 320u))
+        return false;
+    vid_waitvbl();
+    return true;
+}
+
 static void generate_tone(int16_t *samples, size_t frames, uint32_t *phase)
 {
     size_t i;
@@ -1011,6 +1057,17 @@ int main(int argc, char **argv)
         return 1;
     }
     printf("PS1 GPU manual DMA passed (2 words, 3 VRAM pixels, completion IRQ)\\n");
+
+    vid_set_mode(DM_320x240, PM_RGB565);
+    if (!prepare_gpu_display_demo()) {
+        printf("ERROR: PS1 GPU display demo setup failed\\n");
+        return 1;
+    }
+    if (!present_gpu_display_frame()) {
+        printf("ERROR: PS1 GPU to Dreamcast framebuffer scanout failed\\n");
+        return 1;
+    }
+    printf("VIDEO: PS1 320x240 VRAM scanout presented in Dreamcast RGB565 framebuffer\\n");
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
                                           &psx_machine.audio_output)) {
