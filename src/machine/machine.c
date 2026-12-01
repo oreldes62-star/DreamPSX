@@ -495,15 +495,50 @@ void psx_machine_raise_exception(PsxMachine *machine, PsxExceptionCode code,
     machine->cpu.delay_slot_pending = false;
 }
 
+/* During GPU DMA chopping the R3000A can still execute instructions
+ * wholly contained in the on-chip scratchpad. This is deliberately narrower
+ * than full cache-hit execution: the instruction fetch and any data operand
+ * must both be in scratchpad, and no older external read may be outstanding. */
+static bool psx_machine_cpu_can_run_from_scratchpad(const PsxMachine *machine)
+{
+    uint32_t instruction;
+    unsigned op;
+    if (!machine || machine->cpu.memory_transaction.active ||
+        machine->cpu.pc < PSX_SCRATCH_BASE ||
+        machine->cpu.pc >= PSX_SCRATCH_BASE + PSX_SCRATCH_SIZE ||
+        !psx_cpu_fetch_instruction(&machine->cpu, &machine->bus,
+                                   &instruction))
+        return false;
+
+    op = instruction >> 26u;
+    switch (op) {
+    case 0x20u: case 0x21u: case 0x22u: case 0x23u:
+    case 0x24u: case 0x25u: case 0x26u:
+    case 0x28u: case 0x29u: case 0x2au: case 0x2bu: case 0x2eu:
+    case 0x32u: case 0x3au: {
+        const unsigned base_register = (instruction >> 21u) & 31u;
+        const int32_t displacement = (int16_t)(instruction & 0xffffu);
+        const uint32_t address =
+            psx_cpu_read_gpr(&machine->cpu, base_register) +
+            (uint32_t)displacement;
+        return address >= PSX_SCRATCH_BASE &&
+               address < PSX_SCRATCH_BASE + PSX_SCRATCH_SIZE;
+    }
+    default:
+        return true;
+    }
+}
+
 /* Execute one instruction with the machine's live COP0 register state. */
 bool psx_machine_step(PsxMachine *machine)
 {
     if (!machine) return false;
-    /* A chopped GPU DMA window owns the external bus. This core does not yet
-     * model cache-hit execution during DMA, so stall conservatively until
-     * the window has elapsed; CPU-only/cache execution can be refined later. */
+    /* A chopped GPU DMA window owns the external bus. Permit the narrow
+     * on-chip scratchpad-only execution case; all external-bus instructions
+     * remain stalled until the DMA window has elapsed. */
     if (machine->dma.chopping_in_progress &&
-        machine->dma.chopping_dma_cycles_remaining != 0u) {
+        machine->dma.chopping_dma_cycles_remaining != 0u &&
+        !psx_machine_cpu_can_run_from_scratchpad(machine)) {
         const uint32_t stall = machine->dma.chopping_dma_cycles_remaining;
         return psx_machine_advance_system_cycles(machine, stall);
     }
