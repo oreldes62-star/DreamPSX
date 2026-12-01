@@ -594,6 +594,10 @@ int main(void)
         psx_dma_reset(&machine.dma);
         psx_gpu_reset(&machine.gpu);
         psx_irq_set_line(&machine.irq, 3u, false);
+        /* Keep the arbitration test focused on bus stalls, not a pending
+         * interrupt inherited from earlier exception tests. */
+        machine.cop0_status = 0u;
+        machine.cop0_cause = 0u;
         assert(psx_bus_write32(&machine.bus, 0x1f801814u, 0x00000000u));
         assert(psx_bus_write32(&machine.bus, 0x1f801814u, 0x04000002u));
         assert(psx_bus_write32(&machine.bus, 0x1000u, 0x0200ff00u));
@@ -713,7 +717,6 @@ int main(void)
         /* The external RAM fetch waits out the final CPU-window cycle; the
          * scheduler then starts the next one-word DMA burst. */
         assert(psx_machine_step(&machine));
-        fprintf(stderr, "RAM read stall: pc=%08x dma=%u cpu=%u in_progress=%u load=%u\\n", machine.cpu.pc, machine.dma.chopping_dma_cycles_remaining, machine.dma.chopping_cpu_cycles_remaining, machine.dma.chopping_in_progress, machine.cpu.load_delay_pending);
         assert(machine.cpu.pc == 0x200u);
         assert(machine.dma.channel[2].madr == 0x1008u);
         assert(machine.dma.channel[2].bcr == 1u);
