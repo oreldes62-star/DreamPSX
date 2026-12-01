@@ -252,6 +252,7 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
             if (!transfer_ok) {
                 psx_dma_abort_channel(dma, 2u);
                 dma->chopping_in_progress = false;
+                dma->chopping_completion_pending = false;
                 dma->chopping_dma_cycles_remaining = 0u;
                 psx_dma_record_transfer_event(
                     dma, 2u, dma->chopping_control,
