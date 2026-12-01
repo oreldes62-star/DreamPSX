@@ -918,6 +918,53 @@ static bool present_gpu_display_frame(void)
     return true;
 }
 
+/* A small GP0 rectangle is moved with the Dreamcast D-pad. This is a
+ * frontend integration check: Maple input -> PS1 GPU command -> PS1 VRAM
+ * scanout -> Dreamcast framebuffer. It is not yet a PS1 game input path.
+ */
+static bool draw_demo_cursor(unsigned x, unsigned y, uint32_t color)
+{
+    return psx_gpu_gp0_write(&psx_machine.gpu, 0x02000000u | (color & 0x00ffffffu)) &&
+           psx_gpu_gp0_write(&psx_machine.gpu, (y << 16u) | x) &&
+           psx_gpu_gp0_write(&psx_machine.gpu, (24u << 16u) | 32u);
+}
+
+static bool update_demo_controller(maple_device_t *controller,
+                                   unsigned *cursor_x, unsigned *cursor_y)
+{
+    cont_state_t *state;
+    unsigned next_x, next_y;
+
+    if (!controller || !cursor_x || !cursor_y) return true;
+    state = (cont_state_t *)maple_dev_status(controller);
+    if (!state) return true;
+
+    next_x = *cursor_x;
+    next_y = *cursor_y;
+    if (state->buttons & CONT_DPAD_LEFT) {
+        if (next_x >= 16u) next_x -= 16u;
+    }
+    if (state->buttons & CONT_DPAD_RIGHT) {
+        if (next_x <= 272u) next_x += 16u;
+    }
+    if (state->buttons & CONT_DPAD_UP) {
+        if (next_y >= 8u) next_y -= 8u;
+    }
+    if (state->buttons & CONT_DPAD_DOWN) {
+        if (next_y <= 208u) next_y += 8u;
+    }
+
+    if (next_x == *cursor_x && next_y == *cursor_y) return true;
+
+    if (!draw_demo_cursor(*cursor_x, *cursor_y, 0x00000000u) ||
+        !draw_demo_cursor(next_x, next_y, 0x0000ffffu))
+        return false;
+
+    *cursor_x = next_x;
+    *cursor_y = next_y;
+    return present_gpu_display_frame();
+}
+
 static void generate_tone(int16_t *samples, size_t frames, uint32_t *phase)
 {
     size_t i;
@@ -938,6 +985,10 @@ int main(int argc, char **argv)
 {
     uint32_t phase = 0u;
     uint32_t ticks_since_report = 0u;
+    uint32_t input_poll_ticks = 0u;
+    unsigned demo_cursor_x = 144u;
+    unsigned demo_cursor_y = 104u;
+    maple_device_t *controller = NULL;
     int16_t samples[TONE_FRAMES_PER_TICK * PSX_AUDIO_CHANNEL_COUNT];
     size_t prefill_remaining = PSX_AUDIO_BUFFER_CAPACITY_FRAMES;
 
@@ -1098,6 +1149,12 @@ int main(int argc, char **argv)
     printf("PCM prefill: %u frames (about 93 ms)\n",
            (unsigned)PSX_AUDIO_BUFFER_CAPACITY_FRAMES);
 
+    controller = maple_enum_type(0u, MAPLE_FUNC_CONTROLLER);
+    if (controller)
+        printf("INPUT: Dreamcast controller detected; D-pad moves the GPU test square\n");
+    else
+        printf("INPUT: no Dreamcast controller detected; video demo remains static\n");
+
     for (;;) {
         size_t accepted;
 
@@ -1117,6 +1174,17 @@ int main(int argc, char **argv)
 
         /* 441 frames at 44.1 kHz correspond to a 10 ms production interval. */
         thd_sleep(10);
+
+        /* Poll Maple at 12.5 Hz to avoid moving the test square too quickly. */
+        if (++input_poll_ticks >= 8u) {
+            input_poll_ticks = 0u;
+            if (!update_demo_controller(controller, &demo_cursor_x,
+                                        &demo_cursor_y)) {
+                printf("ERROR: controller-driven GPU display update failed\n");
+                psx_kos_audio_backend_stop(&audio_backend);
+                return 1;
+            }
+        }
 
         /* Keep diagnostics coarse: frequent framebuffer output can disturb pacing. */
         if (++ticks_since_report >= 500u) {
