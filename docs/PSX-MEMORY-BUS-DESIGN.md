@@ -1,6 +1,6 @@
 # DreamPSX — PS1 memory bus and interrupt design
 
-Status: architecture specification with a partial implementation. CPU-visible bus decoding, RAM/scratchpad/BIOS mapping and device MMIO dispatch exist; the baseline read-latency classifier is implemented, but cycle charging, write buffering, programmable memory-control timing and cache effects are not.
+Status: architecture specification with a partial implementation. CPU-visible bus decoding, RAM/scratchpad/BIOS mapping and device MMIO dispatch exist. Baseline CPU data-read latency is classified by the bus and charged by the R3000A step scheduler for supported loads; load overlap, write buffering, programmable memory-control timing and instruction-cache effects remain future work.
 
 ## Goals
 - Centralize CPU-visible address decoding instead of embedding device checks in the CPU.
@@ -130,4 +130,4 @@ Semantics:
 - PSX-SPX interrupts: https://psx-spx.consoledev.net/interrupts/
 - KallistiOS Dreamcast SDK: https://github.com/KallistiOS/KallistiOS
 
-This document records the intended design only. It does not claim that the bus or interrupt controller has been implemented or tested.
+This document combines implemented behavior with planned design. The sections above identify which bus and timing behaviors are implemented and which remain incomplete; they are not a claim that every listed device or interrupt behavior is finished.
