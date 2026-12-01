@@ -472,6 +472,51 @@ int main(void)
         assert((gpu_dma.dicr & (1u << 26u)) == 0u);
     }
 
+    /* A short manual GPUREAD transfer must retain the first untransferred
+     * MADR, rather than rewinding to the original address after partial work. */
+    {
+        PsxDmaController gpu_dma = {0};
+        PsxMemory gpu_memory = {0};
+        PsxGpu gpu = {0};
+        static uint8_t gpu_ram[PSX_RAM_SIZE];
+        static uint8_t gpu_bios[PSX_BIOS_SIZE];
+        static uint16_t gpu_vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
+        uint32_t word = 0u;
+
+        assert(psx_dma_init(&gpu_dma));
+        assert(psx_memory_init(&gpu_memory, gpu_ram, sizeof(gpu_ram),
+                               gpu_bios, sizeof(gpu_bios)));
+        assert(psx_gpu_init(&gpu, gpu_vram,
+                            PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT));
+        gpu.dma_direction = 3u;
+        gpu.transfer_mode = PSX_GPU_TRANSFER_VRAM_TO_CPU;
+        gpu.transfer_width = 4u;
+        gpu.transfer_height = 1u;
+        gpu.transfer_pixel_count = 4u;
+        gpu.transfer_pixel_index = 0u;
+        gpu_vram[0] = 0x1234u;
+        gpu_vram[1] = 0x5678u;
+        gpu_vram[2] = 0x9abcu;
+        gpu_vram[3] = 0xdef0u;
+
+        assert(psx_dma_write32(&gpu_dma, PSX_DMA_DPCR_ADDR,
+                               gpu_dma.dpcr | (1u << 11u)));
+        assert(psx_dma_write32(&gpu_dma, PSX_DMA_BASE_ADDR + 0x20u,
+                               0x100u));
+        assert(psx_dma_write32(&gpu_dma, PSX_DMA_BASE_ADDR + 0x24u, 3u));
+        assert(psx_dma_write32(&gpu_dma, PSX_DMA_BASE_ADDR + 0x28u,
+                               (1u << 24u) | (1u << 28u)));
+        assert(!psx_dma_execute_gpu_manual(&gpu_dma, &gpu_memory, &gpu));
+        assert(psx_dma_manual_words_transferred(&gpu_dma) == 2u);
+        assert(gpu_dma.channel[2].madr == 0x108u);
+        assert(gpu_dma.channel[2].bcr == 3u);
+        assert((gpu_dma.channel[2].chcr & (1u << 24u)) != 0u);
+        assert(psx_memory_read32(&gpu_memory, 0x100u, &word));
+        assert(word == 0x56781234u);
+        assert(psx_memory_read32(&gpu_memory, 0x104u, &word));
+        assert(word == 0xdef09abcu);
+    }
+
     puts("dma register tests passed");
     return 0;
 }
