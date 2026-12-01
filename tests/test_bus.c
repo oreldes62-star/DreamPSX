@@ -522,6 +522,51 @@ int main(void)
         psx_bus_attach_dma(&bus, NULL);
     }
 
+    /* GPU DMA2 request mode: RAM -> GP0(A0h), odd pixel count and
+     * horizontal VRAM wrap. The unused high halfword must not overwrite
+     * the first pixel after the three-pixel transfer. */
+    {
+        PsxDmaController dma = {0};
+        uint16_t p0 = 0u, p1 = 0u, p2 = 0u, untouched = 0u;
+        uint32_t gpu_status = 0u;
+        PsxDmaTransferEvent event = {0};
+
+        assert(psx_dma_init(&dma));
+        psx_bus_attach_dma(&bus, &dma);
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0xa0000000u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 1023u | (60u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 3u | (1u << 16u)));
+        assert(psx_bus_write32(&bus, 0x700u, 0x22221111u));
+        assert(psx_bus_write32(&bus, 0x704u, 0xdead3333u));
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 11u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0x700u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u,
+                               (1u << 16u) | 2u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
+                               (1u << 24u) | (1u << 9u) | 1u));
+
+        assert(psx_gpu_vram_read(&gpu, 1023u, 60u, &p0));
+        assert(psx_gpu_vram_read(&gpu, 0u, 60u, &p1));
+        assert(psx_gpu_vram_read(&gpu, 1u, 60u, &p2));
+        assert(psx_gpu_vram_read(&gpu, 2u, 60u, &untouched));
+        assert(p0 == 0x1111u);
+        assert(p1 == 0x2222u);
+        assert(p2 == 0x3333u);
+        assert(untouched == 0u);
+        assert(psx_dma_request_words_transferred(&dma) == 2u);
+        assert(psx_dma_last_transfer_event(&dma, &event));
+        assert(event.channel == 2u && event.sync_mode == 1u);
+        assert(event.ram_to_device && event.completed);
+        assert(event.payload_words == 2u);
+        assert(psx_bus_read32(&bus, 0x1f801814u, &gpu_status));
+        assert((gpu_status & (1u << 28u)) != 0u);
+        assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x20u, &gpu_status));
+        assert(gpu_status == 0x708u);
+        psx_bus_attach_dma(&bus, NULL);
+    }
+
     puts("bus tests passed");
     return 0;
 }
