@@ -45,6 +45,16 @@ int main(void)
     assert(psx_cpu_instruction_gpr_sources((0x3au << 26) | (8u << 21) | (9u << 16)) ==
            (1u << 8u)); /* SWC2 uses base only */
     assert(psx_cpu_instruction_gpr_sources(0x00000000u) == 0u); /* NOP */
+    assert(psx_cpu_instruction_gpr_destination(0x01095021u) == 10u); /* ADDU t2 */
+    assert(psx_cpu_instruction_gpr_destination(0x352a0001u) == 10u); /* ORI t2 */
+    assert(psx_cpu_instruction_gpr_destination(0x8d090000u) == 9u); /* LW t1 */
+    assert(psx_cpu_instruction_gpr_destination(0x40896000u) == 0u); /* MTC0 */
+    assert(psx_cpu_instruction_gpr_destination(0x40096000u) == 9u); /* MFC0 */
+    assert(psx_cpu_instruction_gpr_destination(0x4a090000u) == 0u); /* GTE command */
+    assert(psx_cpu_instruction_gpr_destination(0x48096000u) == 9u); /* MFC2 */
+    assert(psx_cpu_instruction_gpr_destination(0x0c000000u) == 31u); /* JAL */
+    assert(psx_cpu_instruction_gpr_destination(0x01004809u) == 9u); /* JALR t1 */
+    assert(psx_cpu_instruction_gpr_destination(0x00000000u) == 0u); /* NOP */
 
 
     put_word(ram, 0x100u, 0x24080005u); /* ADDIU t0,zero,5 */
