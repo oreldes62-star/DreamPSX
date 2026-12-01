@@ -261,7 +261,9 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
     bool gte_interlock;
     uint32_t coprocessor_wait;
     uint32_t data_access_cycles = 0u;
+    uint32_t transaction_wait = 0u;
     uint32_t elapsed_cycles;
+    bool starts_another_read;
 
     if (!cpu || !cpu->initialized || !bus)
         return PSX_CPU_STEP_FETCH_BUS_ERROR;
@@ -325,11 +327,9 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
         previous_load_mergeable && previous_load_register == rt)
         b = previous_load_value;
 
-    /* Determine data-read latency before advancing shared hardware clocks.
-     * The bus values include the issue cycle, so they replace (rather than
-     * add to) the ordinary one-cycle instruction baseline. Slow data reads
-     * conservatively occupy the CPU for their full measured access time;
-     * instruction-fetch/cache timing and load-overlap are separate work.
+    /* A read can remain outstanding while independent instructions issue.
+     * The architectural load-delay slot is special: it always observes the
+     * old GPR value and does not interlock, even when it names the destination.
      */
     if (op == 0x20u || op == 0x21u || op == 0x22u ||
         op == 0x23u || op == 0x24u || op == 0x25u ||
@@ -347,9 +347,25 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
             data_access_cycles = psx_bus_read_access_cycles(bus, address);
         }
     }
+    starts_another_read = data_access_cycles != 0u;
+    if (cpu->memory_transaction.active && !was_delay_slot) {
+        const uint32_t sources =
+            psx_cpu_instruction_gpr_sources(instruction);
+        const uint8_t destination =
+            cpu->memory_transaction.destination_register;
+        const bool dependent_read = destination != 0u &&
+            (sources & (1u << destination)) != 0u;
+        transaction_wait = psx_cpu_memory_transaction_wait_cycles(
+            &cpu->memory_transaction, dependent_read, starts_another_read);
+    }
     elapsed_cycles = coprocessor_wait + 1u;
-    if (data_access_cycles > elapsed_cycles)
-        elapsed_cycles = data_access_cycles;
+    if (transaction_wait + 1u > elapsed_cycles)
+        elapsed_cycles = transaction_wait + 1u;
+    /* Progress the old transaction exactly once for the clocks this step
+     * consumes. A new read is queued after this older transaction retires.
+     */
+    psx_cpu_memory_transaction_advance(&cpu->memory_transaction,
+                                       elapsed_cycles);
     cpu->last_step_cycles = elapsed_cycles;
 
     if (gte && psx_gte_busy_cycles(gte) != 0u)
@@ -781,6 +797,13 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
     } else if (control_transfer) {
         cpu->delay_slot_pending = true;
         cpu->delay_branch_pc = old_pc;
+    }
+    if (data_access_cycles != 0u) {
+        psx_cpu_memory_transaction_begin(&cpu->memory_transaction,
+                                          data_access_cycles);
+        cpu->memory_transaction.destination_register =
+            (is_load && write_result && current_register != 0u)
+                ? (uint8_t)current_register : 0u;
     }
     cpu->gpr[0] = 0u;
     return PSX_CPU_STEP_OK;
