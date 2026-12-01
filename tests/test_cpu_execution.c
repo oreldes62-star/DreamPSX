@@ -651,8 +651,8 @@ int main(void)
     assert(psx_cpu_step(&machine.cpu, &machine.bus));
     assert(psx_cpu_last_step_cycles(&machine.cpu) == 1u);
     assert(psx_cpu_read_gpr(&machine.cpu, 10u) ==
-           machine.cpu.load_delay_value ||
-           psx_cpu_read_gpr(&machine.cpu, 10u) != 0xcafebabeu);
+           machine.cpu.load_delay_value);
+    assert(!machine.cpu.load_delay_pending);
     assert(machine.cpu.memory_transaction.active);
     assert(machine.cpu.memory_transaction.remaining_cycles == 5u);
 
