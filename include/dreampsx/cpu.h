@@ -50,6 +50,9 @@ uint32_t psx_cpu_read_gpr(const PsxCpu *cpu, unsigned index);
 uint32_t psx_cpu_instruction_gpr_sources(uint32_t instruction);
 /* Destination GPR for supported instructions; zero means no GPR write. */
 uint8_t psx_cpu_instruction_gpr_destination(uint32_t instruction);
+/* True when consumer reads the GPR written by producer. */
+bool psx_cpu_instruction_has_gpr_dependency(uint32_t producer,
+                                            uint32_t consumer);
 void psx_cpu_write_gpr(PsxCpu *cpu, unsigned index, uint32_t value);
 bool psx_cpu_fetch_instruction(const PsxCpu *cpu, const PsxBus *bus,
                                uint32_t *instruction);
