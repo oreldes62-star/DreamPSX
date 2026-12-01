@@ -14,6 +14,7 @@
 #include "dreampsx/dma.h"
 #include "dreampsx/cdrom.h"
 #include "dreampsx/spu.h"
+#include "dreampsx/sio.h"
 #include "dreampsx/audio_buffer.h"
 #include "dreampsx/boot_config.h"
 
@@ -28,6 +29,7 @@ typedef struct {
     PsxDmaController dma;
     PsxCdrom cdrom;
     PsxSpu spu;
+    PsxSio0 sio;
     PsxAudioBuffer audio_output;
     uint8_t timer2_div8_phase;
     uint8_t gpu_dot_divider_phase;
