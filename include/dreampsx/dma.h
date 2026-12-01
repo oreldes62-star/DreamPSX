@@ -50,6 +50,10 @@ bool psx_dma_read32(const PsxDmaController *dma, uint32_t address,
                     uint32_t *value);
 bool psx_dma_write32(PsxDmaController *dma, uint32_t address,
                      uint32_t value);
+/* CHCR chopping controls: DMA window is words; CPU window is cycles. */
+bool psx_dma_chopping_enabled(uint32_t control);
+uint32_t psx_dma_chopping_dma_window(uint32_t control);
+uint32_t psx_dma_chopping_cpu_window(uint32_t control);
 /* DPCR channel controls: priority is 0..7, enable is the field's bit 3. */
 bool psx_dma_channel_enabled(const PsxDmaController *dma, unsigned channel);
 unsigned psx_dma_channel_priority(const PsxDmaController *dma, unsigned channel);
