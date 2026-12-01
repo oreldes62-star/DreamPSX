@@ -725,8 +725,10 @@ int main(void)
         assert(machine.dma.chopping_cpu_cycles_remaining == 1u);
         assert(psx_machine_step(&machine));
         assert(machine.cpu.pc == 0x204u);
-        assert(machine.dma.channel[2].madr == 0x1008u);
-        assert(machine.dma.channel[2].bcr == 1u);
+        /* The NOP consumes the remaining CPU-window cycle and the
+         * final one-word DMA burst starts before the next instruction. */
+        assert(machine.dma.channel[2].madr == 0x100cu);
+        assert(machine.dma.channel[2].bcr == 0u);
         assert(machine.dma.chopping_dma_cycles_remaining == 7u);
         /* The following fetch waits for the next DMA burst, then two RAM
          * instructions retire across the two-cycle CPU window. */
