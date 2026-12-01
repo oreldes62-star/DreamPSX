@@ -719,21 +719,26 @@ int main(void)
         machine.cpu.next_pc = 0x204u;
         assert(machine.dma.channel[2].madr == 0x1008u);
         assert(machine.dma.channel[2].bcr == 1u);
-        /* The scratchpad load's measured instruction cost may consume
-         * part of the newly started DMA burst on the shared clock. */
-        assert(machine.dma.chopping_dma_cycles_remaining > 0u);
-        assert(machine.dma.chopping_dma_cycles_remaining <= 7u);
-        /* Main-RAM instruction fetch waits for the remaining DMA burst, then
-         * resumes during the two-cycle CPU window. */
+        /* The scratchpad load uses one cycle, leaving one CPU-window
+         * cycle for a main-RAM instruction fetch. */
+        assert(machine.dma.chopping_dma_cycles_remaining == 0u);
+        assert(machine.dma.chopping_cpu_cycles_remaining == 1u);
         assert(psx_machine_step(&machine));
-        assert(machine.cpu.pc == 0x200u);
+        assert(machine.cpu.pc == 0x204u);
+        assert(machine.dma.channel[2].madr == 0x1008u);
+        assert(machine.dma.channel[2].bcr == 1u);
+        assert(machine.dma.chopping_dma_cycles_remaining == 7u);
+        /* The following fetch waits for the next DMA burst, then two RAM
+         * instructions retire across the two-cycle CPU window. */
+        assert(psx_machine_step(&machine));
+        assert(machine.cpu.pc == 0x204u);
         assert(machine.dma.chopping_dma_cycles_remaining == 0u);
         assert(machine.dma.chopping_cpu_cycles_remaining == 2u);
         assert(psx_machine_step(&machine));
-        assert(machine.cpu.pc == 0x204u);
+        assert(machine.cpu.pc == 0x208u);
         assert(machine.dma.chopping_cpu_cycles_remaining == 1u);
         assert(psx_machine_step(&machine));
-        assert(machine.cpu.pc == 0x208u);
+        assert(machine.cpu.pc == 0x20cu);
         assert(machine.dma.channel[2].madr == 0x100cu);
         assert(machine.dma.channel[2].bcr == 0u);
         assert(machine.dma.chopping_dma_cycles_remaining == 7u);
