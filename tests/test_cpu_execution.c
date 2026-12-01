@@ -51,6 +51,13 @@ int main(void)
         assert(!transaction.active);
     }
 
+    /* The CPU owns the outstanding transaction state; reset clears it. */
+    psx_cpu_memory_transaction_begin(&machine.cpu.memory_transaction, 7u);
+    assert(machine.cpu.memory_transaction.active);
+    psx_cpu_reset(&machine.cpu);
+    assert(!machine.cpu.memory_transaction.active);
+    assert(machine.cpu.memory_transaction.remaining_cycles == 0u);
+
     /* Instruction source masks are the basis for future load-interlock
      * scheduling. Keep destination-only fields out of the dependency set. */
     assert(psx_cpu_instruction_gpr_sources(0x01095021u) ==
