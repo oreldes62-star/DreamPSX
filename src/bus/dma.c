@@ -503,13 +503,19 @@ bool psx_dma_execute_gpu_request(PsxDmaController *dma,
         uint32_t data;
         if (ram_to_gpu) {
             if (!psx_memory_read32(memory, address, &data) ||
-                !psx_gpu_gp0_write(gpu, data))
+                !psx_gpu_gp0_write(gpu, data)) {
+                /* Preserve the first RAM word not accepted by GP0. */
+                channel->madr = address;
                 return false;
+            }
         } else {
             if (gpu->transfer_mode != PSX_GPU_TRANSFER_VRAM_TO_CPU ||
                 !psx_gpu_read_data(gpu, &data) ||
-                !psx_memory_write32(memory, address, data))
+                !psx_memory_write32(memory, address, data)) {
+                /* A short GPUREAD stream or failed RAM write aborts here. */
+                channel->madr = address;
                 return false;
+            }
         }
         ++dma->data_words_transferred;
         ++dma->request_words_transferred;
