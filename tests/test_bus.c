@@ -17,6 +17,7 @@ int main(void)
     static uint16_t gpu_vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
     uint32_t word = 0;
     uint16_t half = 0;
+    uint8_t byte = 0;
 
     psx_irq_reset(&irq);
     psx_timers_reset(&timers);
@@ -179,10 +180,10 @@ int main(void)
         assert(psx_bus_write_queue_drain_cycles(&bus) == 8u);
         dma.chopping_dma_cycles_remaining = 0u;
         assert(psx_bus_drain_write_queue(&bus));
-        assert(psx_bus_read8(&bus, 0x3ffu, (uint8_t *)&half));
-        assert((uint8_t)half == 0x5au);
-        assert(psx_bus_read8(&bus, 0x400u, (uint8_t *)&half));
-        assert((uint8_t)half == 0xa5u);
+        assert(psx_bus_read8(&bus, 0x3ffu, &byte));
+        assert(byte == 0x5au);
+        assert(psx_bus_read8(&bus, 0x400u, &byte));
+        assert(byte == 0xa5u);
         dma.chopping_in_progress = false;
         psx_bus_attach_dma(&bus, NULL);
     }
