@@ -12,6 +12,14 @@
 #include "dreampsx/spu.h"
 
 /* CPU-facing bus. Memory and IRQ controller are owned by the machine. */
+#define PSX_BUS_WRITE_QUEUE_CAPACITY 4u
+
+typedef struct {
+    uint32_t address;
+    uint32_t value;
+    uint8_t width;
+} PsxBusQueuedWrite;
+
 typedef struct {
     PsxMemory *memory;
     PsxIrqController *irq;
@@ -20,6 +28,8 @@ typedef struct {
     PsxDmaController *dma;
     PsxCdrom *cdrom;
     PsxSpu *spu;
+    PsxBusQueuedWrite write_queue[PSX_BUS_WRITE_QUEUE_CAPACITY];
+    uint8_t write_queue_count;
     bool initialized;
 } PsxBus;
 
@@ -29,6 +39,9 @@ void psx_bus_attach_dma(PsxBus *bus, PsxDmaController *dma);
 void psx_bus_attach_cdrom(PsxBus *bus, PsxCdrom *cdrom);
 /* Advance the CPU-owned gaps between active chopped DMA windows. */
 bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles);
+/* Pending CPU stores are committed when the DMA releases the main bus. */
+bool psx_bus_drain_write_queue(PsxBus *bus);
+bool psx_bus_write_queue_full(const PsxBus *bus);
 /* Measured baseline CPU load cost in R3000A cycles, including issue:
  * scratchpad=1, on-die I/O=5, main RAM=7, BIOS=27 (default timing).
  * Returns 0 for unmapped regions. BIOS timing-register overrides and
