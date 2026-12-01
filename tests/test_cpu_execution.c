@@ -25,6 +25,26 @@ int main(void)
     assert(psx_machine_init(&machine, ram, PSX_RAM_SIZE, bios, PSX_BIOS_SIZE,
                             gpu_vram, PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT));
 
+    /* Instruction source masks are the basis for future load-interlock
+     * scheduling. Keep destination-only fields out of the dependency set. */
+    assert(psx_cpu_instruction_gpr_sources(0x01095021u) ==
+           ((1u << 8u) | (1u << 9u))); /* ADDU t2,t0,t1 */
+    assert(psx_cpu_instruction_gpr_sources(0x352a0001u) ==
+           (1u << 9u)); /* ORI t2,t1,1 */
+    assert(psx_cpu_instruction_gpr_sources(0xad090000u) ==
+           ((1u << 8u) | (1u << 9u))); /* SW t1,0(t0) */
+    assert(psx_cpu_instruction_gpr_sources(0x8d090000u) ==
+           (1u << 8u)); /* LW t1,0(t0) */
+    assert(psx_cpu_instruction_gpr_sources(0x01000008u) ==
+           (1u << 8u)); /* JR t0 */
+    assert(psx_cpu_instruction_gpr_sources(0x40896000u) ==
+           (1u << 9u)); /* MTC0 t1,Status */
+    assert(psx_cpu_instruction_gpr_sources(0x4a090000u) == 0u); /* COP2 cmd */
+    assert(psx_cpu_instruction_gpr_sources(0x3a090000u) ==
+           (1u << 8u)); /* SWC2 uses base only */
+    assert(psx_cpu_instruction_gpr_sources(0x00000000u) == 0u); /* NOP */
+
+
     put_word(ram, 0x100u, 0x24080005u); /* ADDIU t0,zero,5 */
     put_word(ram, 0x104u, 0x24090007u); /* ADDIU t1,zero,7 */
     put_word(ram, 0x108u, 0x01095021u); /* ADDU t2,t0,t1 */
