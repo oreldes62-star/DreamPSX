@@ -730,22 +730,19 @@ int main(void)
         assert(machine.dma.channel[2].madr == 0x100cu);
         assert(machine.dma.channel[2].bcr == 0u);
         assert(machine.dma.chopping_dma_cycles_remaining == 7u);
-        /* The following fetch waits for the next DMA burst, then two RAM
-         * instructions retire across the two-cycle CPU window. */
+        /* The final DMA burst completes before the waiting main-RAM
+         * fetch resumes; the CPU then retires two ordinary RAM instructions. */
         assert(psx_machine_step(&machine));
         assert(machine.cpu.pc == 0x204u);
+        assert(!machine.dma.chopping_in_progress);
         assert(machine.dma.chopping_dma_cycles_remaining == 0u);
-        assert(machine.dma.chopping_cpu_cycles_remaining == 2u);
+        assert(machine.dma.chopping_cpu_cycles_remaining == 0u);
         assert(psx_machine_step(&machine));
         assert(machine.cpu.pc == 0x208u);
-        assert(machine.dma.chopping_cpu_cycles_remaining == 1u);
         assert(psx_machine_step(&machine));
         assert(machine.cpu.pc == 0x20cu);
         assert(machine.dma.channel[2].madr == 0x100cu);
         assert(machine.dma.channel[2].bcr == 0u);
-        assert(machine.dma.chopping_dma_cycles_remaining == 7u);
-        assert(psx_machine_advance_system_cycles(&machine, 7u));
-        assert(!machine.dma.chopping_in_progress);
         assert(machine.dma.channel[2].madr == 0x100cu);
         assert(machine.dma.channel[2].bcr == 0u);
         assert((machine.dma.channel[2].chcr & (1u << 24u)) == 0u);
