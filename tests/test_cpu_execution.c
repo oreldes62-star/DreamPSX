@@ -573,7 +573,14 @@ int main(void)
     machine.cpu.pc = 0x300u; machine.cpu.next_pc = 0x304u;
     machine.cpu.load_delay_pending = false;
     assert(psx_cpu_step(&machine.cpu, &machine.bus));
+    assert(machine.cpu.memory_transaction.active);
     assert(psx_cpu_step(&machine.cpu, &machine.bus));
+    /* The paired partial read issues immediately; only the final consumer
+     * observes the merged load after its architectural delay slot.
+     */
+    assert(psx_cpu_last_step_cycles(&machine.cpu) == 1u);
+    assert(machine.cpu.memory_transaction.active);
+    assert(machine.cpu.memory_transaction.remaining_cycles == 6u);
     assert(machine.cpu.load_delay_pending);
     assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 0x55adbeefu);
     assert(psx_cpu_step(&machine.cpu, &machine.bus));
