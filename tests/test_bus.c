@@ -141,6 +141,78 @@ int main(void)
     assert(!psx_bus_write32(&bus, 0x1f801072u, 0u));
     assert(!psx_bus_read32(NULL, 0u, &word));
 
+    /* GPU DMA2 manual mode: RAM command packet -> GP0 -> VRAM, with
+     * completion reported through DICR and the shared DMA IRQ source. */
+    {
+        PsxDmaController dma = {0};
+        PsxDmaTransferEvent event = {0};
+        uint32_t dicr = 0u;
+        uint16_t pixel = 0u;
+        uint16_t stat = 0u;
+
+        assert(psx_dma_init(&dma));
+        psx_bus_attach_dma(&bus, &dma);
+        assert(psx_bus_write16(&bus, PSX_IRQ_MASK_ADDR,
+                               (uint16_t)(1u << 3u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_DICR_ADDR,
+                               (1u << 23u) | (1u << 18u)));
+
+        /* GP1(04h): route DMA writes to GP0. The three GP0 words
+         * draw a 2x1 red rectangle at (20,30). */
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        assert(psx_bus_write32(&bus, 0x400u, 0x020000ffu));
+        assert(psx_bus_write32(&bus, 0x404u, 20u | (30u << 16u)));
+        assert(psx_bus_write32(&bus, 0x408u, 2u | (1u << 16u)));
+
+        /* Enable DMA2 (DPCR bit 11), then arm manual RAM-to-GPU DMA. */
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 11u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0x400u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u, 3u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
+                               (1u << 24u) | (1u << 28u) | 1u));
+
+        assert(psx_gpu_vram_read(&gpu, 20u, 30u, &pixel));
+        assert(pixel == 0x001fu);
+        assert(psx_gpu_vram_read(&gpu, 21u, 30u, &pixel));
+        assert(pixel == 0x001fu);
+        assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x20u, &word));
+        assert(word == 0x40cu);
+        assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x24u, &word));
+        assert((word & 0xffffu) == 0u);
+        assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x28u, &word));
+        assert((word & ((1u << 24u) | (1u << 28u))) == 0u);
+        assert(psx_dma_data_words_transferred(&dma) == 3u);
+        assert(psx_dma_manual_words_transferred(&dma) == 3u);
+        assert(psx_dma_last_transfer_event(&dma, &event));
+        assert(event.channel == 2u);
+        assert(event.sync_mode == 0u);
+        assert(event.ram_to_device);
+        assert(event.payload_words == 3u);
+        assert(event.completed);
+
+        assert(psx_bus_read32(&bus, PSX_DMA_DICR_ADDR, &dicr));
+        assert((dicr & (1u << 26u)) != 0u);
+        assert((dicr & (1u << 31u)) != 0u);
+        assert((irq.source_level & (1u << 3u)) != 0u);
+        assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
+        assert((stat & (1u << 3u)) != 0u);
+
+        /* DICR acknowledgement drops the live DMA line; I_STAT is
+         * independently latched until the CPU acknowledges it. */
+        assert(psx_bus_write32(&bus, PSX_DMA_DICR_ADDR,
+                               (1u << 23u) | (1u << 18u) | (1u << 26u)));
+        assert((irq.source_level & (1u << 3u)) == 0u);
+        assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
+        assert((stat & (1u << 3u)) != 0u);
+        assert(psx_bus_write16(&bus, PSX_IRQ_STAT_ADDR,
+                               (uint16_t)~(1u << 3u)));
+        assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
+        assert((stat & (1u << 3u)) == 0u);
+
+        psx_bus_attach_dma(&bus, NULL);
+    }
+
     /* CD-ROM DMA3 completion reaches the PS1 interrupt controller through
      * the CPU bus, not merely the DMA controller's private DICR flag. */
     {
