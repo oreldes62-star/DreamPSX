@@ -29,7 +29,7 @@ void psx_sio0_reset(PsxSio0 *sio);
 void psx_sio0_set_buttons(PsxSio0 *sio, uint16_t buttons);
 bool psx_sio0_take_irq_event(PsxSio0 *sio);
 
-bool psx_sio0_read8(const PsxSio0 *sio, uint32_t address, uint8_t *value);
+bool psx_sio0_read8(PsxSio0 *sio, uint32_t address, uint8_t *value);
 bool psx_sio0_read16(PsxSio0 *sio, uint32_t address, uint16_t *value);
 bool psx_sio0_read32(PsxSio0 *sio, uint32_t address, uint32_t *value);
 bool psx_sio0_write8(PsxSio0 *sio, uint32_t address, uint8_t value);
