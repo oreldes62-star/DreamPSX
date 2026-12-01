@@ -305,6 +305,32 @@ int main(void)
         assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
         assert((stat & (1u << 3u)) == 0u);
 
+        /* Failure path: a valid payload followed by an unaligned next
+         * pointer must be recorded as incomplete by bus arbitration. It
+         * must not raise the DMA completion IRQ or clear CHCR START. */
+        assert(psx_bus_write32(&bus, 0x460u, (1u << 24u) | 0x461u));
+        assert(psx_bus_write32(&bus, 0x464u, 0xe1000000u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0x460u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u, 0u));
+        assert(!psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
+                                (1u << 24u) | (2u << 9u) | 1u));
+        assert(psx_dma_last_transfer_event(&dma, &event));
+        assert(event.channel == 2u);
+        assert(event.sync_mode == 2u);
+        assert(event.ram_to_device);
+        assert(event.payload_words == 1u);
+        assert(event.packet_headers == 1u);
+        assert(!event.completed);
+        assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x20u, &word));
+        assert(word == 0x460u);
+        assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x28u, &word));
+        assert((word & (1u << 24u)) != 0u);
+        assert(psx_bus_read32(&bus, PSX_DMA_DICR_ADDR, &dicr));
+        assert((dicr & (1u << 26u)) == 0u);
+        assert((irq.source_level & (1u << 3u)) == 0u);
+        assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
+        assert((stat & (1u << 3u)) == 0u);
+
         psx_bus_attach_dma(&bus, NULL);
     }
 
