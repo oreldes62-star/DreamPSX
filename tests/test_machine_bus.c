@@ -591,6 +591,9 @@ int main(void)
      * The first word moves at start; later windows resume at CPU-window expiry. */
     {
         uint32_t word = 0u;
+        psx_dma_reset(&machine.dma);
+        psx_gpu_reset(&machine.gpu);
+        psx_irq_set_line(&machine.irq, 3u, false);
         assert(psx_bus_write32(&machine.bus, 0x1f801814u, 0x00000000u));
         assert(psx_bus_write32(&machine.bus, 0x1f801814u, 0x04000002u));
         assert(psx_bus_write32(&machine.bus, 0x1000u, 0x0200ff00u));
