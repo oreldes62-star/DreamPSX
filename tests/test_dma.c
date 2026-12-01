@@ -9,6 +9,18 @@ int main(void)
     uint32_t value = 0u;
 
     assert(psx_dma_init(&dma));
+
+    /* CHCR chopping fields encode power-of-two DMA words and CPU cycles.
+     * Decode them independently so the later bus scheduler can consume the
+     * exact hardware windows without duplicating register bit arithmetic. */
+    assert(!psx_dma_chopping_enabled(0u));
+    assert(psx_dma_chopping_enabled(1u << 8u));
+    for (uint32_t n = 0u; n < 8u; ++n) {
+        const uint32_t control = (1u << 8u) | (n << 16u) |
+                                 ((7u - n) << 20u);
+        assert(psx_dma_chopping_dma_window(control) == (1u << n));
+        assert(psx_dma_chopping_cpu_window(control) == (1u << (7u - n)));
+    }
     assert(psx_dma_read32(&dma, PSX_DMA_DPCR_ADDR, &value));
     assert(value == 0x07654321u);
     /* DPCR has one four-bit field per channel: priority[2:0], enable[3]. */
