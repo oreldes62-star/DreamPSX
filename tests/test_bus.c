@@ -252,6 +252,59 @@ int main(void)
         assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
         assert((stat & (1u << 3u)) == 0u);
 
+        /* Linked-list mode: two packet headers, each with three GP0
+         * payload words. Headers must be consumed by DMA but never sent
+         * to GP0; the second header carries the 0xffffff terminator. */
+        assert(psx_bus_write32(&bus, 0x440u, (3u << 24u) | 0x450u));
+        assert(psx_bus_write32(&bus, 0x444u, 0x020000ffu));
+        assert(psx_bus_write32(&bus, 0x448u, 28u | (30u << 16u)));
+        assert(psx_bus_write32(&bus, 0x44cu, 2u | (1u << 16u)));
+        assert(psx_bus_write32(&bus, 0x450u, (3u << 24u) | 0x00ffffffu));
+        assert(psx_bus_write32(&bus, 0x454u, 0x02000000u));
+        assert(psx_bus_write32(&bus, 0x458u, 32u | (30u << 16u)));
+        assert(psx_bus_write32(&bus, 0x45cu, 2u | (1u << 16u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0x440u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u, 0u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
+                               (1u << 24u) | (2u << 9u) | 1u));
+
+        assert(psx_gpu_vram_read(&gpu, 28u, 30u, &pixel));
+        assert(pixel == 0x001fu);
+        assert(psx_gpu_vram_read(&gpu, 29u, 30u, &pixel));
+        assert(pixel == 0x001fu);
+        assert(psx_gpu_vram_read(&gpu, 32u, 30u, &pixel));
+        assert(pixel == 0u);
+        assert(psx_gpu_vram_read(&gpu, 33u, 30u, &pixel));
+        assert(pixel == 0u);
+        assert(psx_dma_linked_list_words_transferred(&dma) == 6u);
+        assert(psx_dma_data_words_transferred(&dma) == 12u);
+        assert(psx_dma_linked_list_headers_read(&dma) == 2u);
+        assert(psx_dma_last_transfer_event(&dma, &event));
+        assert(event.channel == 2u);
+        assert(event.sync_mode == 2u);
+        assert(event.ram_to_device);
+        assert(event.payload_words == 6u);
+        assert(event.packet_headers == 2u);
+        assert(event.completed);
+        assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x20u, &word));
+        assert(word == 0x00ffffffu);
+        assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x28u, &word));
+        assert((word & (1u << 24u)) == 0u);
+        assert(psx_bus_read32(&bus, PSX_DMA_DICR_ADDR, &dicr));
+        assert((dicr & (1u << 26u)) != 0u);
+        assert((dicr & (1u << 31u)) != 0u);
+        assert((irq.source_level & (1u << 3u)) != 0u);
+
+        assert(psx_bus_write32(&bus, PSX_DMA_DICR_ADDR,
+                               (1u << 23u) | (1u << 18u) | (1u << 26u)));
+        assert((irq.source_level & (1u << 3u)) == 0u);
+        assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
+        assert((stat & (1u << 3u)) != 0u);
+        assert(psx_bus_write16(&bus, PSX_IRQ_STAT_ADDR,
+                               (uint16_t)~(1u << 3u)));
+        assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
+        assert((stat & (1u << 3u)) == 0u);
+
         psx_bus_attach_dma(&bus, NULL);
     }
 
