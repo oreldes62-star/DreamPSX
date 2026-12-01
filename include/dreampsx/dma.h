@@ -44,6 +44,7 @@ typedef struct {
     uint64_t chopping_headers_before;
     uint32_t chopping_control;
     uint32_t chopping_cpu_cycles_remaining;
+    uint32_t chopping_dma_cycles_remaining;
     bool chopping_in_progress;
     PsxDmaTransferEvent last_transfer;
     bool initialized;
