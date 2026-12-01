@@ -31,7 +31,7 @@ int main(void)
     /* Hardware reset defaults: TX ready/empty, 8-bit mode, standard baud. */
     assert(psx_bus_read32(&machine.bus, SIO0_SR, &status));
     assert(status == 0x00000005u);
-    assert(psx_bus_read16(&machine.bus, SIO0_CR + 0x0eu, &value16));
+    assert(psx_bus_read16(&machine.bus, SIO0_DR + 0x0eu, &value16));
     assert(value16 == 0x0088u);
     assert(psx_bus_read16(&machine.bus, SIO0_CR - 2u, &value16));
     assert(value16 == 0x000du);
@@ -58,6 +58,7 @@ int main(void)
     assert((status & (1u << 1u)) == 0u);
 
     /* Port 2 has no attached pad in this initial single-controller model. */
+    assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x0001u));
     assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x2003u));
     assert(exchange(&machine, 0x01u) == 0xffu);
     assert(!machine.sio.irq_event);
