@@ -15,8 +15,12 @@ typedef struct {
     uint16_t control;
     uint16_t baud;
     uint16_t buttons;
+    uint8_t tx_data;
+    uint32_t transfer_cycles_remaining;
+    uint32_t dsr_cycles_remaining;
     uint8_t protocol_phase;
     bool selected;
+    bool transfer_pending;
     bool dsr;
     bool irq_pending;
     bool irq_event;
@@ -28,6 +32,8 @@ void psx_sio0_reset(PsxSio0 *sio);
 /* Controller button bits are active-low, matching the PS1 digital pad. */
 void psx_sio0_set_buttons(PsxSio0 *sio, uint16_t buttons);
 bool psx_sio0_take_irq_event(PsxSio0 *sio);
+/* Advance the SIO0 baud clock in PS1 master-clock cycles. */
+bool psx_sio0_advance_cycles(PsxSio0 *sio, uint32_t cycles);
 
 bool psx_sio0_read8(PsxSio0 *sio, uint32_t address, uint8_t *value);
 bool psx_sio0_read16(PsxSio0 *sio, uint32_t address, uint16_t *value);
