@@ -8,6 +8,7 @@
 int main(void)
 {
     PsxMachine machine;
+    uint64_t interrupt_cycles_before;
     uint8_t *ram = (uint8_t *)calloc(1u, PSX_RAM_SIZE);
     uint8_t *bios = (uint8_t *)calloc(1u, PSX_BIOS_SIZE);
     uint16_t *gpu_vram = (uint16_t *)calloc(PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT, sizeof(uint16_t));
@@ -343,7 +344,13 @@ int main(void)
     psx_irq_set_line(&machine.irq, 2u, true);
     psx_irq_write_mask(&machine.irq, (uint16_t)(1u << 2));
     machine.cop0_status = PSX_COP0_STATUS_IEC | PSX_COP0_CAUSE_IP2;
+    assert(machine.cpu.memory_transaction.active);
+    assert(machine.cpu.memory_transaction.remaining_cycles == 5u);
+    interrupt_cycles_before = machine.elapsed_system_cycles;
     assert(psx_machine_step(&machine));
+    assert(machine.elapsed_system_cycles == interrupt_cycles_before + 5u);
+    assert(!machine.cpu.memory_transaction.active);
+    assert(machine.cpu.memory_transaction.remaining_cycles == 0u);
     assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 0x2468ace0u);
     assert(!machine.cpu.load_delay_pending);
     assert(machine.cop0_epc == 0x1c4u);
