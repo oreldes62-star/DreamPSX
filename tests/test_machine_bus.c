@@ -593,9 +593,9 @@ int main(void)
         uint32_t word = 0u;
         assert(psx_bus_write32(&machine.bus, 0x1f801814u, 0x00000000u));
         assert(psx_bus_write32(&machine.bus, 0x1f801814u, 0x04000002u));
-        assert(psx_bus_write32(&machine.bus, 0x1000u, 0xe1000000u));
-        assert(psx_bus_write32(&machine.bus, 0x1004u, 0xe2000000u));
-        assert(psx_bus_write32(&machine.bus, 0x1008u, 0xe3000000u));
+        assert(psx_bus_write32(&machine.bus, 0x1000u, 0x0200ff00u));
+        assert(psx_bus_write32(&machine.bus, 0x1004u, 0x00000014u));
+        assert(psx_bus_write32(&machine.bus, 0x1008u, 0x00010002u));
         assert(psx_bus_write32(&machine.bus, PSX_DMA_DPCR_ADDR,
                                machine.dma.dpcr | (1u << 11u)));
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x20u,
