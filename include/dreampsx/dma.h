@@ -90,6 +90,12 @@ void psx_dma_record_transfer_event(PsxDmaController *dma, unsigned channel,
                                    bool completed);
 /* Retire a successfully completed channel and latch its DICR completion flag. */
 bool psx_dma_complete_channel(PsxDmaController *dma, unsigned channel);
+/* Execute one channel-2 manual DMA chopping window. The caller must
+ * schedule subsequent windows after the decoded CPU window has elapsed.
+ * completed is set when the programmed word count reaches zero. */
+bool psx_dma_execute_gpu_manual_window(PsxDmaController *dma,
+                                       PsxMemory *memory, PsxGpu *gpu,
+                                       bool *completed);
 /* Execute a triggered channel-2 manual RAM-to-GP0 transfer. */
 bool psx_dma_execute_gpu_manual(PsxDmaController *dma,
                                  PsxMemory *memory, PsxGpu *gpu);
