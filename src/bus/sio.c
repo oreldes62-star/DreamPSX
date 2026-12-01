@@ -23,7 +23,9 @@
 
 static uint32_t sio0_status(const PsxSio0 *sio)
 {
-    uint32_t status = SIO0_SR_TX_READY | SIO0_SR_TX_EMPTY;
+    uint32_t status = 0u;
+    if (!sio->transfer_pending)
+        status |= SIO0_SR_TX_READY | SIO0_SR_TX_EMPTY;
     if (sio->rx_count != 0u) status |= SIO0_SR_RX_READY;
     if (sio->dsr) status |= SIO0_SR_DSR;
     if (sio->irq_pending) status |= SIO0_SR_IRQ;
@@ -67,6 +69,7 @@ static uint8_t sio0_peek_rx(const PsxSio0 *sio, unsigned index)
 static void sio0_ack(PsxSio0 *sio)
 {
     sio->dsr = true;
+    sio->dsr_cycles_remaining = 68u; /* Approx. 2 us at 33.8688 MHz. */
     sio->irq_pending = true;
     sio->irq_event = true;
 }
@@ -77,11 +80,16 @@ static uint8_t sio0_exchange(PsxSio0 *sio, uint8_t sent)
     bool acknowledge = false;
 
     if ((sio->control & (SIO0_CR_TXEN | SIO0_CR_DTR)) !=
-        (SIO0_CR_TXEN | SIO0_CR_DTR))
+        (SIO0_CR_TXEN | SIO0_CR_DTR)) {
+        sio0_push_rx(sio, received);
         return received;
+    }
 
     /* Only the first controller port is populated by this initial device. */
-    if ((sio->control & SIO0_CR_PORT2) != 0u) return received;
+    if ((sio->control & SIO0_CR_PORT2) != 0u) {
+        sio0_push_rx(sio, received);
+        return received;
+    }
 
     if (!sio->selected) {
         if (sent == 0x01u) {
@@ -127,6 +135,31 @@ static uint8_t sio0_exchange(PsxSio0 *sio, uint8_t sent)
     return received;
 }
 
+static uint32_t sio0_transfer_duration(const PsxSio0 *sio)
+{
+    const unsigned factor_code = sio->mode & 3u;
+    const uint32_t factor = factor_code < 2u ? 1u :
+                            (factor_code == 2u ? 16u : 64u);
+    uint32_t bit_cycles = (uint32_t)sio->baud * factor;
+    unsigned bits = 5u + ((sio->mode >> 2u) & 3u);
+
+    if ((sio->mode & (1u << 4u)) != 0u) ++bits;
+    bit_cycles &= ~1u;
+    if (bit_cycles == 0u) bit_cycles = 1u;
+    return bit_cycles * bits;
+}
+
+static void sio0_begin_transfer(PsxSio0 *sio, uint8_t value)
+{
+    if ((sio->control & SIO0_CR_TXEN) == 0u) return;
+    /* SIO0 has one active shift register; a write while busy replaces it. */
+    sio->tx_data = value;
+    sio->transfer_cycles_remaining = sio0_transfer_duration(sio);
+    if (sio->transfer_cycles_remaining == 0u)
+        sio->transfer_cycles_remaining = 1u;
+    sio->transfer_pending = true;
+}
+
 static void sio0_write_control(PsxSio0 *sio, uint16_t value)
 {
     const bool was_selected = (sio->control & SIO0_CR_DTR) != 0u;
@@ -141,7 +174,6 @@ static void sio0_write_control(PsxSio0 *sio, uint16_t value)
 
     if ((value & SIO0_CR_ERRRST) != 0u) {
         sio->irq_pending = false;
-        sio->dsr = false;
     }
 
     sio->control = next;
@@ -190,6 +222,46 @@ bool psx_sio0_take_irq_event(PsxSio0 *sio)
     event = sio->irq_event;
     sio->irq_event = false;
     return event;
+}
+
+bool psx_sio0_advance_cycles(PsxSio0 *sio, uint32_t cycles)
+{
+    uint32_t remaining = cycles;
+    if (!sio || !sio->initialized) return false;
+
+    if (sio->dsr_cycles_remaining != 0u) {
+        if (remaining >= sio->dsr_cycles_remaining) {
+            remaining -= sio->dsr_cycles_remaining;
+            sio->dsr_cycles_remaining = 0u;
+            sio->dsr = false;
+        } else {
+            sio->dsr_cycles_remaining -= remaining;
+            remaining = 0u;
+        }
+    }
+
+    if (sio->transfer_pending) {
+        if (cycles < sio->transfer_cycles_remaining) {
+            sio->transfer_cycles_remaining -= cycles;
+            return true;
+        }
+
+        remaining = cycles - sio->transfer_cycles_remaining;
+        sio->transfer_cycles_remaining = 0u;
+        sio->transfer_pending = false;
+        (void)sio0_exchange(sio, sio->tx_data);
+
+        /* The new /ACK pulse starts at the end of the serial byte. */
+        if (sio->dsr_cycles_remaining != 0u) {
+            if (remaining >= sio->dsr_cycles_remaining) {
+                sio->dsr_cycles_remaining = 0u;
+                sio->dsr = false;
+            } else {
+                sio->dsr_cycles_remaining -= remaining;
+            }
+        }
+    }
+    return true;
 }
 
 bool psx_sio0_read8(PsxSio0 *sio, uint32_t address, uint8_t *value)
@@ -286,7 +358,7 @@ bool psx_sio0_write8(PsxSio0 *sio, uint32_t address, uint8_t value)
     offset = address - PSX_SIO0_BASE_ADDR;
     if (offset < 4u) {
         if (offset == SIO0_DR_OFFSET)
-            sio0_exchange(sio, value);
+            sio0_begin_transfer(sio, value);
         return true;
     }
     if (offset >= SIO0_MR_OFFSET && offset < SIO0_MR_OFFSET + 2u) {
@@ -319,7 +391,7 @@ bool psx_sio0_write16(PsxSio0 *sio, uint32_t address, uint16_t value)
         return false;
     offset = address - PSX_SIO0_BASE_ADDR;
     if (offset == SIO0_DR_OFFSET) {
-        sio0_exchange(sio, (uint8_t)value);
+        sio0_begin_transfer(sio, (uint8_t)value);
         return true;
     }
     if (offset == SIO0_MR_OFFSET) {
