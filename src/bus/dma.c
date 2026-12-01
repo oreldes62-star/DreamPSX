@@ -388,6 +388,7 @@ bool psx_dma_execute_gpu_linked_list(PsxDmaController *dma,
     PsxDmaChannel *channel;
     uint32_t control;
     uint32_t address;
+    uint32_t previous_address = 0xffffffffu;
     uint32_t packet_count = 0u;
     uint32_t total_words = 0u;
 
@@ -440,10 +441,11 @@ bool psx_dma_execute_gpu_linked_list(PsxDmaController *dma,
             return psx_dma_complete_channel(dma, 2u);
         }
         if ((next & 3u) != 0u) return false;
-        /* A packet that points back to itself can never reach the
-         * 0xffffff terminator. Reject it immediately instead of burning
-         * the full defensive packet-count budget on repeated GP0 writes. */
-        if (next == address) return false;
+        /* Reject immediate cycles (self-loop and two-packet loop) before
+         * re-reading headers or replaying their GP0 payloads. Longer cycles
+         * remain bounded by the packet-count safety limit below. */
+        if (next == address || next == previous_address) return false;
+        previous_address = address;
         address = next;
     }
 }
