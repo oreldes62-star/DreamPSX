@@ -443,6 +443,31 @@ int main(void)
         assert(psx_dma_linked_list_words_transferred(&gpu_dma) == 3u);
         assert((gpu_dma.channel[2].chcr & (1u << 24u)) != 0u);
         assert((gpu_dma.dicr & (1u << 26u)) == 0u);
+
+        /* The eight-entry recent-address window must catch a cycle whose
+         * length exactly fills that window, including zero-payload packets. */
+        psx_dma_reset(&gpu_dma);
+        assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+        assert(psx_gpu_gp1_write(&gpu, 0x04000002u));
+        for (uint32_t packet = 0u; packet < 8u; ++packet) {
+            const uint32_t packet_address = 0x100u + packet * 0x20u;
+            const uint32_t next_address =
+                packet == 7u ? 0x100u : packet_address + 0x20u;
+            assert(psx_memory_write32(&gpu_memory, packet_address,
+                                      next_address));
+        }
+        assert(psx_dma_write32(&gpu_dma, PSX_DMA_DPCR_ADDR,
+                               gpu_dma.dpcr | (1u << 11u)));
+        assert(psx_dma_write32(&gpu_dma, PSX_DMA_BASE_ADDR + 0x20u,
+                               0x100u));
+        assert(psx_dma_write32(&gpu_dma, PSX_DMA_BASE_ADDR + 0x28u,
+                               (1u << 24u) | (2u << 9u) | 1u));
+        assert(!psx_dma_execute_gpu_linked_list(&gpu_dma, &gpu_memory, &gpu));
+        assert(psx_dma_linked_list_headers_read(&gpu_dma) == 8u);
+        assert(psx_dma_linked_list_words_transferred(&gpu_dma) == 0u);
+        assert(gpu_dma.channel[2].madr == 0x100u);
+        assert((gpu_dma.channel[2].chcr & (1u << 24u)) != 0u);
+        assert((gpu_dma.dicr & (1u << 26u)) == 0u);
     }
 
     puts("dma register tests passed");
