@@ -55,8 +55,9 @@ uint32_t psx_cpu_instruction_gpr_sources(uint32_t instruction)
             SOURCE(rt); break; /* fixed shifts */
         case 0x04u: case 0x06u: case 0x07u:
         case 0x18u: case 0x19u: case 0x1au: case 0x1bu:
-        case 0x21u: case 0x23u: case 0x24u: case 0x25u:
-        case 0x26u: case 0x27u: case 0x2au: case 0x2bu:
+        case 0x20u: case 0x21u: case 0x22u: case 0x23u:
+        case 0x24u: case 0x25u: case 0x26u: case 0x27u:
+        case 0x2au: case 0x2bu:
         case 0x30u: case 0x31u: case 0x32u: case 0x33u:
         case 0x34u: case 0x36u:
             SOURCE(rs); SOURCE(rt); break;
