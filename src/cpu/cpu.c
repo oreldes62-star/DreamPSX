@@ -187,8 +187,15 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
         (op == 0x32u && cop0_status && gte &&
          ((*cop0_status & 0x40000000u) != 0u))) {
         address = a + sign_extend_16(imm);
-        if (op == 0x22u || op == 0x26u) address &= ~3u;
-        data_access_cycles = psx_bus_read_access_cycles(bus, address);
+        if ((op == 0x21u || op == 0x25u) && (address & 1u) != 0u)
+            address = 0u; /* Misaligned halfword: no data transaction. */
+        else if ((op == 0x23u || op == 0x32u) &&
+                 (address & 3u) != 0u)
+            address = 0u; /* Misaligned word: no data transaction. */
+        else {
+            if (op == 0x22u || op == 0x26u) address &= ~3u;
+            data_access_cycles = psx_bus_read_access_cycles(bus, address);
+        }
     }
     elapsed_cycles = coprocessor_wait + 1u;
     if (data_access_cycles > elapsed_cycles)
