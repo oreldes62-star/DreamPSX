@@ -173,8 +173,7 @@ static bool bus_try_dma(PsxBus *bus)
             bus->dma->chopping_control = control;
             bus->dma->chopping_payload_before = payload_before;
             bus->dma->chopping_headers_before = headers_before;
-            bus->dma->chopping_cpu_cycles_remaining =
-                psx_dma_chopping_cpu_window(control);
+            bus->dma->chopping_cpu_cycles_remaining = 0u;
             return true;
         }
     } else if (sync_mode == 0u) {
