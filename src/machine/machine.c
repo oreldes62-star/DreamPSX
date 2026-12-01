@@ -97,6 +97,7 @@ void psx_machine_reset(PsxMachine *machine)
     psx_timers_reset(&machine->timers);
     psx_dma_reset(&machine->dma);
     machine->bus.write_queue_count = 0u;
+    machine->bus.write_queue_drain_cycles_remaining = 0u;
     psx_cdrom_reset(&machine->cdrom);
     psx_spu_reset(&machine->spu);
     psx_audio_buffer_reset(&machine->audio_output);
@@ -545,9 +546,13 @@ bool psx_machine_step(PsxMachine *machine)
      * on-chip scratchpad-only execution case; all external-bus instructions
      * remain stalled until the DMA window has elapsed. */
     if (machine->dma.chopping_in_progress &&
-        machine->dma.chopping_dma_cycles_remaining != 0u &&
+        (machine->dma.chopping_dma_cycles_remaining != 0u ||
+         machine->bus.write_queue_drain_cycles_remaining != 0u) &&
         !psx_machine_cpu_can_run_from_scratchpad(machine)) {
-        const uint32_t stall = machine->dma.chopping_dma_cycles_remaining;
+        const uint32_t stall =
+            machine->bus.write_queue_drain_cycles_remaining != 0u ?
+            machine->bus.write_queue_drain_cycles_remaining :
+            machine->dma.chopping_dma_cycles_remaining;
         return psx_machine_advance_system_cycles(machine, stall);
     }
     psx_machine_refresh_interrupts(machine);
