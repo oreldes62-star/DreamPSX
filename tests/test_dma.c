@@ -371,6 +371,27 @@ int main(void)
         assert(psx_dma_linked_list_words_transferred(&gpu_dma) == 1u);
         assert((gpu_dma.channel[2].chcr & (1u << 24u)) != 0u);
         assert((gpu_dma.dicr & (1u << 26u)) == 0u);
+
+        /* A self-referential packet is a permanent cycle. It must fail
+         * immediately after its payload, not consume the 65,536-header
+         * defensive packet-count budget. */
+        psx_dma_reset(&gpu_dma);
+        assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+        assert(psx_gpu_gp1_write(&gpu, 0x04000002u));
+        assert(psx_memory_write32(&gpu_memory, 0x100u,
+                                  (1u << 24u) | 0x100u));
+        assert(psx_memory_write32(&gpu_memory, 0x104u, 0xe1000000u));
+        assert(psx_dma_write32(&gpu_dma, PSX_DMA_DPCR_ADDR,
+                               gpu_dma.dpcr | (1u << 11u)));
+        assert(psx_dma_write32(&gpu_dma, PSX_DMA_BASE_ADDR + 0x20u,
+                               0x100u));
+        assert(psx_dma_write32(&gpu_dma, PSX_DMA_BASE_ADDR + 0x28u,
+                               (1u << 24u) | (2u << 9u) | 1u));
+        assert(!psx_dma_execute_gpu_linked_list(&gpu_dma, &gpu_memory, &gpu));
+        assert(psx_dma_linked_list_headers_read(&gpu_dma) == 1u);
+        assert(psx_dma_linked_list_words_transferred(&gpu_dma) == 1u);
+        assert((gpu_dma.channel[2].chcr & (1u << 24u)) != 0u);
+        assert((gpu_dma.dicr & (1u << 26u)) == 0u);
     }
 
     puts("dma register tests passed");
