@@ -709,6 +709,13 @@ int main(void)
         assert(machine.cpu.load_delay_value == 0xdeadbeefu);
 
         /* Continue from main RAM after the chopped DMA window. */
+        /* Isolate the fetch from pipeline state left by the preceding
+         * load-delay and exception-path checks. */
+        machine.cpu.memory_transaction.active = false;
+        machine.cpu.load_delay_pending = false;
+        machine.cpu.load_delay_mergeable = false;
+        machine.cpu.delay_slot_pending = false;
+        assert(psx_bus_write32(&machine.bus, 0x200u, 0u)); /* NOP */
         machine.cpu.pc = 0x200u;
         machine.cpu.next_pc = 0x204u;
         assert(machine.dma.chopping_dma_cycles_remaining == 0u);
