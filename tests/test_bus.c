@@ -177,7 +177,7 @@ int main(void)
         assert(psx_gpu_vram_read(&gpu, 21u, 30u, &pixel));
         assert(pixel == 0x001fu);
         assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x20u, &word));
-        assert(word == 0x40cu);
+        assert(word == 0x400u); /* SyncMode 0 retains the programmed MADR. */
         assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x24u, &word));
         assert((word & 0xffffu) == 0u);
         assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x28u, &word));
