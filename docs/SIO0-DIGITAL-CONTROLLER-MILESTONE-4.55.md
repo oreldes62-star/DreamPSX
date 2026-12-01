@@ -22,16 +22,17 @@
 
 ## Validation
 
-The host CI run on commit `54418fe056caf2e7a541c7e6cdd5c821f281bff3` passed all 51 tests:
+The host CI run on commit `9b4d1d29a91a40ff762b63360978cea3006b74ca` passed all 51 tests, including split-cycle serial transfer completion and ACK status checks:
 https://github.com/oreldes62-star/DreamPSX/actions/runs/46771541049
 
-The Dreamcast cross-build for the earlier display-only commit `ae025caf1bc67607d1bf52673edf3beed1f36c33` succeeded. The cross-build including SIO0 and Maple input is being validated separately by GitHub Actions.
+The Dreamcast cross-build for the earlier display-only commit `ae025caf1bc67607d1bf52673edf3beed1f36c33` succeeded. The cross-build including the timed SIO0 device and Maple input is being validated separately by GitHub Actions.
 
 ## Known limitations
 
 This is an initial digital controller implementation, not a fully timed SIO model:
 
-- Serial bytes are exchanged immediately; baud-rate timing and per-byte ACK pulse duration are not yet scheduled.
+- Serial bytes now advance from the PS1 master clock using the SIO0 mode and baud reload; the default 8-bit byte at BR=0088h takes 1088 master-clock cycles.
+- The /ACK DSR pulse is approximated as 68 master-clock cycles (about 2 microseconds); detailed edge/interrupt latency calibration remains outstanding.
 - Only a standard digital pad on controller port 1 is implemented.
 - Analog mode, DualShock configuration commands, rumble, memory cards, multitap and SIO1 are not implemented.
 - The Dreamcast diagnostic input path is a frontend proof-of-integration; the full game boot path still needs BIOS/disc loading and an actual PS1 program loop.
