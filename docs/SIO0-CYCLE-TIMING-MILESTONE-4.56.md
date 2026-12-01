@@ -22,8 +22,11 @@
 
 - Host CI on commit `38ed6791b2d780e687d8039e0b8bd5d290192910` passed all 51 tests:
   https://github.com/oreldes62-star/DreamPSX/actions/runs/46772000566
-- The Dreamcast cross-build for the updated timed SIO0 diagnostic application is running on commit `3f7bbd332e36a19c6698650024cab58f69cad4c8`:
+- The Dreamcast cross-build and CDI packaging succeeded on commit `3f7bbd332e36a19c6698650024cab58f69cad4c8`:
   https://github.com/oreldes62-star/DreamPSX/actions/runs/46772127385
+- The generated archive contains the CDI, SH-4 ELF and static core library:
+  https://github.com/oreldes62-star/DreamPSX/actions/runs/46772127385/artifacts/15551998413
+- The CDI has not yet been launched in Flycast. A subsequent branch revision adds IRQ-state cleanup and controller hot-plug recovery; its fresh cross-build is in progress.
 
 ## Accuracy limits
 
