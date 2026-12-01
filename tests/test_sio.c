@@ -11,6 +11,7 @@
 static uint8_t exchange(PsxMachine *machine, uint8_t sent)
 {
     uint8_t received = 0u;
+    uint32_t status = 0u;
     assert(psx_bus_write8(&machine->bus, SIO0_DR, sent));
     assert(machine->sio.transfer_pending);
     assert(psx_bus_read32(&machine->bus, SIO0_SR, &status));
@@ -20,9 +21,17 @@ static uint8_t exchange(PsxMachine *machine, uint8_t sent)
     assert(psx_machine_advance_system_cycles(machine, 1u));
     assert(!machine->sio.transfer_pending);
     assert(psx_bus_read32(&machine->bus, SIO0_SR, &status));
-    assert((status & 0x00000082u) == 0x00000082u);
+    assert((status & 0x00000007u) == 0x00000007u);
     assert(psx_bus_read8(&machine->bus, SIO0_DR, &received));
     return received;
+}
+
+static void assert_controller_ack(PsxMachine *machine)
+{
+    uint32_t status = 0u;
+    assert(machine->sio.irq_pending);
+    assert(psx_bus_read32(&machine->bus, SIO0_SR, &status));
+    assert((status & 0x00000280u) == 0x00000280u);
 }
 
 int main(void)
@@ -51,11 +60,11 @@ int main(void)
 
     assert(exchange(&machine, 0x01u) == 0xffu); /* Address: Hi-Z. */
     assert((psx_irq_read_stat(&machine.irq) & (1u << 7u)) != 0u);
-    assert((machine.sio.irq_pending));
+    assert_controller_ack(&machine);
     assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x0013u)); /* ACK /ACK. */
 
     assert(exchange(&machine, 0x42u) == 0x41u); /* Digital pad ID low. */
-    assert(machine.sio.irq_pending);
+    assert_controller_ack(&machine);
     assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x0013u));
     assert(exchange(&machine, 0x00u) == 0x5au); /* Digital pad ID high. */
     assert(machine.sio.irq_pending);
@@ -69,6 +78,8 @@ int main(void)
     /* The final response byte does not generate another /ACK interrupt. */
     assert(!machine.sio.irq_pending);
     assert(!machine.sio.irq_event);
+    assert(psx_bus_read32(&machine.bus, SIO0_SR, &status));
+    assert((status & (1u << 7u)) == 0u);
     assert(psx_bus_read32(&machine.bus, SIO0_SR, &status));
     assert((status & (1u << 1u)) == 0u);
 
