@@ -530,7 +530,8 @@ static bool psx_machine_cpu_can_run_from_scratchpad(const PsxMachine *machine)
         if ((op == 0x28u || op == 0x29u || op == 0x2au ||
              op == 0x2bu || op == 0x2eu || op == 0x3au) &&
             address < PSX_RAM_MIRROR_END)
-            return !psx_bus_write_queue_full(&machine->bus);
+            return machine->bus.write_queue_drain_cycles_remaining == 0u &&
+                   !psx_bus_write_queue_full(&machine->bus);
         return false;
     }
     default:
