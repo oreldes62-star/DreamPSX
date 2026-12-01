@@ -550,10 +550,13 @@ bool psx_machine_step(PsxMachine *machine)
         (machine->dma.chopping_dma_cycles_remaining != 0u ||
          machine->bus.write_queue_drain_cycles_remaining != 0u) &&
         !psx_machine_cpu_can_run_from_scratchpad(machine)) {
-        const uint32_t stall =
-            machine->bus.write_queue_drain_cycles_remaining != 0u ?
-            machine->bus.write_queue_drain_cycles_remaining :
-            machine->dma.chopping_dma_cycles_remaining;
+        uint32_t stall = machine->bus.write_queue_drain_cycles_remaining;
+        if (stall == 0u) {
+            stall = machine->dma.chopping_dma_cycles_remaining;
+            /* Once the current DMA burst releases RAM, queued stores must
+             * flush before an external-bus CPU instruction can proceed. */
+            stall += psx_bus_write_queue_drain_cycles(&machine->bus);
+        }
         return psx_machine_advance_system_cycles(machine, stall);
     }
     psx_machine_refresh_interrupts(machine);
