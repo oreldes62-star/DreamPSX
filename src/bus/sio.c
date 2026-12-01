@@ -192,20 +192,18 @@ bool psx_sio0_take_irq_event(PsxSio0 *sio)
     return event;
 }
 
-bool psx_sio0_read8(const PsxSio0 *sio, uint32_t address, uint8_t *value)
+bool psx_sio0_read8(PsxSio0 *sio, uint32_t address, uint8_t *value)
 {
     uint32_t offset;
     uint16_t reg;
-    PsxSio0 *mutable_sio;
     if (!sio || !sio->initialized || !value ||
         address < PSX_SIO0_BASE_ADDR ||
         address >= PSX_SIO0_BASE_ADDR + 0x10u)
         return false;
     offset = address - PSX_SIO0_BASE_ADDR;
-    mutable_sio = (PsxSio0 *)(uintptr_t)sio;
 
     if (offset < 4u) {
-        *value = offset == 0u ? sio0_pop_rx(mutable_sio) : 0xffu;
+        *value = offset == 0u ? sio0_pop_rx(sio) : 0xffu;
         return true;
     }
     if (offset >= SIO0_SR_OFFSET && offset < SIO0_SR_OFFSET + 4u) {
