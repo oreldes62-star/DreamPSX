@@ -447,6 +447,23 @@ bool psx_machine_video_advance_scanline(PsxMachine *machine,
     return true;
 }
 
+/* An exception can interrupt the architectural load-delay window while
+ * the physical data-bus read is still occupying the bus. Finish that read
+ * before entering the handler, and advance every machine device for exactly
+ * those remaining cycles. The pending GPR value is retired by exception entry.
+ */
+static bool psx_machine_drain_cpu_memory_transaction(PsxMachine *machine)
+{
+    uint32_t remaining;
+    if (!machine || !machine->cpu.memory_transaction.active)
+        return machine != NULL;
+
+    remaining = machine->cpu.memory_transaction.remaining_cycles;
+    psx_cpu_memory_transaction_advance(&machine->cpu.memory_transaction,
+                                       remaining);
+    return psx_machine_advance_system_cycles(machine, remaining);
+}
+
 void psx_machine_raise_exception(PsxMachine *machine, PsxExceptionCode code,
                                  uint32_t badvaddr, bool in_delay_slot,
                                  uint32_t branch_pc)
@@ -488,6 +505,8 @@ bool psx_machine_step(PsxMachine *machine)
      */
     if (!machine->cpu.delay_slot_pending &&
         psx_machine_interrupt_eligible(machine)) {
+        if (!psx_machine_drain_cpu_memory_transaction(machine))
+            return false;
         psx_machine_raise_exception(machine, PSX_EXCEPTION_INTERRUPT,
                                      0u, false, 0u);
         return true;
@@ -510,6 +529,12 @@ bool psx_machine_step(PsxMachine *machine)
             return false;
 
         if (result == PSX_CPU_STEP_OK) return true;
+
+        /* Synchronous faults also suspend normal execution. Complete any
+         * preceding outstanding data read before the exception handler runs.
+         */
+        if (!psx_machine_drain_cpu_memory_transaction(machine))
+            return false;
 
         switch (result) {
         case PSX_CPU_STEP_FETCH_BUS_ERROR:
