@@ -929,6 +929,30 @@ static bool draw_demo_cursor(unsigned x, unsigned y, uint32_t color)
            psx_gpu_gp0_write(&psx_machine.gpu, (24u << 16u) | 32u);
 }
 
+/* Translate Maple controller buttons into the active-low PS1 digital
+ * pad bitfield used by SIO0. The mapping follows the usual face-button
+ * convention: A=Cross, B=Circle, X=Square, Y=Triangle.
+ */
+static uint16_t map_dreamcast_controller(const cont_state_t *state)
+{
+    uint16_t buttons = 0xffffu;
+    if (!state) return buttons;
+
+    if (state->buttons & CONT_C) buttons &= (uint16_t)~(1u << 0u);
+    if (state->buttons & CONT_START) buttons &= (uint16_t)~(1u << 3u);
+    if (state->buttons & CONT_DPAD_UP) buttons &= (uint16_t)~(1u << 4u);
+    if (state->buttons & CONT_DPAD_RIGHT) buttons &= (uint16_t)~(1u << 5u);
+    if (state->buttons & CONT_DPAD_DOWN) buttons &= (uint16_t)~(1u << 6u);
+    if (state->buttons & CONT_DPAD_LEFT) buttons &= (uint16_t)~(1u << 7u);
+    if (state->ltrig > 127) buttons &= (uint16_t)~(1u << 8u);
+    if (state->rtrig > 127) buttons &= (uint16_t)~(1u << 9u);
+    if (state->buttons & CONT_Y) buttons &= (uint16_t)~(1u << 12u);
+    if (state->buttons & CONT_B) buttons &= (uint16_t)~(1u << 13u);
+    if (state->buttons & CONT_A) buttons &= (uint16_t)~(1u << 14u);
+    if (state->buttons & CONT_X) buttons &= (uint16_t)~(1u << 15u);
+    return buttons;
+}
+
 static bool update_demo_controller(maple_device_t *controller,
                                    unsigned *cursor_x, unsigned *cursor_y)
 {
@@ -938,6 +962,9 @@ static bool update_demo_controller(maple_device_t *controller,
     if (!controller || !cursor_x || !cursor_y) return true;
     state = (cont_state_t *)maple_dev_status(controller);
     if (!state) return true;
+
+    psx_sio0_set_buttons(&psx_machine.sio,
+                         map_dreamcast_controller(state));
 
     next_x = *cursor_x;
     next_y = *cursor_y;
@@ -1151,7 +1178,7 @@ int main(int argc, char **argv)
 
     controller = maple_enum_type(0u, MAPLE_FUNC_CONTROLLER);
     if (controller)
-        printf("INPUT: Dreamcast controller detected; D-pad moves the GPU test square\n");
+        printf("INPUT: Dreamcast controller detected; D-pad moves the GPU test square; buttons feed PS1 SIO0\n");
     else
         printf("INPUT: no Dreamcast controller detected; video demo remains static\n");
 
