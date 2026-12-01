@@ -908,7 +908,11 @@ bool psx_gpu_read_status(const PsxGpu *gpu, uint32_t *value)
     can_receive_command =
         gpu->parameter_expected == 0u &&
         gpu->transfer_mode == PSX_GPU_TRANSFER_IDLE;
-    can_receive_dma_block = can_receive_command;
+    /* During A0h image upload, GP0 is occupied by pixel data rather than
+     * commands, but DMA is explicitly allowed to feed the image stream. */
+    can_receive_dma_block =
+        can_receive_command ||
+        gpu->transfer_mode == PSX_GPU_TRANSFER_CPU_TO_VRAM;
     can_send_vram =
         gpu->transfer_mode == PSX_GPU_TRANSFER_VRAM_TO_CPU &&
         gpu->transfer_pixel_index < gpu->transfer_pixel_count;
