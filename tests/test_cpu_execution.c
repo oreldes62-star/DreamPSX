@@ -42,7 +42,7 @@ int main(void)
     assert(psx_cpu_instruction_gpr_sources(0x40896000u) ==
            (1u << 9u)); /* MTC0 t1,Status */
     assert(psx_cpu_instruction_gpr_sources(0x4a090000u) == 0u); /* COP2 cmd */
-    assert(psx_cpu_instruction_gpr_sources(0x3a090000u) ==
+    assert(psx_cpu_instruction_gpr_sources((0x3au << 26) | (8u << 21) | (9u << 16)) ==
            (1u << 8u)); /* SWC2 uses base only */
     assert(psx_cpu_instruction_gpr_sources(0x00000000u) == 0u); /* NOP */
 
