@@ -465,7 +465,9 @@ int main(void)
         assert(!psx_dma_execute_gpu_linked_list(&gpu_dma, &gpu_memory, &gpu));
         assert(psx_dma_linked_list_headers_read(&gpu_dma) == 8u);
         assert(psx_dma_linked_list_words_transferred(&gpu_dma) == 0u);
-        assert(gpu_dma.channel[2].madr == 0x100u);
+        /* The last unique packet remains the visible MADR when the
+         * repeated first header is rejected before being fetched again. */
+        assert(gpu_dma.channel[2].madr == 0x1e0u);
         assert((gpu_dma.channel[2].chcr & (1u << 24u)) != 0u);
         assert((gpu_dma.dicr & (1u << 26u)) == 0u);
     }
