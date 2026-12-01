@@ -418,7 +418,12 @@ int main(void)
     assert(psx_machine_step(&machine)); /* delay-slot load */
     assert(machine.cpu.load_delay_pending);
     assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 0x55555555u);
+    assert(machine.cpu.memory_transaction.active);
+    assert(machine.cpu.memory_transaction.remaining_cycles == 6u);
+    interrupt_cycles_before = machine.elapsed_system_cycles;
     assert(psx_machine_step(&machine)); /* target ADDI overflows */
+    assert(machine.elapsed_system_cycles == interrupt_cycles_before + 6u);
+    assert(!machine.cpu.memory_transaction.active);
     assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 0xfacec0deu);
     assert(!machine.cpu.load_delay_pending);
     assert(machine.cop0_epc == 0x1e8u);
