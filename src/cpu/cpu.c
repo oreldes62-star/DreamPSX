@@ -39,6 +39,62 @@ void psx_cpu_reset(PsxCpu *cpu)
     cpu->initialized = true;
 }
 
+uint32_t psx_cpu_instruction_gpr_sources(uint32_t instruction)
+{
+    const unsigned op = instruction >> 26;
+    const unsigned rs = (instruction >> 21) & 31u;
+    const unsigned rt = (instruction >> 16) & 31u;
+    const unsigned funct = instruction & 63u;
+    uint32_t sources = 0u;
+
+#define SOURCE(reg) do { if ((reg) != 0u) sources |= 1u << (reg); } while (0)
+    switch (op) {
+    case 0x00u: /* SPECIAL */
+        switch (funct) {
+        case 0x00u: case 0x02u: case 0x03u:
+            SOURCE(rt); break; /* fixed shifts */
+        case 0x04u: case 0x06u: case 0x07u:
+        case 0x18u: case 0x19u: case 0x1au: case 0x1bu:
+        case 0x21u: case 0x23u: case 0x24u: case 0x25u:
+        case 0x26u: case 0x27u: case 0x2au: case 0x2bu:
+        case 0x30u: case 0x31u: case 0x32u: case 0x33u:
+        case 0x34u: case 0x36u:
+            SOURCE(rs); SOURCE(rt); break;
+        case 0x08u: case 0x09u: case 0x11u: case 0x13u:
+            SOURCE(rs); break; /* JR/JALR, MTHI/MTLO */
+        default:
+            break;
+        }
+        break;
+    case 0x01u: /* REGIMM */
+    case 0x06u: case 0x07u: /* BLEZ/BGTZ */
+    case 0x08u: case 0x09u: case 0x0au: case 0x0bu:
+    case 0x0cu: case 0x0du: case 0x0eu:
+    case 0x20u: case 0x21u: case 0x22u: case 0x23u:
+    case 0x24u: case 0x25u: case 0x26u:
+        SOURCE(rs); break;
+    case 0x04u: case 0x05u: /* BEQ/BNE */
+        SOURCE(rs); SOURCE(rt); break;
+    case 0x28u: case 0x29u: case 0x2au: case 0x2bu:
+    case 0x2eu: /* stores with a GPR rt operand */
+        SOURCE(rs); SOURCE(rt); break;
+    case 0x2cu: case 0x2du: /* SWL/SWR also read old rt */
+        SOURCE(rs); SOURCE(rt); break;
+    case 0x10u: /* COP0 transfers */
+        if (rs == 4u) SOURCE(rt); /* MTC0 */
+        break;
+    case 0x12u: /* COP2 transfers; command encodings have rs >= 16 */
+        if (rs == 4u || rs == 6u) SOURCE(rt); /* MTC2/CTC2 */
+        break;
+    case 0x32u: case 0x3au: /* LWC2/SWC2 use only the GPR base */
+        SOURCE(rs); break;
+    default:
+        break; /* J/JAL, LUI and unsupported encodings read no GPR. */
+    }
+#undef SOURCE
+    return sources;
+}
+
 uint32_t psx_cpu_last_step_cycles(const PsxCpu *cpu)
 {
     if (!cpu || !cpu->initialized) return 0u;
