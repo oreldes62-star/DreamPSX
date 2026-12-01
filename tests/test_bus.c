@@ -151,9 +151,12 @@ int main(void)
         assert(psx_bus_write8(&bus, 0x300u, 0xaau));
         assert(psx_bus_write16(&bus, 0x302u, 0xbeefu));
         assert(psx_bus_write32(&bus, 0x304u, 0x12345678u));
+        assert(psx_bus_write_queue_drain_cycles(&bus) == 8u);
+        assert(psx_bus_write32(&bus, 0x308u, 0x87654321u));
+        assert(psx_bus_write_queue_drain_cycles(&bus) == 10u);
         assert(!psx_bus_write16(&bus, 0x305u, 0x9999u));
         assert(!psx_bus_write32(&bus, 0x306u, 0xabcdef01u));
-        assert(bus.write_queue_count == 3u);
+        assert(bus.write_queue_count == 4u);
         assert(bus.write_queue[0].width == 1u);
         assert(bus.write_queue[1].width == 2u);
         assert(bus.write_queue[2].width == 4u);
@@ -166,6 +169,9 @@ int main(void)
         assert(word == 0xbeef00aau);
         assert(psx_bus_read32(&bus, 0x304u, &word));
         assert(word == 0x12345678u);
+        assert(psx_bus_read32(&bus, 0x308u, &word));
+        assert(word == 0x87654321u);
+        assert(psx_bus_write_queue_drain_cycles(&bus) == 0u);
         dma.chopping_in_progress = false;
         psx_bus_attach_dma(&bus, NULL);
     }
