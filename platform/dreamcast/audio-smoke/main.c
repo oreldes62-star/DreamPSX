@@ -992,6 +992,49 @@ static bool update_demo_controller(maple_device_t *controller,
     return present_gpu_display_frame();
 }
 
+static bool run_sio0_digital_pad_smoke_test(void)
+{
+    uint8_t received = 0u;
+    const uint16_t test_buttons = 0xffefu; /* Up pressed, all others released. */
+
+    psx_sio0_set_buttons(&psx_machine.sio, test_buttons);
+    if (!psx_bus_write16(&psx_machine.bus, PSX_SIO0_BASE_ADDR + 0x0au,
+                         0x0003u))
+        return false;
+
+#define SIO0_SEND_EXPECT(sent_, expected_, ack_) do { \
+        if (!psx_bus_write8(&psx_machine.bus, PSX_SIO0_BASE_ADDR, (sent_)) || \
+            !psx_machine_advance_system_cycles(&psx_machine, 1088u) || \
+            !psx_bus_read8(&psx_machine.bus, PSX_SIO0_BASE_ADDR, &received) || \
+            received != (expected_)) return false; \
+        if ((ack_) != psx_machine.sio.irq_pending) return false; \
+        if (ack_) { \
+            if ((psx_irq_read_stat(&psx_machine.irq) & (1u << 7u)) == 0u || \
+                !psx_bus_write16(&psx_machine.bus, \
+                    PSX_SIO0_BASE_ADDR + 0x0au, 0x0013u)) return false; \
+        } \
+    } while (0)
+
+    SIO0_SEND_EXPECT(0x01u, 0xffu, true);
+    SIO0_SEND_EXPECT(0x42u, 0x41u, true);
+    SIO0_SEND_EXPECT(0x00u, 0x5au, true);
+    SIO0_SEND_EXPECT(0x00u, 0xefu, true);
+    SIO0_SEND_EXPECT(0x00u, 0xffu, false);
+
+#undef SIO0_SEND_EXPECT
+
+    if (!psx_bus_write16(&psx_machine.bus, PSX_SIO0_BASE_ADDR + 0x0au,
+                         0x0001u))
+        return false;
+    psx_irq_write_stat(&psx_machine.irq, (uint16_t)~(1u << 7u));
+
+    /* SIO timing advanced the machine clock; clear diagnostic silence frames
+     * so the AICA tone prefill starts with a clean PCM queue. */
+    psx_audio_buffer_reset(&psx_machine.audio_output);
+    psx_machine.spu_audio_cycle_phase = 0u;
+    return true;
+}
+
 static void generate_tone(int16_t *samples, size_t frames, uint32_t *phase)
 {
     size_t i;
@@ -1146,6 +1189,12 @@ int main(int argc, char **argv)
         return 1;
     }
     printf("VIDEO: PS1 320x240 VRAM scanout presented in Dreamcast RGB565 framebuffer\\n");
+
+    if (!run_sio0_digital_pad_smoke_test()) {
+        printf("ERROR: timed PS1 SIO0 digital-pad smoke test failed\\n");
+        return 1;
+    }
+    printf("INPUT: timed SIO0 digital-pad exchange and IRQ7 passed\\n");
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
                                           &psx_machine.audio_output)) {
