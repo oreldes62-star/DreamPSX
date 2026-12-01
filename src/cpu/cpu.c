@@ -39,6 +39,37 @@ void psx_cpu_reset(PsxCpu *cpu)
     cpu->initialized = true;
 }
 
+void psx_cpu_memory_transaction_begin(PsxCpuMemoryTransaction *transaction,
+                                        uint32_t access_cycles)
+{
+    if (!transaction) return;
+    /* The access measurement includes the issuing instruction's cycle. */
+    transaction->remaining_cycles = access_cycles > 1u
+        ? access_cycles - 1u : 0u;
+    transaction->active = transaction->remaining_cycles != 0u;
+}
+
+void psx_cpu_memory_transaction_advance(PsxCpuMemoryTransaction *transaction,
+                                         uint32_t elapsed_cycles)
+{
+    if (!transaction || !transaction->active || elapsed_cycles == 0u) return;
+    if (elapsed_cycles >= transaction->remaining_cycles) {
+        transaction->remaining_cycles = 0u;
+        transaction->active = false;
+    } else {
+        transaction->remaining_cycles -= elapsed_cycles;
+    }
+}
+
+uint32_t psx_cpu_memory_transaction_wait_cycles(
+    const PsxCpuMemoryTransaction *transaction, bool dependent_read,
+    bool starts_another_read)
+{
+    if (!transaction || !transaction->active ||
+        (!dependent_read && !starts_another_read)) return 0u;
+    return transaction->remaining_cycles;
+}
+
 uint32_t psx_cpu_instruction_gpr_sources(uint32_t instruction)
 {
     const unsigned op = instruction >> 26;
