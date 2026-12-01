@@ -41,6 +41,7 @@ int main(void)
     assert(!psx_machine_interrupt_eligible(&machine));
 
     /* Open I_MASK: the request reaches COP0, but delay-slot execution wins. */
+    const uint64_t cycles_before_delay_slot = machine.elapsed_system_cycles;
     psx_irq_write_mask(&machine.irq, 1u);
     psx_machine_refresh_interrupts(&machine);
     assert((machine.cop0_cause & (1u << 10u)) != 0u);
@@ -49,11 +50,15 @@ int main(void)
     assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 42u);
     assert(machine.cpu.pc == 0x104u);
     assert(!machine.cpu.delay_slot_pending);
+    assert(machine.elapsed_system_cycles == cycles_before_delay_slot + 1u);
     assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) == 0u);
 
     /* At the next boundary the same pending IRQ is taken, with EPC at the
      * instruction following the completed delay slot (not the branch PC). */
+    const uint64_t cycles_before_interrupt_entry = machine.elapsed_system_cycles;
     assert(psx_machine_step(&machine));
+    /* Exception redirection occurs at the boundary; no instruction elapsed. */
+    assert(machine.elapsed_system_cycles == cycles_before_interrupt_entry);
     assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) ==
            PSX_EXCEPTION_INTERRUPT);
     assert(machine.cop0_epc == 0x104u);
