@@ -95,6 +95,57 @@ uint32_t psx_cpu_instruction_gpr_sources(uint32_t instruction)
     return sources;
 }
 
+uint8_t psx_cpu_instruction_gpr_destination(uint32_t instruction)
+{
+    const unsigned op = instruction >> 26;
+    const unsigned rs = (instruction >> 21) & 31u;
+    const unsigned rt = (instruction >> 16) & 31u;
+    const unsigned rd = (instruction >> 11) & 31u;
+    const unsigned funct = instruction & 63u;
+    unsigned destination = 0u;
+
+    switch (op) {
+    case 0x00u: /* SPECIAL */
+        switch (funct) {
+        case 0x00u: case 0x02u: case 0x03u:
+        case 0x04u: case 0x06u: case 0x07u:
+        case 0x09u: /* JALR */
+        case 0x10u: case 0x12u: /* MFHI/MFLO */
+        case 0x20u: case 0x21u: case 0x22u: case 0x23u:
+        case 0x24u: case 0x25u: case 0x26u: case 0x27u:
+        case 0x2au: case 0x2bu:
+            destination = rd;
+            break;
+        default:
+            break;
+        }
+        break;
+    case 0x01u: /* REGIMM link variants conditionally write $ra. */
+        if (rt == 0x10u || rt == 0x11u)
+            destination = 31u;
+        break;
+    case 0x03u: /* JAL */
+        destination = 31u;
+        break;
+    case 0x08u: case 0x09u: case 0x0au: case 0x0bu:
+    case 0x0cu: case 0x0du: case 0x0eu: case 0x0fu:
+    case 0x20u: case 0x21u: case 0x22u:
+    case 0x23u: case 0x24u: case 0x25u: case 0x26u:
+        destination = rt;
+        break;
+    case 0x10u: /* MFC0 */
+        if (rs == 0u) destination = rt;
+        break;
+    case 0x12u: /* MFC2/CFC2 */
+        if (rs == 0u || rs == 2u) destination = rt;
+        break;
+    default:
+        break;
+    }
+
+    return destination == 0u ? 0u : (uint8_t)destination;
+}
+
 uint32_t psx_cpu_last_step_cycles(const PsxCpu *cpu)
 {
     if (!cpu || !cpu->initialized) return 0u;
