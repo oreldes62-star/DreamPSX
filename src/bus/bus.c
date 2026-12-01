@@ -14,6 +14,20 @@ void psx_bus_attach_cdrom(PsxBus *bus, PsxCdrom *cdrom)
     if (bus && bus->initialized) bus->cdrom = cdrom;
 }
 
+/* The GPU channel transfers one word per system clock. Hardware timing
+ * measurements show a small per-window setup cost; six clocks is the
+ * current conservative approximation, to be calibrated against more tests. */
+static uint32_t psx_bus_chopping_window_cycles(const PsxDmaController *dma,
+                                                uint32_t control)
+{
+    uint32_t remaining = dma->channel[2].bcr & 0xffffu;
+    const uint32_t window = psx_dma_chopping_dma_window(control);
+    uint32_t words;
+    if (remaining == 0u) remaining = 0x10000u;
+    words = remaining < window ? remaining : window;
+    return words + 6u;
+}
+
 static uint32_t physical_address(uint32_t address)
 {
     if ((address >= 0x80000000u && address <= 0x9fffffffu) ||
@@ -149,10 +163,13 @@ static bool bus_try_dma(PsxBus *bus)
     } else if (sync_mode == 0u &&
                psx_dma_chopping_enabled(control)) {
         bool completed = false;
+        const uint32_t window_cycles = psx_bus_chopping_window_cycles(
+            bus->dma, control);
         transfer_ok = psx_dma_execute_gpu_manual_window(
             bus->dma, bus->memory, bus->gpu, &completed);
         if (transfer_ok && !completed) {
             bus->dma->chopping_in_progress = true;
+            bus->dma->chopping_dma_cycles_remaining = window_cycles;
             bus->dma->chopping_control = control;
             bus->dma->chopping_payload_before = payload_before;
             bus->dma->chopping_headers_before = headers_before;
@@ -190,20 +207,41 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
     if (!dma->chopping_in_progress) return true;
 
     while (cpu_cycles != 0u && dma->chopping_in_progress) {
-        if (cpu_cycles < dma->chopping_cpu_cycles_remaining) {
-            dma->chopping_cpu_cycles_remaining -= cpu_cycles;
-            cpu_cycles = 0u;
-            break;
+        /* During a DMA window the CPU bus is occupied. The machine currently
+         * stalls instruction execution conservatively for this interval. */
+        if (dma->chopping_dma_cycles_remaining != 0u) {
+            if (cpu_cycles < dma->chopping_dma_cycles_remaining) {
+                dma->chopping_dma_cycles_remaining -= cpu_cycles;
+                cpu_cycles = 0u;
+                break;
+            }
+            cpu_cycles -= dma->chopping_dma_cycles_remaining;
+            dma->chopping_dma_cycles_remaining = 0u;
+            dma->chopping_cpu_cycles_remaining =
+                psx_dma_chopping_cpu_window(dma->chopping_control);
+            if (cpu_cycles == 0u) break;
         }
-        cpu_cycles -= dma->chopping_cpu_cycles_remaining;
-        dma->chopping_cpu_cycles_remaining = 0u;
+
+        if (dma->chopping_cpu_cycles_remaining != 0u) {
+            if (cpu_cycles < dma->chopping_cpu_cycles_remaining) {
+                dma->chopping_cpu_cycles_remaining -= cpu_cycles;
+                cpu_cycles = 0u;
+                break;
+            }
+            cpu_cycles -= dma->chopping_cpu_cycles_remaining;
+            dma->chopping_cpu_cycles_remaining = 0u;
+        }
+
         {
+            const uint32_t window_cycles = psx_bus_chopping_window_cycles(
+                dma, dma->chopping_control);
             bool completed = false;
             const bool transfer_ok = psx_dma_execute_gpu_manual_window(
                 dma, bus->memory, bus->gpu, &completed);
             if (!transfer_ok) {
                 psx_dma_abort_channel(dma, 2u);
                 dma->chopping_in_progress = false;
+                dma->chopping_dma_cycles_remaining = 0u;
                 psx_dma_record_transfer_event(
                     dma, 2u, dma->chopping_control,
                     dma->chopping_payload_before,
@@ -214,6 +252,7 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
             }
             if (completed) {
                 dma->chopping_in_progress = false;
+                dma->chopping_dma_cycles_remaining = 0u;
                 psx_dma_record_transfer_event(
                     dma, 2u, dma->chopping_control,
                     dma->chopping_payload_before,
@@ -222,8 +261,7 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
                 psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(dma));
                 break;
             }
-            dma->chopping_cpu_cycles_remaining =
-                psx_dma_chopping_cpu_window(dma->chopping_control);
+            dma->chopping_dma_cycles_remaining = window_cycles;
         }
     }
     return true;
