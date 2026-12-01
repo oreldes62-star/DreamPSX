@@ -587,6 +587,40 @@ int main(void)
     assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 0x55443322u);
     machine.cpu.load_delay_pending = false;
 
+    /* Reverse-order LWR/LWL pairs must also issue back-to-back and merge
+     * the four bytes beginning at every unaligned address in the word.
+     */
+    {
+        static const uint32_t expected[4] = {
+            0x44332211u, 0x55443322u, 0x66554433u, 0x77665544u
+        };
+        unsigned offset;
+        for (offset = 0u; offset < 4u; ++offset) {
+            uint32_t pc = 0x340u + offset * 12u;
+            assert(psx_memory_write32(&machine.memory, pc,
+                                      (0x26u << 26) | (9u << 21) |
+                                      (8u << 16) | offset)); /* LWR rt,offset(base) */
+            assert(psx_memory_write32(&machine.memory, pc + 4u,
+                                      (0x22u << 26) | (9u << 21) |
+                                      (8u << 16) | (offset + 3u))); /* LWL rt,offset+3(base) */
+            assert(psx_memory_write32(&machine.memory, pc + 8u, 0u)); /* delay slot */
+            psx_cpu_reset(&machine.cpu);
+            psx_cpu_write_gpr(&machine.cpu, 8u, 0xdeadbeefu);
+            psx_cpu_write_gpr(&machine.cpu, 9u, 0x220u);
+            machine.cpu.pc = pc;
+            machine.cpu.next_pc = pc + 4u;
+            assert(psx_cpu_step(&machine.cpu, &machine.bus));
+            assert(machine.cpu.memory_transaction.active);
+            assert(psx_cpu_step(&machine.cpu, &machine.bus));
+            assert(psx_cpu_last_step_cycles(&machine.cpu) == 1u);
+            assert(machine.cpu.load_delay_pending);
+            assert(psx_cpu_read_gpr(&machine.cpu, 8u) != expected[offset]);
+            assert(psx_cpu_step(&machine.cpu, &machine.bus));
+            assert(psx_cpu_read_gpr(&machine.cpu, 8u) == expected[offset]);
+            assert(!machine.cpu.load_delay_pending);
+        }
+    }
+
     /* SWL/SWR partial-word stores: every byte offset, little-endian lanes. */
     {
         static const uint32_t swl_expected[4] = {
