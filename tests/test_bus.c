@@ -568,6 +568,51 @@ int main(void)
         psx_bus_attach_dma(&bus, NULL);
     }
 
+    /* A short GPUREAD stream aborts GPU DMA at the first uncommitted
+     * destination word and must not signal normal DMA completion. */
+    {
+        PsxDmaController dma = {0};
+        PsxDmaTransferEvent event = {0};
+        uint32_t value = 0u;
+        uint32_t gpu_status = 0u;
+        uint32_t dicr = 0u;
+
+        assert(psx_dma_init(&dma));
+        psx_bus_attach_dma(&bus, &dma);
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0xc0000000u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 120u | (70u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 1u | (1u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000003u));
+        assert(psx_bus_write32(&bus, PSX_DMA_DICR_ADDR,
+                               (1u << 23u) | (1u << 18u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 11u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0x800u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u,
+                               (1u << 16u) | 2u));
+        /* One pixel supplies one packed GPUREAD word; the second is absent. */
+        assert(!psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
+                                (1u << 24u) | (1u << 9u)));
+        assert(psx_dma_request_words_transferred(&dma) == 1u);
+        assert(psx_bus_read32(&bus, 0x800u, &value));
+        assert(value == 0u);
+        assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x20u, &value));
+        assert(value == 0x804u);
+        assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x28u, &value));
+        assert((value & (1u << 24u)) != 0u);
+        assert(psx_bus_read32(&bus, PSX_DMA_DICR_ADDR, &dicr));
+        assert((dicr & (1u << 26u)) == 0u);
+        assert((dicr & (1u << 31u)) == 0u);
+        assert(psx_bus_read32(&bus, 0x1f801814u, &gpu_status));
+        assert((gpu_status & (1u << 27u)) == 0u);
+        assert(psx_dma_last_transfer_event(&dma, &event));
+        assert(event.channel == 2u && event.sync_mode == 1u);
+        assert(!event.ram_to_device && !event.completed);
+        assert(event.payload_words == 1u);
+        psx_bus_attach_dma(&bus, NULL);
+    }
+
     puts("bus tests passed");
     return 0;
 }
