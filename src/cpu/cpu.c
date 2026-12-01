@@ -70,15 +70,15 @@ uint32_t psx_cpu_instruction_gpr_sources(uint32_t instruction)
     case 0x06u: case 0x07u: /* BLEZ/BGTZ */
     case 0x08u: case 0x09u: case 0x0au: case 0x0bu:
     case 0x0cu: case 0x0du: case 0x0eu:
-    case 0x20u: case 0x21u: case 0x22u: case 0x23u:
-    case 0x24u: case 0x25u: case 0x26u:
-        SOURCE(rs); break;
+    case 0x20u: case 0x21u: case 0x23u:
+    case 0x24u: case 0x25u:
+        SOURCE(rs); break; /* ordinary loads */
+    case 0x22u: case 0x26u:
+        SOURCE(rs); SOURCE(rt); break; /* LWL/LWR merge with old rt */
     case 0x04u: case 0x05u: /* BEQ/BNE */
         SOURCE(rs); SOURCE(rt); break;
-    case 0x28u: case 0x29u: case 0x2au: case 0x2bu:
-    case 0x2eu: /* stores with a GPR rt operand */
-        SOURCE(rs); SOURCE(rt); break;
-    case 0x2cu: case 0x2du: /* SWL/SWR also read old rt */
+    case 0x28u: case 0x29u: case 0x2au:
+    case 0x2bu: case 0x2eu: /* stores with a GPR rt operand */
         SOURCE(rs); SOURCE(rt); break;
     case 0x10u: /* COP0 transfers */
         if (rs == 4u) SOURCE(rt); /* MTC0 */
