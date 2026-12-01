@@ -147,6 +147,18 @@ static void test_machine_cdrom_pause_chunking(void)
     assert(psx_machine_advance_system_cycles(&sliced.machine, 1u));
     assert(whole.machine.cdrom.pending_command == 0u);
     assert(sliced.machine.cdrom.pending_command == 0u);
+    assert(whole.machine.cdrom.command_cycles_remaining == 0u);
+    assert(sliced.machine.cdrom.command_cycles_remaining == 0u);
+    assert(whole.machine.cdrom.read_active == sliced.machine.cdrom.read_active);
+    assert(whole.machine.cdrom.drive_status == sliced.machine.cdrom.drive_status);
+    assert(whole.machine.cdrom.response_count ==
+           sliced.machine.cdrom.response_count);
+    assert(whole.machine.cdrom.response_head ==
+           sliced.machine.cdrom.response_head);
+    for (unsigned i = 0u; i < PSX_CDROM_FIFO_CAPACITY; ++i) {
+        assert(whole.machine.cdrom.responses[i] ==
+               sliced.machine.cdrom.responses[i]);
+    }
     assert((whole.machine.cdrom.interrupt_flags & (1u << 1u)) != 0u);
     assert((sliced.machine.cdrom.interrupt_flags & (1u << 1u)) != 0u);
     assert(whole.machine.irq.source_level == sliced.machine.irq.source_level);
