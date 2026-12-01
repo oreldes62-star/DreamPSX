@@ -558,6 +558,10 @@ bool psx_dma_execute_cdrom(PsxDmaController *dma, PsxMemory *memory,
             !psx_memory_write32(memory, address, data))
             return false;
         address = (address + 4u) & 0x00fffffcu;
+        /* Preserve the committed position if the device FIFO runs dry.
+         * The burst-mode BCR remains programmed, but MADR tracks words
+         * already written so software can diagnose or resume the transfer. */
+        channel->madr = address;
         ++dma->data_words_transferred;
         ++dma->cdrom_words_transferred;
     }
