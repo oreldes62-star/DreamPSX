@@ -63,7 +63,11 @@ static bool psx_bus_queue_main_ram_write(PsxBus *bus, uint32_t address,
     PsxBusQueuedWrite *entry;
     if (!bus || !bus->dma || !bus->dma->chopping_in_progress ||
         bus->dma->chopping_dma_cycles_remaining == 0u ||
-        address >= PSX_RAM_MIRROR_END)
+        (width != 1u && width != 2u && width != 4u) ||
+        (width == 2u && (address & 1u) != 0u) ||
+        (width == 4u && (address & 3u) != 0u) ||
+        address >= PSX_RAM_MIRROR_END ||
+        width > PSX_RAM_MIRROR_END - address)
         return false;
     if (psx_bus_write_queue_full(bus)) return false;
     entry = &bus->write_queue[bus->write_queue_count++];
