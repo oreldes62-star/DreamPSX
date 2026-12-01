@@ -210,6 +210,48 @@ int main(void)
         assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
         assert((stat & (1u << 3u)) == 0u);
 
+        /* Request/block mode uses BCR's block count and block size,
+         * and does not use the manual-mode trigger bit. Draw a second
+         * rectangle from a distinct RAM packet through the same bus path. */
+        assert(psx_bus_write32(&bus, 0x420u, 0x0200ff00u));
+        assert(psx_bus_write32(&bus, 0x424u, 24u | (30u << 16u)));
+        assert(psx_bus_write32(&bus, 0x428u, 2u | (1u << 16u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0x420u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u,
+                               (1u << 16u) | 3u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
+                               (1u << 24u) | (1u << 9u) | 1u));
+
+        assert(psx_gpu_vram_read(&gpu, 24u, 30u, &pixel));
+        assert(pixel == 0x03e0u);
+        assert(psx_gpu_vram_read(&gpu, 25u, 30u, &pixel));
+        assert(pixel == 0x03e0u);
+        assert(psx_dma_request_words_transferred(&dma) == 3u);
+        assert(psx_dma_data_words_transferred(&dma) == 6u);
+        assert(psx_dma_last_transfer_event(&dma, &event));
+        assert(event.channel == 2u);
+        assert(event.sync_mode == 1u);
+        assert(event.ram_to_device);
+        assert(event.payload_words == 3u);
+        assert(event.completed);
+        assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x20u, &word));
+        assert(word == 0x42cu);
+        assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x24u, &word));
+        assert(word == 0u);
+        assert(psx_bus_read32(&bus, PSX_DMA_DICR_ADDR, &dicr));
+        assert((dicr & (1u << 26u)) != 0u);
+        assert((dicr & (1u << 31u)) != 0u);
+
+        assert(psx_bus_write32(&bus, PSX_DMA_DICR_ADDR,
+                               (1u << 23u) | (1u << 18u) | (1u << 26u)));
+        assert((irq.source_level & (1u << 3u)) == 0u);
+        assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
+        assert((stat & (1u << 3u)) != 0u);
+        assert(psx_bus_write16(&bus, PSX_IRQ_STAT_ADDR,
+                               (uint16_t)~(1u << 3u)));
+        assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
+        assert((stat & (1u << 3u)) == 0u);
+
         psx_bus_attach_dma(&bus, NULL);
     }
 
