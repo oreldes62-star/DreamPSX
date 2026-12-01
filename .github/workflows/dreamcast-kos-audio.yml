@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - "platform/dreamcast/**"
-      - "src/audio/**"
+      - "src/**"
       - "include/dreampsx/**"
       - ".github/workflows/dreamcast-kos-audio.yml"
   pull_request:
