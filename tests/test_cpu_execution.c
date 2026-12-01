@@ -35,6 +35,8 @@ int main(void)
            ((1u << 8u) | (1u << 9u))); /* SW t1,0(t0) */
     assert(psx_cpu_instruction_gpr_sources(0x8d090000u) ==
            (1u << 8u)); /* LW t1,0(t0) */
+    assert(psx_cpu_instruction_gpr_sources(0x89090000u) ==
+           ((1u << 8u) | (1u << 9u))); /* LWL t1,0(t0) merges old rt */
     assert(psx_cpu_instruction_gpr_sources(0x01000008u) ==
            (1u << 8u)); /* JR t0 */
     assert(psx_cpu_instruction_gpr_sources(0x40896000u) ==
