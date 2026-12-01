@@ -96,6 +96,22 @@ int main(void)
     assert(whole.machine.elapsed_system_cycles == 10000u);
     assert(sliced.machine.elapsed_system_cycles == 10000u);
 
+    /* Audio is scheduled on the same master-clock timeline. The two
+     * machines must produce the same number of stereo frames regardless
+     * of how the elapsed cycles were split across calls. */
+    assert(whole.machine.audio_output.frame_count == 13u);
+    assert(sliced.machine.audio_output.frame_count == 13u);
+    assert(whole.machine.audio_output.dropped_frames == 0u);
+    assert(sliced.machine.audio_output.dropped_frames == 0u);
+    assert(whole.machine.audio_output.underrun_frames == 0u);
+    assert(sliced.machine.audio_output.underrun_frames == 0u);
+    for (unsigned sample = 0u; sample < 13u * 2u; ++sample) {
+        assert(whole.machine.audio_output.samples[sample] == 0);
+        assert(sliced.machine.audio_output.samples[sample] == 0);
+        assert(whole.machine.audio_output.samples[sample] ==
+               sliced.machine.audio_output.samples[sample]);
+    }
+
     test_machine_destroy(&sliced);
     test_machine_destroy(&whole);
     return 0;
