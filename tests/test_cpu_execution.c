@@ -642,6 +642,19 @@ int main(void)
     assert(machine.cpu.memory_transaction.active);
     assert(machine.cpu.memory_transaction.remaining_cycles == 6u);
     assert(machine.cpu.memory_transaction.destination_register == 10u);
+    assert(machine.cpu.load_delay_register == 10u);
+    assert(psx_cpu_read_gpr(&machine.cpu, 10u) == 0xcafebabeu);
+    /* The architectural load delay retires independently of the remaining
+     * bus occupancy: an independent NOP must issue in one cycle.
+     */
+    assert(psx_memory_write32(&machine.memory, 0x388u, 0u));
+    assert(psx_cpu_step(&machine.cpu, &machine.bus));
+    assert(psx_cpu_last_step_cycles(&machine.cpu) == 1u);
+    assert(psx_cpu_read_gpr(&machine.cpu, 10u) ==
+           machine.cpu.load_delay_value ||
+           psx_cpu_read_gpr(&machine.cpu, 10u) != 0xcafebabeu);
+    assert(machine.cpu.memory_transaction.active);
+    assert(machine.cpu.memory_transaction.remaining_cycles == 5u);
 
     /* SWL/SWR partial-word stores: every byte offset, little-endian lanes. */
     {
