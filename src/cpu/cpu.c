@@ -110,6 +110,7 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
     bool hilo_interlock;
     bool gte_interlock;
     uint32_t coprocessor_wait;
+    uint32_t data_access_cycles = 0u;
     uint32_t elapsed_cycles;
 
     if (!cpu || !cpu->initialized || !bus)
@@ -165,8 +166,34 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
         coprocessor_wait = psx_gte_busy_cycles(gte);
     if (hilo_interlock && cpu->hilo_busy_cycles > coprocessor_wait)
         coprocessor_wait = cpu->hilo_busy_cycles;
+    a = psx_cpu_read_gpr(cpu, rs);
+    b = psx_cpu_read_gpr(cpu, rt);
+    /* MIPS I special case: adjacent LWL/LWR to the same rt merge through
+     * the pending load value instead of the stale architectural GPR value.
+     */
+    if ((op == 0x22u || op == 0x26u) && previous_load_pending &&
+        previous_load_mergeable && previous_load_register == rt)
+        b = previous_load_value;
+
+    /* Determine data-read latency before advancing shared hardware clocks.
+     * The bus values include the issue cycle, so they replace (rather than
+     * add to) the ordinary one-cycle instruction baseline. Slow data reads
+     * conservatively occupy the CPU for their full measured access time;
+     * instruction-fetch/cache timing and load-overlap are separate work.
+     */
+    if (op == 0x20u || op == 0x21u || op == 0x22u ||
+        op == 0x23u || op == 0x24u || op == 0x25u ||
+        op == 0x26u ||
+        (op == 0x32u && cop0_status && gte &&
+         ((*cop0_status & 0x40000000u) != 0u))) {
+        address = a + sign_extend_16(imm);
+        if (op == 0x22u || op == 0x26u) address &= ~3u;
+        data_access_cycles = psx_bus_read_access_cycles(bus, address);
+    }
     elapsed_cycles = coprocessor_wait + 1u;
-    cpu->last_step_cycles += coprocessor_wait;
+    if (data_access_cycles > elapsed_cycles)
+        elapsed_cycles = data_access_cycles;
+    cpu->last_step_cycles = elapsed_cycles;
 
     if (gte && psx_gte_busy_cycles(gte) != 0u)
         psx_gte_advance_cycles(gte, elapsed_cycles);
@@ -179,14 +206,6 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
                 (uint8_t)(cpu->hilo_busy_cycles - elapsed_cycles);
         }
     }
-    a = psx_cpu_read_gpr(cpu, rs);
-    b = psx_cpu_read_gpr(cpu, rt);
-    /* MIPS I special case: adjacent LWL/LWR to the same rt merge through
-     * the pending load value instead of the stale architectural GPR value.
-     */
-    if ((op == 0x22u || op == 0x26u) && previous_load_pending &&
-        previous_load_mergeable && previous_load_register == rt)
-        b = previous_load_value;
 
     switch (op) {
     case 0x00u:
