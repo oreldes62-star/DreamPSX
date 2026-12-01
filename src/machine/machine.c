@@ -499,6 +499,14 @@ void psx_machine_raise_exception(PsxMachine *machine, PsxExceptionCode code,
 bool psx_machine_step(PsxMachine *machine)
 {
     if (!machine) return false;
+    /* A chopped GPU DMA window owns the external bus. This core does not yet
+     * model cache-hit execution during DMA, so stall conservatively until
+     * the window has elapsed; CPU-only/cache execution can be refined later. */
+    if (machine->dma.chopping_in_progress &&
+        machine->dma.chopping_dma_cycles_remaining != 0u) {
+        const uint32_t stall = machine->dma.chopping_dma_cycles_remaining;
+        return psx_machine_advance_system_cycles(machine, stall);
+    }
     psx_machine_refresh_interrupts(machine);
 
     /* Interrupts are sampled at instruction boundaries, never between a
