@@ -48,6 +48,7 @@ bool psx_bus_init(PsxBus *bus, PsxMemory *memory, PsxIrqController *irq,
     bus->cdrom = NULL;
     bus->spu = NULL;
     bus->write_queue_count = 0u;
+    bus->write_queue_drain_cycles_remaining = 0u;
     bus->initialized = true;
     return true;
 }
@@ -283,22 +284,52 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
     if (!bus || !bus->initialized || !bus->dma) return false;
     dma = bus->dma;
     if (!dma->chopping_in_progress)
-        return bus->write_queue_count == 0u ||
-               psx_bus_drain_write_queue(bus);
+        return bus->write_queue_drain_cycles_remaining == 0u &&
+               (bus->write_queue_count == 0u ||
+                psx_bus_drain_write_queue(bus));
 
-    while (cpu_cycles != 0u && dma->chopping_in_progress) {
-        /* During a DMA window the CPU bus is occupied. The machine currently
-         * stalls instruction execution conservatively for this interval. */
-        if (dma->chopping_dma_cycles_remaining != 0u) {
-            if (cpu_cycles < dma->chopping_dma_cycles_remaining) {
-                dma->chopping_dma_cycles_remaining -= cpu_cycles;
-                cpu_cycles = 0u;
+    while (dma->chopping_in_progress) {
+        /* The W-buffer flush occupies the main RAM bus after a chopped DMA
+         * burst. Its measured cost is advanced on the shared machine clock. */
+        if (bus->write_queue_drain_cycles_remaining != 0u) {
+            const uint32_t drain = bus->write_queue_drain_cycles_remaining;
+            if (cpu_cycles < drain) {
+                bus->write_queue_drain_cycles_remaining -= cpu_cycles;
                 break;
             }
-            cpu_cycles -= dma->chopping_dma_cycles_remaining;
+            cpu_cycles -= drain;
+            bus->write_queue_drain_cycles_remaining = 0u;
+            if (!psx_bus_drain_write_queue(bus)) return false;
+            if (dma->chopping_completion_pending) {
+                dma->chopping_completion_pending = false;
+                dma->chopping_in_progress = false;
+                psx_dma_record_transfer_event(
+                    dma, 2u, dma->chopping_control,
+                    dma->chopping_payload_before,
+                    dma->chopping_headers_before, true);
+                psx_dma_refresh_queue(dma);
+                psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(dma));
+                break;
+            }
+            dma->chopping_cpu_cycles_remaining =
+                psx_dma_chopping_cpu_window(dma->chopping_control);
+            if (cpu_cycles == 0u) break;
+        }
+
+        if (dma->chopping_dma_cycles_remaining != 0u) {
+            const uint32_t window = dma->chopping_dma_cycles_remaining;
+            if (cpu_cycles < window) {
+                dma->chopping_dma_cycles_remaining -= cpu_cycles;
+                break;
+            }
+            cpu_cycles -= window;
             dma->chopping_dma_cycles_remaining = 0u;
-            /* DMA releases the main RAM bus between chopped windows. Commit
-             * queued CPU stores in order before another DMA burst can start. */
+            bus->write_queue_drain_cycles_remaining =
+                psx_bus_write_queue_drain_cycles(bus);
+            if (bus->write_queue_drain_cycles_remaining != 0u) {
+                if (cpu_cycles == 0u) break;
+                continue;
+            }
             if (!psx_bus_drain_write_queue(bus)) return false;
             if (dma->chopping_completion_pending) {
                 dma->chopping_completion_pending = false;
@@ -317,12 +348,12 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
         }
 
         if (dma->chopping_cpu_cycles_remaining != 0u) {
-            if (cpu_cycles < dma->chopping_cpu_cycles_remaining) {
+            const uint32_t cpu_window = dma->chopping_cpu_cycles_remaining;
+            if (cpu_cycles < cpu_window) {
                 dma->chopping_cpu_cycles_remaining -= cpu_cycles;
-                cpu_cycles = 0u;
                 break;
             }
-            cpu_cycles -= dma->chopping_cpu_cycles_remaining;
+            cpu_cycles -= cpu_window;
             dma->chopping_cpu_cycles_remaining = 0u;
         }
 
@@ -337,6 +368,7 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
                 dma->chopping_in_progress = false;
                 dma->chopping_completion_pending = false;
                 dma->chopping_dma_cycles_remaining = 0u;
+                bus->write_queue_drain_cycles_remaining = 0u;
                 psx_dma_record_transfer_event(
                     dma, 2u, dma->chopping_control,
                     dma->chopping_payload_before,
@@ -349,6 +381,7 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
             dma->chopping_dma_cycles_remaining = window_cycles;
             if (completed) dma->chopping_completion_pending = true;
         }
+        if (cpu_cycles == 0u) break;
     }
     return true;
 }
