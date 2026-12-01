@@ -710,15 +710,15 @@ int main(void)
         assert(machine.dma.chopping_dma_cycles_remaining == 0u);
         /* The scratchpad-resident LW used one of the two CPU-window cycles. */
         assert(machine.dma.chopping_cpu_cycles_remaining == 1u);
-        assert(psx_machine_advance_system_cycles(&machine, 1u));
-        fprintf(stderr, "DMA debug: madr=%08x bcr=%08x dma_cycles=%u cpu_cycles=%u pc=%08x\\n", machine.dma.channel[2].madr, machine.dma.channel[2].bcr, machine.dma.chopping_dma_cycles_remaining, machine.dma.chopping_cpu_cycles_remaining, machine.cpu.pc);
+        /* The external RAM fetch waits out the final CPU-window cycle; the
+         * scheduler then starts the next one-word DMA burst. */
+        assert(psx_machine_step(&machine));
+        assert(machine.cpu.pc == 0x200u);
         assert(machine.dma.channel[2].madr == 0x1008u);
         assert(machine.dma.channel[2].bcr == 1u);
         assert(machine.dma.chopping_dma_cycles_remaining == 7u);
         assert(machine.dma.chopping_in_progress);
-        assert(psx_machine_step(&machine));
-        assert(machine.cpu.pc == 0x200u);
-        assert(machine.dma.chopping_cpu_cycles_remaining == 2u);
+        assert(machine.dma.chopping_cpu_cycles_remaining == 0u);
         assert(psx_machine_advance_system_cycles(&machine, 2u));
         assert(machine.dma.channel[2].madr == 0x100cu);
         assert(machine.dma.chopping_dma_cycles_remaining == 7u);
