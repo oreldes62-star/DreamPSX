@@ -37,7 +37,7 @@ The main RAM (2 MiB), scratchpad (1 KiB) and BIOS (512 KiB) must be distinct bac
 
 ## Measured baseline CPU load timing
 
-The current `psx_bus_read_access_cycles()` API exposes a conservative baseline lookup for CPU data reads. Values below are measured R3000A load costs including the instruction issue cycle; they are not yet charged to the machine scheduler:
+The current `psx_bus_read_access_cycles()` API exposes a conservative, region-level baseline lookup for CPU data reads. It normalizes KSEG0/KSEG1 aliases and classifies the RAM mirror window, scratchpad, on-die I/O window and BIOS range by their address boundaries. This is a timing classification, not a guarantee that every register inside the I/O window is implemented or readable. Values below are measured R3000A load costs including the instruction issue cycle; they are not yet charged to the machine scheduler:
 
 | Region | Baseline cycles | Notes |
 |---|---:|---|
