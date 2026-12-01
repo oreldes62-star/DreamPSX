@@ -141,6 +141,35 @@ int main(void)
     assert(!psx_bus_write32(&bus, 0x1f801072u, 0u));
     assert(!psx_bus_read32(NULL, 0u, &word));
 
+    /* Chopped-DMA CPU write queue preserves byte/halfword/word widths.
+     * Invalid alignment must be rejected before it can poison the queue. */
+    {
+        PsxDmaController dma = {0};
+        psx_bus_attach_dma(&bus, &dma);
+        dma.chopping_in_progress = true;
+        dma.chopping_dma_cycles_remaining = 1u;
+        assert(psx_bus_write8(&bus, 0x300u, 0xaau));
+        assert(psx_bus_write16(&bus, 0x302u, 0xbeefu));
+        assert(psx_bus_write32(&bus, 0x304u, 0x12345678u));
+        assert(!psx_bus_write16(&bus, 0x305u, 0x9999u));
+        assert(!psx_bus_write32(&bus, 0x306u, 0xabcdef01u));
+        assert(bus.write_queue_count == 3u);
+        assert(bus.write_queue[0].width == 1u);
+        assert(bus.write_queue[1].width == 2u);
+        assert(bus.write_queue[2].width == 4u);
+        assert(psx_bus_read32(&bus, 0x300u, &word));
+        assert(word == 0u); /* Writes remain deferred while DMA owns RAM. */
+        dma.chopping_dma_cycles_remaining = 0u;
+        assert(psx_bus_drain_write_queue(&bus));
+        assert(bus.write_queue_count == 0u);
+        assert(psx_bus_read32(&bus, 0x300u, &word));
+        assert(word == 0xbeef00aau);
+        assert(psx_bus_read32(&bus, 0x304u, &word));
+        assert(word == 0x12345678u);
+        dma.chopping_in_progress = false;
+        psx_bus_attach_dma(&bus, NULL);
+    }
+
     /* GPU DMA2 manual mode: RAM command packet -> GP0 -> VRAM, with
      * completion reported through DICR and the shared DMA IRQ source. */
     {
