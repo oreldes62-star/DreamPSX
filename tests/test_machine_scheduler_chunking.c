@@ -107,6 +107,50 @@ static void test_machine_destroy(TestMachine *test)
     free(test->ram);
 }
 
+static void test_machine_xa_audio_clock_chunking(void)
+{
+    TestMachine whole;
+    TestMachine sliced;
+    uint32_t remaining = 10000u;
+    static const uint32_t chunks[] = {1u, 37u, 4093u, 11u, 655u, 8191u};
+
+    test_machine_create(&whole);
+    test_machine_create(&sliced);
+
+    /* Model a decoded 18.9 kHz XA queue. The scheduler must preserve the
+     * rational sample-clock remainder regardless of CPU-cycle slicing. */
+    whole.machine.cdrom.xa_audio_clock_rate_hz = 18900u;
+    sliced.machine.cdrom.xa_audio_clock_rate_hz = 18900u;
+    whole.machine.cdrom.xa_pcm_count = 128u;
+    sliced.machine.cdrom.xa_pcm_count = 128u;
+
+    assert(psx_machine_advance_system_cycles(&whole.machine, remaining));
+    for (size_t i = 0u; remaining != 0u; ++i) {
+        uint32_t step = chunks[i % (sizeof(chunks) / sizeof(chunks[0]))];
+        if (step > remaining) step = remaining;
+        assert(psx_machine_advance_system_cycles(&sliced.machine, step));
+        remaining -= step;
+    }
+
+    assert(whole.machine.cdrom.xa_audio_clock_rate_hz == 18900u);
+    assert(sliced.machine.cdrom.xa_audio_clock_rate_hz == 18900u);
+    assert(whole.machine.cdrom.xa_audio_clock_phase ==
+           sliced.machine.cdrom.xa_audio_clock_phase);
+    assert(whole.machine.cdrom.xa_audio_due_frames ==
+           sliced.machine.cdrom.xa_audio_due_frames);
+    assert(whole.machine.cdrom.xa_audio_underrun_frames ==
+           sliced.machine.cdrom.xa_audio_underrun_frames);
+    assert(whole.machine.cdrom.xa_pcm_count ==
+           sliced.machine.cdrom.xa_pcm_count);
+    assert(whole.machine.cdrom.xa_audio_due_frames == 5u);
+    assert(whole.machine.cdrom.xa_audio_underrun_frames == 0u);
+    assert(whole.machine.cdrom.xa_audio_clock_phase ==
+           (uint64_t)10000u * 18900u % PSX_CDROM_SYSTEM_CLOCK_HZ);
+
+    test_machine_destroy(&sliced);
+    test_machine_destroy(&whole);
+}
+
 static void test_machine_cdrom_pause_chunking(void)
 {
     TestMachine whole;
@@ -263,5 +307,6 @@ int main(void)
     test_machine_destroy(&sliced);
     test_machine_destroy(&whole);
     test_machine_cdrom_pause_chunking();
+    test_machine_xa_audio_clock_chunking();
     return 0;
 }
