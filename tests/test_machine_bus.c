@@ -653,14 +653,40 @@ int main(void)
         assert(psx_bus_read32(&machine.bus, 0x2000u, &word));
         assert(word == 0u);
 
-        /* Return to main RAM: execution waits for the remaining DMA clocks;
-         * queued stores drain in order as soon as the bus is released. */
-        machine.cpu.pc = 0x200u;
-        machine.cpu.next_pc = 0x204u;
-        assert(psx_machine_advance_system_cycles(&machine, 4u));
+        /* Fill the remaining three queue slots in order. A fifth CPU store
+         * must wait rather than overrun the hardware-sized queue. */
+        assert(psx_bus_write32(&machine.bus, 0x2004u, 0x11111111u));
+        assert(psx_bus_write32(&machine.bus, 0x2008u, 0x22222222u));
+        assert(psx_bus_write32(&machine.bus, 0x200cu, 0x33333333u));
+        assert(psx_bus_write_queue_full(&machine.bus));
+        psx_cpu_write_gpr(&machine.cpu, 10u, 0x2010u);
+        psx_cpu_write_gpr(&machine.cpu, 11u, 0x44444444u);
+        assert(psx_bus_write32(&machine.bus, PSX_SCRATCH_BASE + 12u,
+                               (0x2bu << 26u) | (10u << 21u) |
+                               (11u << 16u)));
+        machine.cpu.next_pc = PSX_SCRATCH_BASE + 16u;
+        assert(psx_machine_step(&machine));
+        assert(machine.cpu.pc == PSX_SCRATCH_BASE + 12u);
         assert(machine.bus.write_queue_count == 0u);
         assert(psx_bus_read32(&machine.bus, 0x2000u, &word));
         assert(word == 0xdeadbeefu);
+        assert(psx_bus_read32(&machine.bus, 0x2004u, &word));
+        assert(word == 0x11111111u);
+        assert(psx_bus_read32(&machine.bus, 0x2008u, &word));
+        assert(word == 0x22222222u);
+        assert(psx_bus_read32(&machine.bus, 0x200cu, &word));
+        assert(word == 0x33333333u);
+        /* Bus is now in the CPU window; the waiting fifth store can retire. */
+        assert(psx_machine_step(&machine));
+        assert(machine.cpu.pc == PSX_SCRATCH_BASE + 16u);
+        assert(psx_bus_read32(&machine.bus, 0x2010u, &word));
+        assert(word == 0x44444444u);
+
+        /* Continue from main RAM after the chopped DMA window. */
+        machine.cpu.pc = 0x200u;
+        machine.cpu.next_pc = 0x204u;
+        assert(machine.dma.chopping_dma_cycles_remaining == 0u);
+        assert(machine.dma.chopping_cpu_cycles_remaining == 2u);
         assert(machine.dma.chopping_dma_cycles_remaining == 0u);
         assert(machine.dma.chopping_cpu_cycles_remaining == 2u);
         assert(psx_machine_advance_system_cycles(&machine, 1u));
