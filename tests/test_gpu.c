@@ -85,6 +85,10 @@ int main(void)
     assert(psx_gpu_gp0_write(&gpu, 0xa0000000u));
     assert(psx_gpu_gp0_write(&gpu, 10u | (20u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 3u | (1u << 16u)));
+    assert(psx_gpu_read_status(&gpu, &status));
+    assert((status & (1u << 26u)) == 0u); /* image stream occupies GP0 */
+    assert((status & (1u << 28u)) != 0u); /* DMA block can feed A0h pixels */
+    assert((status & (1u << 25u)) != 0u); /* direction 2 requests upload */
     assert(psx_gpu_gp0_write(&gpu, 0x22221111u));
     assert(psx_gpu_gp0_write(&gpu, 0xdead3333u));
     assert(psx_gpu_vram_read(&gpu, 10u, 20u, &pixel) && pixel == 0x1111u);
