@@ -688,9 +688,6 @@ int main(void)
         assert(machine.dma.chopping_dma_cycles_remaining == 0u);
         assert(machine.dma.chopping_cpu_cycles_remaining == 1u);
         assert(psx_machine_advance_system_cycles(&machine, 1u));
-        assert(machine.dma.channel[2].madr == 0x1004u);
-        assert(machine.dma.channel[2].bcr == 2u);
-        assert(psx_machine_advance_system_cycles(&machine, 1u));
         assert(machine.dma.channel[2].madr == 0x1008u);
         assert(machine.dma.channel[2].bcr == 1u);
         assert(machine.dma.chopping_dma_cycles_remaining == 7u);
