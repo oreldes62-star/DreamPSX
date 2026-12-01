@@ -35,6 +35,21 @@ bool psx_dma_init(PsxDmaController *dma)
     return true;
 }
 
+bool psx_dma_chopping_enabled(uint32_t control)
+{
+    return (control & (1u << 8u)) != 0u;
+}
+
+uint32_t psx_dma_chopping_dma_window(uint32_t control)
+{
+    return 1u << ((control >> 16u) & 7u);
+}
+
+uint32_t psx_dma_chopping_cpu_window(uint32_t control)
+{
+    return 1u << ((control >> 20u) & 7u);
+}
+
 bool psx_dma_channel_enabled(const PsxDmaController *dma, unsigned channel)
 {
     if (!dma || !dma->initialized || channel >= PSX_DMA_CHANNEL_COUNT)
