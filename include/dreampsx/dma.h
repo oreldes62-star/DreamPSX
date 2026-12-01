@@ -40,6 +40,11 @@ typedef struct {
     uint64_t linked_list_words_transferred;
     uint64_t cdrom_words_transferred;
     uint64_t linked_list_headers_read;
+    uint64_t chopping_payload_before;
+    uint64_t chopping_headers_before;
+    uint32_t chopping_control;
+    uint32_t chopping_cpu_cycles_remaining;
+    bool chopping_in_progress;
     PsxDmaTransferEvent last_transfer;
     bool initialized;
 } PsxDmaController;
