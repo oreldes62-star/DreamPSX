@@ -141,6 +141,79 @@ int main(void)
     assert(!psx_bus_write32(&bus, 0x1f801072u, 0u));
     assert(!psx_bus_read32(NULL, 0u, &word));
 
+    /* CD-ROM DMA3 completion reaches the PS1 interrupt controller through
+     * the CPU bus, not merely the DMA controller's private DICR flag. */
+    {
+        PsxDmaController dma = {0};
+        PsxCdrom cdrom = {0};
+        static uint8_t iso[PSX_CDROM_SECTOR_SIZE];
+        uint16_t stat = 0u;
+        uint32_t dicr = 0u;
+
+        for (unsigned i = 0u; i < sizeof(iso); ++i)
+            iso[i] = (uint8_t)(i * 7u + 3u);
+        assert(psx_dma_init(&dma));
+        assert(psx_cdrom_init(&cdrom));
+        assert(psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso)));
+        psx_bus_attach_dma(&bus, &dma);
+        psx_bus_attach_cdrom(&bus, &cdrom);
+
+        /* Unmask IRQ source 3 (DMA), and enable DICR master + channel 3. */
+        assert(psx_bus_write16(&bus, PSX_IRQ_MASK_ADDR,
+                               (uint16_t)(1u << 3u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_DICR_ADDR,
+                               (1u << 23u) | (1u << 19u)));
+
+        /* Issue ReadN for LBA 0, then enable the CD-ROM data request. */
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 0u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 2u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 0u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+        assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 2u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
+
+        /* Arm DMA3 via MMIO. The CHCR write triggers arbitration and copy. */
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 15u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x30u, 0x300u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x34u, 512u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x38u,
+                               (1u << 24u) | (1u << 28u)));
+
+        assert(cdrom.data_count == 0u);
+        assert(psx_dma_cdrom_words_transferred(&dma) == 512u);
+        assert(psx_bus_read32(&bus, 0x300u, &word));
+        assert(word == ((uint32_t)iso[0] | ((uint32_t)iso[1] << 8u) |
+                        ((uint32_t)iso[2] << 16u) |
+                        ((uint32_t)iso[3] << 24u)));
+        assert(psx_bus_read32(&bus, PSX_DMA_DICR_ADDR, &dicr));
+        assert((dicr & (1u << 27u)) != 0u);
+        assert((dicr & (1u << 31u)) != 0u);
+        assert((irq.source_level & (1u << 3u)) != 0u);
+        assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
+        assert((stat & (1u << 3u)) != 0u);
+
+        /* Clearing the DICR completion flag drops the live source line;
+         * I_STAT remains latched until software acknowledges it. */
+        assert(psx_bus_write32(&bus, PSX_DMA_DICR_ADDR,
+                               (1u << 23u) | (1u << 19u) | (1u << 27u)));
+        assert((irq.source_level & (1u << 3u)) == 0u);
+        assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
+        assert((stat & (1u << 3u)) != 0u);
+        assert(psx_bus_write16(&bus, PSX_IRQ_STAT_ADDR,
+                               (uint16_t)~(1u << 3u)));
+        assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
+        assert((stat & (1u << 3u)) == 0u);
+
+        psx_cdrom_unmount(&cdrom);
+        psx_bus_attach_cdrom(&bus, NULL);
+        psx_bus_attach_dma(&bus, NULL);
+    }
+
     puts("bus tests passed");
     return 0;
 }
