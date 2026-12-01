@@ -40,6 +40,37 @@ static void test_machine_create(TestMachine *test)
         (uint16_t)(3u << PSX_TIMER_MODE_CLOCK_SHIFT)));
 }
 
+static void test_machine_enable_spu_voice(PsxMachine *machine)
+{
+    uint8_t block[PSX_SPU_ADPCM_BLOCK_BYTES] = {0};
+
+    /* A deterministic positive ADPCM stream makes scheduler drift visible
+     * in actual PCM samples, not merely in the silence/output frame count. */
+    for (unsigned i = 2u; i < PSX_SPU_ADPCM_BLOCK_BYTES; ++i)
+        block[i] = 0x11u;
+
+    assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR + 0x000u,
+                           0x7fffu));
+    assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR + 0x002u,
+                           0x7fffu));
+    assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR + 0x004u,
+                           0x1000u));
+    assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR + 0x006u,
+                           0x0040u));
+    assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR + 0x008u,
+                           0x000fu));
+    assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0040u));
+    for (unsigned i = 0u; i < PSX_SPU_ADPCM_BLOCK_BYTES; i += 2u) {
+        const uint16_t word = (uint16_t)(block[i] |
+                                ((uint16_t)block[i + 1u] << 8u));
+        assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_DATA_OFFSET, word));
+    }
+    assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_KEY_ON_LOW_OFFSET, 0x0001u));
+}
+
 static void test_machine_destroy(TestMachine *test)
 {
     free(test->vram);
@@ -56,6 +87,8 @@ int main(void)
 
     test_machine_create(&whole);
     test_machine_create(&sliced);
+    test_machine_enable_spu_voice(&whole.machine);
+    test_machine_enable_spu_voice(&sliced.machine);
 
     /* A single large advance and irregular CPU-sized slices must describe
      * the same hardware timeline, including all retained fractional phases. */
@@ -105,11 +138,23 @@ int main(void)
     assert(sliced.machine.audio_output.dropped_frames == 0u);
     assert(whole.machine.audio_output.underrun_frames == 0u);
     assert(sliced.machine.audio_output.underrun_frames == 0u);
-    for (unsigned sample = 0u; sample < 13u * 2u; ++sample) {
-        assert(whole.machine.audio_output.samples[sample] == 0);
-        assert(sliced.machine.audio_output.samples[sample] == 0);
-        assert(whole.machine.audio_output.samples[sample] ==
-               sliced.machine.audio_output.samples[sample]);
+    {
+        bool non_silent = false;
+        for (unsigned sample = 0u; sample < 13u * 2u; ++sample) {
+            assert(whole.machine.audio_output.samples[sample] ==
+                   sliced.machine.audio_output.samples[sample]);
+            if (whole.machine.audio_output.samples[sample] != 0)
+                non_silent = true;
+        }
+        assert(non_silent);
+        assert(psx_spu_active_voice_mask(&whole.machine.spu) ==
+               psx_spu_active_voice_mask(&sliced.machine.spu));
+        assert(whole.machine.spu.voices[0].sample_index ==
+               sliced.machine.spu.voices[0].sample_index);
+        assert(whole.machine.spu.voices[0].pitch_phase ==
+               sliced.machine.spu.voices[0].pitch_phase);
+        assert(whole.machine.spu.voices[0].envelope_level ==
+               sliced.machine.spu.voices[0].envelope_level);
     }
 
     test_machine_destroy(&sliced);
