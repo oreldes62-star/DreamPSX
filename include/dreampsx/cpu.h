@@ -23,6 +23,14 @@ typedef enum {
     PSX_CPU_STEP_TRAP
 } PsxCpuStepResult;
 
+/* Outstanding bus read, kept separate from the architectural load-delay
+ * latch. access_cycles includes the issue cycle; only the remaining cycles
+ * are carried into following instructions. */
+typedef struct {
+    uint32_t remaining_cycles;
+    bool active;
+} PsxCpuMemoryTransaction;
+
 typedef struct {
     uint32_t gpr[32];
     uint32_t hi;
@@ -53,6 +61,13 @@ uint8_t psx_cpu_instruction_gpr_destination(uint32_t instruction);
 /* True when consumer reads the GPR written by producer. */
 bool psx_cpu_instruction_has_gpr_dependency(uint32_t producer,
                                             uint32_t consumer);
+void psx_cpu_memory_transaction_begin(PsxCpuMemoryTransaction *transaction,
+                                        uint32_t access_cycles);
+void psx_cpu_memory_transaction_advance(PsxCpuMemoryTransaction *transaction,
+                                         uint32_t elapsed_cycles);
+uint32_t psx_cpu_memory_transaction_wait_cycles(
+    const PsxCpuMemoryTransaction *transaction, bool dependent_read,
+    bool starts_another_read);
 void psx_cpu_write_gpr(PsxCpu *cpu, unsigned index, uint32_t value);
 bool psx_cpu_fetch_instruction(const PsxCpu *cpu, const PsxBus *bus,
                                uint32_t *instruction);
