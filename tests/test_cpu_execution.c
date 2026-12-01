@@ -55,6 +55,18 @@ int main(void)
     assert(psx_cpu_instruction_gpr_destination(0x0c000000u) == 31u); /* JAL */
     assert(psx_cpu_instruction_gpr_destination(0x01004809u) == 9u); /* JALR t1 */
     assert(psx_cpu_instruction_gpr_destination(0x00000000u) == 0u); /* NOP */
+    assert(psx_cpu_instruction_has_gpr_dependency(
+        0x8d090000u, 0x012a5021u)); /* LW t1; ADDU reads t1 */
+    assert(psx_cpu_instruction_has_gpr_dependency(
+        0x8d090000u, 0xad090000u)); /* LW t1; SW reads t1 */
+    assert(!psx_cpu_instruction_has_gpr_dependency(
+        0x8d090000u, 0x240a0001u)); /* independent ADDIU */
+    assert(!psx_cpu_instruction_has_gpr_dependency(
+        0x8d000000u, 0x01095021u)); /* writes $zero */
+    assert(psx_cpu_instruction_has_gpr_dependency(
+        0x0c000000u, 0x03e00008u)); /* JAL writes RA; JR reads RA */
+    assert(psx_cpu_instruction_has_gpr_dependency(
+        0x8d090000u, 0x89090000u)); /* LWL merge reads prior rt */
 
 
     put_word(ram, 0x100u, 0x24080005u); /* ADDIU t0,zero,5 */
