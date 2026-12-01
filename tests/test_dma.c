@@ -529,6 +529,52 @@ int main(void)
         assert(word == 0xdef09abcu);
     }
 
+    /* A chopped manual GPU transfer advances MADR/BCR one DMA window
+     * at a time and only retires CHCR after the final window. */
+    {
+        PsxDmaController gpu_dma = {0};
+        PsxMemory gpu_memory = {0};
+        PsxGpu gpu = {0};
+        static uint8_t gpu_ram[PSX_RAM_SIZE];
+        static uint8_t gpu_bios[PSX_BIOS_SIZE];
+        static uint16_t gpu_vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
+        bool completed = false;
+
+        assert(psx_dma_init(&gpu_dma));
+        assert(psx_memory_init(&gpu_memory, gpu_ram, sizeof(gpu_ram),
+                               gpu_bios, sizeof(gpu_bios)));
+        assert(psx_gpu_init(&gpu, gpu_vram,
+                            PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT));
+        assert(psx_gpu_gp1_write(&gpu, 0x04000002u));
+        assert(psx_memory_write32(&gpu_memory, 0x100u, 0xe1000000u));
+        assert(psx_memory_write32(&gpu_memory, 0x104u, 0xe2000000u));
+        assert(psx_memory_write32(&gpu_memory, 0x108u, 0xe3000000u));
+        assert(psx_dma_write32(&gpu_dma, PSX_DMA_DPCR_ADDR,
+                               gpu_dma.dpcr | (1u << 11u)));
+        assert(psx_dma_write32(&gpu_dma, PSX_DMA_BASE_ADDR + 0x20u,
+                               0x100u));
+        assert(psx_dma_write32(&gpu_dma, PSX_DMA_BASE_ADDR + 0x24u, 3u));
+        assert(psx_dma_write32(&gpu_dma, PSX_DMA_BASE_ADDR + 0x28u,
+                               (1u << 24u) | (1u << 28u) | (1u << 8u) |
+                               (1u << 16u) | 1u));
+
+        assert(psx_dma_execute_gpu_manual_window(&gpu_dma, &gpu_memory,
+                                                  &gpu, &completed));
+        assert(!completed);
+        assert(gpu_dma.channel[2].madr == 0x108u);
+        assert(gpu_dma.channel[2].bcr == 1u);
+        assert((gpu_dma.channel[2].chcr & (1u << 24u)) != 0u);
+        assert(psx_dma_manual_words_transferred(&gpu_dma) == 2u);
+
+        assert(psx_dma_execute_gpu_manual_window(&gpu_dma, &gpu_memory,
+                                                  &gpu, &completed));
+        assert(completed);
+        assert(gpu_dma.channel[2].madr == 0x10cu);
+        assert(gpu_dma.channel[2].bcr == 0u);
+        assert((gpu_dma.channel[2].chcr & (1u << 24u)) == 0u);
+        assert(psx_dma_manual_words_transferred(&gpu_dma) == 3u);
+    }
+
     puts("dma register tests passed");
     return 0;
 }
