@@ -42,6 +42,8 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles);
 /* Pending CPU stores are committed when the DMA releases the main bus. */
 bool psx_bus_drain_write_queue(PsxBus *bus);
 bool psx_bus_write_queue_full(const PsxBus *bus);
+/* Estimated R3000A W-buffer flush cost from measured 1 KiB page timings. */
+uint32_t psx_bus_write_queue_drain_cycles(const PsxBus *bus);
 /* Measured baseline CPU load cost in R3000A cycles, including issue:
  * scratchpad=1, on-die I/O=5, main RAM=7, BIOS=27 (default timing).
  * Returns 0 for unmapped regions. BIOS timing-register overrides and
