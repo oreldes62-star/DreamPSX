@@ -111,6 +111,12 @@ Semantics:
 6. Connect CPU loads/stores and exception handling to the bus.
 7. Add device callbacks for DMA, GPU, CD-ROM, timers, SIO and SPU incrementally.
 
+## Outstanding memory transaction state (scaffolding)
+
+The CPU now has a dedicated `PsxCpuMemoryTransaction` state and small, independently tested helpers to begin, advance and query an outstanding data-read transaction. The state is deliberately separate from `load_delay_pending` / `load_delay_value`: the former tracks physical bus work still in flight, while the latter preserves the R3000A architectural one-instruction load delay. `psx_cpu_memory_transaction_begin()` converts the region access cost (which includes the issuing instruction cycle) into remaining post-issue cycles. Advancing is saturating, and a pending transaction exposes its remaining cycles as a wait only when the next operation consumes the result or starts another read.
+
+This is currently tested scaffolding, **not yet connected to `psx_cpu_step` or the machine scheduler**. Runtime behavior therefore remains the conservative full-access stall described above. The next integration must account for the architectural delay slot explicitly: an immediate dependent instruction reads the old GPR value and must not be mistaken for a consumer of the completed load. It must also ensure every inserted wait advances timers, GPU, CD-ROM, SPU, GTE and HI/LO clocks exactly once, and must preserve exception/interrupt and LWL/LWR merge behavior.
+
 ## Load-shadow timing validation
 
 Before enabling partial load overlap in the CPU, add instruction-sequence tests for: a load followed by 0–8 independent NOPs; a load followed by a dependent read in the architectural delay slot; a dependent read after 1, 2 and 5 NOPs; two consecutive loads; RAM versus I/O versus BIOS; and a load followed by a store. Compare total elapsed machine cycles against the SCPH-5501 measurements above, not just `last_step_cycles` for the load instruction. Also verify that GTE/HI-LO work and machine peripherals advance during every inserted stall. Interrupt/exception entry between a load and its delay-slot retirement must be tested separately because hardware can complete the outstanding load during exception handling.
