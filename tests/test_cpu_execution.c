@@ -1282,8 +1282,8 @@ int main(void)
     put_word(ram, 0x180u, 0x22222222u);
     put_word(ram, 0x780u,
              (0x23u << 26) | (8u << 21) | (9u << 16)); /* LW t1,0(t0) */
-    put_word(ram, 0x784u, 0x252a0001u); /* ORI t2,t1,1: sees old t1 */
-    put_word(ram, 0x788u, 0x252b0002u); /* ORI t3,t1,2: sees loaded t1 */
+    put_word(ram, 0x784u, 0x352a0001u); /* ORI t2,t1,1: sees old t1 */
+    put_word(ram, 0x788u, 0x352b0002u); /* ORI t3,t1,2: sees loaded t1 */
     machine.cpu.pc = 0x780u;
     machine.cpu.next_pc = 0x784u;
     assert(psx_cpu_step(&machine.cpu, &machine.bus));
