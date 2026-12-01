@@ -96,6 +96,7 @@ void psx_machine_reset(PsxMachine *machine)
     psx_gpu_reset(&machine->gpu);
     psx_timers_reset(&machine->timers);
     psx_dma_reset(&machine->dma);
+    machine->bus.write_queue_count = 0u;
     psx_cdrom_reset(&machine->cdrom);
     psx_spu_reset(&machine->spu);
     psx_audio_buffer_reset(&machine->audio_output);
