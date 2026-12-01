@@ -959,9 +959,16 @@ static bool update_demo_controller(maple_device_t *controller,
     cont_state_t *state;
     unsigned next_x, next_y;
 
-    if (!controller || !cursor_x || !cursor_y) return true;
+    if (!cursor_x || !cursor_y) return false;
+    if (!controller) {
+        psx_sio0_set_buttons(&psx_machine.sio, 0xffffu);
+        return true;
+    }
     state = (cont_state_t *)maple_dev_status(controller);
-    if (!state) return true;
+    if (!state) {
+        psx_sio0_set_buttons(&psx_machine.sio, 0xffffu);
+        return true;
+    }
 
     psx_sio0_set_buttons(&psx_machine.sio,
                          map_dreamcast_controller(state));
@@ -1033,6 +1040,7 @@ static bool run_sio0_digital_pad_smoke_test(void)
      * so the AICA tone prefill starts with a clean PCM queue. */
     psx_audio_buffer_reset(&psx_machine.audio_output);
     psx_machine.spu_audio_cycle_phase = 0u;
+    psx_sio0_set_buttons(&psx_machine.sio, 0xffffu);
     return true;
 }
 
