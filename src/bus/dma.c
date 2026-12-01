@@ -388,7 +388,10 @@ bool psx_dma_execute_gpu_linked_list(PsxDmaController *dma,
     PsxDmaChannel *channel;
     uint32_t control;
     uint32_t address;
-    uint32_t previous_address = 0xffffffffu;
+    uint32_t recent_addresses[8] = {
+        0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu,
+        0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu
+    };
     uint32_t packet_count = 0u;
     uint32_t total_words = 0u;
 
@@ -416,6 +419,11 @@ bool psx_dma_execute_gpu_linked_list(PsxDmaController *dma,
         uint32_t payload_address;
 
         if (++packet_count > 65536u) return false;
+        /* A small recent-address window catches short multi-packet cycles
+         * without allocating a large visited-set on the Dreamcast stack. */
+        for (uint32_t i = 0u; i < 8u; ++i)
+            if (recent_addresses[i] == address) return false;
+        recent_addresses[(packet_count - 1u) & 7u] = address;
         channel->madr = address;
         if (!psx_memory_read32(memory, address, &header)) return false;
         ++dma->linked_list_headers_read;
@@ -441,11 +449,6 @@ bool psx_dma_execute_gpu_linked_list(PsxDmaController *dma,
             return psx_dma_complete_channel(dma, 2u);
         }
         if ((next & 3u) != 0u) return false;
-        /* Reject immediate cycles (self-loop and two-packet loop) before
-         * re-reading headers or replaying their GP0 payloads. Longer cycles
-         * remain bounded by the packet-count safety limit below. */
-        if (next == address || next == previous_address) return false;
-        previous_address = address;
         address = next;
     }
 }
