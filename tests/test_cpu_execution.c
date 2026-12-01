@@ -79,18 +79,21 @@ int main(void)
     psx_cpu_reset(&machine.cpu);
     psx_cpu_write_gpr(&machine.cpu, 8u, 0x1f800000u);
     put_word(ram, 0x700u, (0x23u << 26) | (8u << 21) | (9u << 16));
+    machine.cpu.pc = 0x700u; machine.cpu.next_pc = 0x704u;
     assert(psx_cpu_step(&machine.cpu, &machine.bus));
     assert(psx_cpu_last_step_cycles(&machine.cpu) == 1u);
 
     psx_cpu_reset(&machine.cpu);
     psx_cpu_write_gpr(&machine.cpu, 8u, 0x1f801070u);
     put_word(ram, 0x700u, (0x23u << 26) | (8u << 21) | (9u << 16));
+    machine.cpu.pc = 0x700u; machine.cpu.next_pc = 0x704u;
     assert(psx_cpu_step(&machine.cpu, &machine.bus));
     assert(psx_cpu_last_step_cycles(&machine.cpu) == 5u);
 
     psx_cpu_reset(&machine.cpu);
     psx_cpu_write_gpr(&machine.cpu, 8u, 0xbfc00000u);
     put_word(ram, 0x700u, (0x23u << 26) | (8u << 21) | (9u << 16));
+    machine.cpu.pc = 0x700u; machine.cpu.next_pc = 0x704u;
     assert(psx_cpu_step(&machine.cpu, &machine.bus));
     assert(psx_cpu_last_step_cycles(&machine.cpu) == 27u);
 
@@ -98,6 +101,7 @@ int main(void)
     psx_cpu_reset(&machine.cpu);
     psx_cpu_write_gpr(&machine.cpu, 8u, 0x181u);
     put_word(ram, 0x700u, (0x23u << 26) | (8u << 21) | (9u << 16));
+    machine.cpu.pc = 0x700u; machine.cpu.next_pc = 0x704u;
     assert(psx_cpu_step_result_with_cop0_gte(
         &machine.cpu, &machine.bus, &machine.cop0_status,
         &machine.cop0_cause, &machine.cop0_epc,
