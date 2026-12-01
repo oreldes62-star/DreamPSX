@@ -107,6 +107,58 @@ static void test_machine_destroy(TestMachine *test)
     free(test->ram);
 }
 
+static void test_machine_cdrom_pause_chunking(void)
+{
+    TestMachine whole;
+    TestMachine sliced;
+    uint32_t remaining = PSX_CDROM_PAUSE_NORMAL_CYCLES - 1u;
+    static const uint32_t chunks[] = {1u, 37u, 4093u, 11u, 655u, 8191u};
+
+    test_machine_create(&whole);
+    test_machine_create(&sliced);
+
+    /* Issue the same asynchronous Pause command on both CD-ROM controllers. */
+    assert(psx_cdrom_write8(&whole.machine.cdrom, PSX_CDROM_BASE_ADDR, 0u));
+    assert(psx_cdrom_write8(&whole.machine.cdrom, PSX_CDROM_BASE_ADDR + 1u,
+                            0x09u));
+    assert(psx_cdrom_write8(&sliced.machine.cdrom, PSX_CDROM_BASE_ADDR, 0u));
+    assert(psx_cdrom_write8(&sliced.machine.cdrom, PSX_CDROM_BASE_ADDR + 1u,
+                            0x09u));
+    assert(whole.machine.cdrom.pending_command == 0x09u);
+    assert(sliced.machine.cdrom.pending_command == 0x09u);
+
+    assert(psx_machine_advance_system_cycles(&whole.machine, remaining));
+    for (size_t i = 0u; remaining != 0u; ++i) {
+        uint32_t step = chunks[i % (sizeof(chunks) / sizeof(chunks[0]))];
+        if (step > remaining) step = remaining;
+        assert(psx_machine_advance_system_cycles(&sliced.machine, step));
+        remaining -= step;
+    }
+
+    /* The completion edge must land on the exact same master-clock cycle. */
+    assert(whole.machine.cdrom.command_cycles_remaining == 1u);
+    assert(sliced.machine.cdrom.command_cycles_remaining == 1u);
+    assert(whole.machine.cdrom.pending_command ==
+           sliced.machine.cdrom.pending_command);
+    assert(whole.machine.cdrom.interrupt_flags ==
+           sliced.machine.cdrom.interrupt_flags);
+    assert(whole.machine.irq.source_level == sliced.machine.irq.source_level);
+    assert(psx_machine_advance_system_cycles(&whole.machine, 1u));
+    assert(psx_machine_advance_system_cycles(&sliced.machine, 1u));
+    assert(whole.machine.cdrom.pending_command == 0u);
+    assert(sliced.machine.cdrom.pending_command == 0u);
+    assert((whole.machine.cdrom.interrupt_flags & (1u << 1u)) != 0u);
+    assert((sliced.machine.cdrom.interrupt_flags & (1u << 1u)) != 0u);
+    assert(whole.machine.irq.source_level == sliced.machine.irq.source_level);
+    assert(psx_irq_read_stat(&whole.machine.irq) ==
+           psx_irq_read_stat(&sliced.machine.irq));
+    assert(whole.machine.elapsed_system_cycles ==
+           sliced.machine.elapsed_system_cycles);
+
+    test_machine_destroy(&sliced);
+    test_machine_destroy(&whole);
+}
+
 int main(void)
 {
     TestMachine whole;
@@ -198,5 +250,6 @@ int main(void)
 
     test_machine_destroy(&sliced);
     test_machine_destroy(&whole);
+    test_machine_cdrom_pause_chunking();
     return 0;
 }
