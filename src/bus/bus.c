@@ -257,7 +257,9 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
     PsxDmaController *dma;
     if (!bus || !bus->initialized || !bus->dma) return false;
     dma = bus->dma;
-    if (!dma->chopping_in_progress) return true;
+    if (!dma->chopping_in_progress)
+        return bus->write_queue_count == 0u ||
+               psx_bus_drain_write_queue(bus);
 
     while (cpu_cycles != 0u && dma->chopping_in_progress) {
         /* During a DMA window the CPU bus is occupied. The machine currently
@@ -316,6 +318,7 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
                     dma->chopping_headers_before, false);
                 psx_dma_refresh_queue(dma);
                 psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(dma));
+                if (!psx_bus_drain_write_queue(bus)) return false;
                 break;
             }
             dma->chopping_dma_cycles_remaining = window_cycles;
