@@ -412,6 +412,8 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
     } else {
         machine->cdrom_sector_cycle_phase = 0u;
     }
+    if (!psx_bus_advance_dma_cycles(&machine->bus, cycles))
+        return false;
     machine->elapsed_system_cycles += cycles;
     return true;
 }
