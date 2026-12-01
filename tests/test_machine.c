@@ -148,6 +148,31 @@ int main(void)
     }
     psx_machine_reset(&machine);
 
+    /* DMA IRQ source 3 is delivered through the machine's IRQ controller
+     * into the R3000A external-interrupt exception path. */
+    {
+        psx_machine_reset(&machine);
+        machine.cpu.pc = 0x80000200u;
+        machine.cpu.next_pc = 0x80000204u;
+        psx_irq_write_mask(&machine.irq, (uint16_t)(1u << 3u));
+        machine.cop0_status = PSX_COP0_STATUS_IEC | PSX_COP0_CAUSE_IP2;
+        psx_irq_set_line(&machine.irq, 3u, true);
+        psx_machine_refresh_interrupts(&machine);
+        assert((machine.cop0_cause & PSX_COP0_CAUSE_IP2) != 0u);
+        assert(psx_machine_interrupt_eligible(&machine));
+        assert(psx_machine_step(&machine));
+        assert(machine.cop0_epc == 0x80000200u);
+        assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) ==
+               ((uint32_t)PSX_EXCEPTION_INTERRUPT <<
+                PSX_COP0_CAUSE_EXCCODE_SHIFT));
+        assert(machine.cpu.pc == 0x80000080u);
+        assert((machine.cop0_status & PSX_COP0_STATUS_IEC) == 0u);
+        psx_irq_set_line(&machine.irq, 3u, false);
+        psx_irq_write_stat(&machine.irq, (uint16_t)~(1u << 3u));
+        psx_machine_refresh_interrupts(&machine);
+        assert((machine.cop0_cause & PSX_COP0_CAUSE_IP2) == 0u);
+    }
+
     /* Synchronous CPU faults are translated into architectural exceptions. */
     assert(psx_memory_write32(&machine.memory, 0x100u, 0x21280001u)); /* ADDI t0,t1,1 */
     machine.cpu.pc = 0x100u;
