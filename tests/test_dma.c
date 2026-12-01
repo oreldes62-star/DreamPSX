@@ -278,6 +278,41 @@ int main(void)
         assert((cd_dma.dicr & (1u << 27u)) != 0u);
         assert((cd_dma.channel[3].chcr & (1u << 24u)) == 0u);
 
+        /* A disabled DMA3 request must not consume the CD-ROM FIFO or
+         * increment transfer counters. */
+        cdrom.data_index = 0u;
+        cdrom.data_count = 4u;
+        cdrom.request = 0x80u;
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_DICR_ADDR, 1u << 27u));
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_DPCR_ADDR,
+                               cd_dma.dpcr & ~(1u << 15u)));
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x34u, 1u));
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x38u,
+                               (1u << 24u) | (1u << 28u)));
+        assert(psx_dma_execute_cdrom(&cd_dma, &memory, &cdrom));
+        assert(cdrom.data_count == 4u);
+        assert(psx_dma_cdrom_words_transferred(&cd_dma) == 512u);
+        assert((cd_dma.dicr & (1u << 27u)) == 0u);
+
+        /* An undersupplied FIFO exposes the endpoint's current partial-
+         * transfer behavior: one available word is committed, then the
+         * second read fails. The bus layer is responsible for aborting it. */
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_DPCR_ADDR,
+                               cd_dma.dpcr | (1u << 15u)));
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x30u, 0x200u));
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x34u, 2u));
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x38u,
+                               (1u << 24u) | (1u << 28u)));
+        assert(!psx_dma_execute_cdrom(&cd_dma, &memory, &cdrom));
+        assert(cdrom.data_count == 0u);
+        assert(psx_dma_cdrom_words_transferred(&cd_dma) == 513u);
+        assert(psx_memory_read32(&memory, 0x200u, &word));
+        assert(word == ((uint32_t)iso[0] | ((uint32_t)iso[1] << 8u) |
+                        ((uint32_t)iso[2] << 16u) |
+                        ((uint32_t)iso[3] << 24u)));
+        assert((cd_dma.dicr & (1u << 27u)) == 0u);
+        assert((cd_dma.channel[3].chcr & (1u << 24u)) != 0u);
+
         psx_cdrom_unmount(&cdrom);
     }
 
