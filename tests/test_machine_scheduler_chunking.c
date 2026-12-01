@@ -69,6 +69,35 @@ static void test_machine_enable_spu_voice(PsxMachine *machine)
     }
     assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR +
                            PSX_SPU_KEY_ON_LOW_OFFSET, 0x0001u));
+
+    /* A second voice uses a separate ADPCM block, a different pitch and
+     * asymmetric stereo gain so the test exercises real multi-voice mixing. */
+    {
+        uint8_t second_block[PSX_SPU_ADPCM_BLOCK_BYTES] = {0};
+        for (unsigned i = 2u; i < PSX_SPU_ADPCM_BLOCK_BYTES; ++i)
+            second_block[i] = 0x22u;
+
+        assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR + 0x010u,
+                               0x5000u));
+        assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR + 0x012u,
+                               0x2000u));
+        assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR + 0x014u,
+                               0x1800u));
+        assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR + 0x016u,
+                               0x0050u));
+        assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR + 0x018u,
+                               0x000fu));
+        assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0050u));
+        for (unsigned i = 0u; i < PSX_SPU_ADPCM_BLOCK_BYTES; i += 2u) {
+            const uint16_t word = (uint16_t)(second_block[i] |
+                                    ((uint16_t)second_block[i + 1u] << 8u));
+            assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR +
+                                   PSX_SPU_TRANSFER_DATA_OFFSET, word));
+        }
+        assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_KEY_ON_LOW_OFFSET, 0x0002u));
+    }
 }
 
 static void test_machine_destroy(TestMachine *test)
@@ -147,14 +176,24 @@ int main(void)
                 non_silent = true;
         }
         assert(non_silent);
-        assert(psx_spu_active_voice_mask(&whole.machine.spu) ==
-               psx_spu_active_voice_mask(&sliced.machine.spu));
-        assert(whole.machine.spu.voices[0].sample_index ==
-               sliced.machine.spu.voices[0].sample_index);
-        assert(whole.machine.spu.voices[0].pitch_phase ==
-               sliced.machine.spu.voices[0].pitch_phase);
-        assert(whole.machine.spu.voices[0].envelope_level ==
-               sliced.machine.spu.voices[0].envelope_level);
+        assert(psx_spu_active_voice_mask(&whole.machine.spu) == 0x00000003u);
+        assert(psx_spu_active_voice_mask(&sliced.machine.spu) == 0x00000003u);
+        for (unsigned voice = 0u; voice < 2u; ++voice) {
+            assert(whole.machine.spu.voices[voice].sample_index ==
+                   sliced.machine.spu.voices[voice].sample_index);
+            assert(whole.machine.spu.voices[voice].pitch_phase ==
+                   sliced.machine.spu.voices[voice].pitch_phase);
+            assert(whole.machine.spu.voices[voice].envelope_level ==
+                   sliced.machine.spu.voices[voice].envelope_level);
+            assert(whole.machine.spu.voices[voice].playback_address ==
+                   sliced.machine.spu.voices[voice].playback_address);
+        }
+        assert(whole.machine.spu.voices[0].pitch !=
+               whole.machine.spu.voices[1].pitch);
+        assert(whole.machine.spu.voices[0].volume_left !=
+               whole.machine.spu.voices[1].volume_left);
+        assert(whole.machine.spu.voices[1].volume_left !=
+               whole.machine.spu.voices[1].volume_right);
     }
 
     test_machine_destroy(&sliced);
