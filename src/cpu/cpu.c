@@ -348,12 +348,16 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
         }
     }
     starts_another_read = data_access_cycles != 0u;
-    if (cpu->memory_transaction.active && !previous_load_pending) {
+    if (cpu->memory_transaction.active) {
         const uint32_t sources =
             psx_cpu_instruction_gpr_sources(instruction);
         const uint8_t destination =
             cpu->memory_transaction.destination_register;
-        const bool dependent_read = destination != 0u &&
+        /* The architectural delay-slot instruction sees the old value, but
+         * a second bus read must still wait for the first transaction.
+         */
+        const bool dependent_read = !previous_load_pending &&
+            destination != 0u &&
             (sources & (1u << destination)) != 0u;
         transaction_wait = psx_cpu_memory_transaction_wait_cycles(
             &cpu->memory_transaction, dependent_read, starts_another_read);
