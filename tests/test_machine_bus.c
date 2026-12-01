@@ -616,6 +616,8 @@ int main(void)
         assert(psx_bus_write32(&machine.bus, PSX_SCRATCH_BASE,
                                0x24080001u)); /* addiu t0,zero,1 */
         machine.cpu.memory_transaction.active = false;
+        machine.cpu.load_delay_pending = false;
+        machine.cpu.load_delay_mergeable = false;
         machine.cpu.pc = PSX_SCRATCH_BASE;
         machine.cpu.next_pc = PSX_SCRATCH_BASE + 4u;
         assert(machine.dma.chopping_dma_cycles_remaining == 7u);
