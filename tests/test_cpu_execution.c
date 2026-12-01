@@ -614,7 +614,13 @@ int main(void)
             assert(psx_cpu_step(&machine.cpu, &machine.bus));
             assert(psx_cpu_last_step_cycles(&machine.cpu) == 1u);
             assert(machine.cpu.load_delay_pending);
-            assert(psx_cpu_read_gpr(&machine.cpu, 8u) != expected[offset]);
+            /* At offset zero, the first LWR already covers the full word;
+             * retiring it in the second instruction makes the expected
+             * value architecturally visible before the paired LWL retires. */
+            if (offset == 0u)
+                assert(psx_cpu_read_gpr(&machine.cpu, 8u) == expected[offset]);
+            else
+                assert(psx_cpu_read_gpr(&machine.cpu, 8u) != expected[offset]);
             assert(psx_cpu_step(&machine.cpu, &machine.bus));
             assert(psx_cpu_read_gpr(&machine.cpu, 8u) == expected[offset]);
             assert(!machine.cpu.load_delay_pending);
