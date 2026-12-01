@@ -167,8 +167,9 @@ static bool bus_try_dma(PsxBus *bus)
             bus->dma, control);
         transfer_ok = psx_dma_execute_gpu_manual_window(
             bus->dma, bus->memory, bus->gpu, &completed);
-        if (transfer_ok && !completed) {
+        if (transfer_ok) {
             bus->dma->chopping_in_progress = true;
+            bus->dma->chopping_completion_pending = completed;
             bus->dma->chopping_dma_cycles_remaining = window_cycles;
             bus->dma->chopping_control = control;
             bus->dma->chopping_payload_before = payload_before;
@@ -216,6 +217,17 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
             }
             cpu_cycles -= dma->chopping_dma_cycles_remaining;
             dma->chopping_dma_cycles_remaining = 0u;
+            if (dma->chopping_completion_pending) {
+                dma->chopping_completion_pending = false;
+                dma->chopping_in_progress = false;
+                psx_dma_record_transfer_event(
+                    dma, 2u, dma->chopping_control,
+                    dma->chopping_payload_before,
+                    dma->chopping_headers_before, true);
+                psx_dma_refresh_queue(dma);
+                psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(dma));
+                break;
+            }
             dma->chopping_cpu_cycles_remaining =
                 psx_dma_chopping_cpu_window(dma->chopping_control);
             if (cpu_cycles == 0u) break;
@@ -249,18 +261,8 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
                 psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(dma));
                 break;
             }
-            if (completed) {
-                dma->chopping_in_progress = false;
-                dma->chopping_dma_cycles_remaining = 0u;
-                psx_dma_record_transfer_event(
-                    dma, 2u, dma->chopping_control,
-                    dma->chopping_payload_before,
-                    dma->chopping_headers_before, true);
-                psx_dma_refresh_queue(dma);
-                psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(dma));
-                break;
-            }
             dma->chopping_dma_cycles_remaining = window_cycles;
+            if (completed) dma->chopping_completion_pending = true;
         }
     }
     return true;
