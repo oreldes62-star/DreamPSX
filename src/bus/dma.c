@@ -440,6 +440,10 @@ bool psx_dma_execute_gpu_linked_list(PsxDmaController *dma,
             return psx_dma_complete_channel(dma, 2u);
         }
         if ((next & 3u) != 0u) return false;
+        /* A packet that points back to itself can never reach the
+         * 0xffffff terminator. Reject it immediately instead of burning
+         * the full defensive packet-count budget on repeated GP0 writes. */
+        if (next == address) return false;
         address = next;
     }
 }
