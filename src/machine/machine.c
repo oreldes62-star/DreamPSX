@@ -76,6 +76,7 @@ bool psx_machine_init(PsxMachine *machine,
     if (!psx_dma_init(&machine->dma)) return false;
     if (!psx_cdrom_init(&machine->cdrom)) return false;
     if (!psx_spu_init(&machine->spu)) return false;
+    if (!psx_sio0_init(&machine->sio)) return false;
     if (!psx_audio_buffer_init(&machine->audio_output)) return false;
     psx_machine_reset(machine);
     if (!psx_bus_init(&machine->bus, &machine->memory, &machine->irq,
@@ -83,6 +84,7 @@ bool psx_machine_init(PsxMachine *machine,
         return false;
     psx_bus_attach_dma(&machine->bus, &machine->dma);
     psx_bus_attach_cdrom(&machine->bus, &machine->cdrom);
+    psx_bus_attach_sio(&machine->bus, &machine->sio);
     machine->bus.spu = &machine->spu;
     return true;
 }
@@ -100,6 +102,7 @@ void psx_machine_reset(PsxMachine *machine)
     machine->bus.write_queue_drain_cycles_remaining = 0u;
     psx_cdrom_reset(&machine->cdrom);
     psx_spu_reset(&machine->spu);
+    psx_sio0_reset(&machine->sio);
     psx_audio_buffer_reset(&machine->audio_output);
     machine->timer2_div8_phase = 0u;
     machine->gpu_dot_divider_phase = 0u;
