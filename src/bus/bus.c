@@ -77,6 +77,27 @@ static bool psx_bus_queue_main_ram_write(PsxBus *bus, uint32_t address,
     return true;
 }
 
+uint32_t psx_bus_write_queue_drain_cycles(const PsxBus *bus)
+{
+    uint32_t cycles = 0u;
+    uint32_t previous_page = 0u;
+    unsigned i;
+    if (!bus || bus->write_queue_count == 0u) return 0u;
+
+    for (i = 0u; i < bus->write_queue_count; ++i) {
+        const PsxBusQueuedWrite *entry = &bus->write_queue[i];
+        const uint32_t page = entry->address & ~0x3ffu;
+        /* The first buffered write to a 1 KiB DRAM page costs four
+         * cycles; subsequent queued writes to that page add two. */
+        if (i == 0u || page != previous_page)
+            cycles += 4u;
+        else
+            cycles += 2u;
+        previous_page = page;
+    }
+    return cycles;
+}
+
 bool psx_bus_drain_write_queue(PsxBus *bus)
 {
     unsigned i;
