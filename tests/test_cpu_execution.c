@@ -1243,6 +1243,56 @@ int main(void)
     assert(machine.cpu.hi == 0x12345678u);
     assert(machine.cpu.lo == 0x9abcdef0u);
 
+    /* Load-shadow characterization baseline: independent instructions
+     * currently execute after the load's conservative full access charge.
+     * Keep this sequence explicit so the overlap implementation can replace
+     * these totals with measured hardware behavior without losing coverage.
+     */
+    {
+        unsigned nop_count;
+        for (nop_count = 0u; nop_count <= 8u; ++nop_count) {
+            uint64_t before = machine.elapsed_system_cycles;
+            unsigned n;
+            psx_cpu_reset(&machine.cpu);
+            psx_cpu_write_gpr(&machine.cpu, 8u, 0x180u);
+            put_word(ram, 0x180u, 0x13579bdfu);
+            put_word(ram, 0x740u,
+                     (0x23u << 26) | (8u << 21) | (9u << 16)); /* LW t1,0(t0) */
+            for (n = 0u; n < 8u; ++n)
+                put_word(ram, 0x744u + n * 4u, 0u); /* independent NOP */
+            machine.cpu.pc = 0x740u;
+            machine.cpu.next_pc = 0x744u;
+            assert(psx_machine_step(&machine));
+            assert(psx_cpu_last_step_cycles(&machine.cpu) == 7u);
+            for (n = 0u; n < nop_count; ++n)
+                assert(psx_machine_step(&machine));
+            assert(machine.elapsed_system_cycles - before ==
+                   7u + nop_count);
+            if (nop_count != 0u)
+                assert(psx_cpu_read_gpr(&machine.cpu, 9u) == 0x13579bdfu);
+        }
+    }
+
+    /* The architectural load delay is independent from memory latency:
+     * the instruction immediately after LW must still read the old GPR.
+     */
+    psx_cpu_reset(&machine.cpu);
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0x180u);
+    psx_cpu_write_gpr(&machine.cpu, 9u, 0x11111111u);
+    put_word(ram, 0x180u, 0x22222222u);
+    put_word(ram, 0x780u,
+             (0x23u << 26) | (8u << 21) | (9u << 16)); /* LW t1,0(t0) */
+    put_word(ram, 0x784u, 0x252a0001u); /* ORI t2,t1,1: sees old t1 */
+    put_word(ram, 0x788u, 0x252b0002u); /* ORI t3,t1,2: sees loaded t1 */
+    machine.cpu.pc = 0x780u;
+    machine.cpu.next_pc = 0x784u;
+    assert(psx_cpu_step(&machine.cpu, &machine.bus));
+    assert(psx_cpu_step(&machine.cpu, &machine.bus));
+    assert(psx_cpu_read_gpr(&machine.cpu, 10u) == 0x11111111u);
+    assert(psx_cpu_read_gpr(&machine.cpu, 9u) == 0x22222222u);
+    assert(psx_cpu_step(&machine.cpu, &machine.bus));
+    assert(psx_cpu_read_gpr(&machine.cpu, 11u) == 0x22222222u);
+
     free(bios); free(ram);
     puts("DreamPSX R3000A execution tests: OK");
     return 0;
