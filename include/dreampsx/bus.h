@@ -10,6 +10,7 @@
 #include "dreampsx/dma.h"
 #include "dreampsx/cdrom.h"
 #include "dreampsx/spu.h"
+#include "dreampsx/sio.h"
 
 /* CPU-facing bus. Memory and IRQ controller are owned by the machine. */
 #define PSX_BUS_WRITE_QUEUE_CAPACITY 4u
@@ -28,6 +29,7 @@ typedef struct {
     PsxDmaController *dma;
     PsxCdrom *cdrom;
     PsxSpu *spu;
+    PsxSio0 *sio;
     PsxBusQueuedWrite write_queue[PSX_BUS_WRITE_QUEUE_CAPACITY];
     uint8_t write_queue_count;
     uint32_t write_queue_drain_cycles_remaining;
@@ -38,6 +40,7 @@ bool psx_bus_init(PsxBus *bus, PsxMemory *memory, PsxIrqController *irq,
                   PsxGpu *gpu, PsxTimers *timers);
 void psx_bus_attach_dma(PsxBus *bus, PsxDmaController *dma);
 void psx_bus_attach_cdrom(PsxBus *bus, PsxCdrom *cdrom);
+void psx_bus_attach_sio(PsxBus *bus, PsxSio0 *sio);
 /* Advance the CPU-owned gaps between active chopped DMA windows. */
 bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles);
 /* Pending CPU stores are committed when the DMA releases the main bus. */
