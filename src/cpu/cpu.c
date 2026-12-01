@@ -262,7 +262,9 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
     uint32_t coprocessor_wait;
     uint32_t data_access_cycles = 0u;
     uint32_t transaction_wait = 0u;
+    uint32_t outstanding_merge_cycles = 0u;
     uint32_t elapsed_cycles;
+    bool merge_load_pair = false;
     bool starts_another_read;
 
     if (!cpu || !cpu->initialized || !bus)
@@ -347,17 +349,23 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
             data_access_cycles = psx_bus_read_access_cycles(bus, address);
         }
     }
-    starts_another_read = data_access_cycles != 0u;
+    merge_load_pair = (op == 0x22u || op == 0x26u) &&
+        previous_load_pending && previous_load_mergeable &&
+        previous_load_register == rt &&
+        cpu->memory_transaction.active &&
+        cpu->memory_transaction.destination_register == rt;
+    /* Adjacent LWL/LWR to the same target are a single architectural
+     * unaligned load sequence: the second partial read may issue without
+     * waiting for the first read to retire.
+     */
+    starts_another_read = data_access_cycles != 0u && !merge_load_pair;
     if (cpu->memory_transaction.active) {
         const uint32_t sources =
             psx_cpu_instruction_gpr_sources(instruction);
         const uint8_t destination =
             cpu->memory_transaction.destination_register;
-        /* The architectural delay-slot instruction sees the old value, but
-         * a second bus read must still wait for the first transaction.
-         */
-        const bool dependent_read = !previous_load_pending &&
-            destination != 0u &&
+        const bool dependent_read = !merge_load_pair &&
+            !previous_load_pending && destination != 0u &&
             (sources & (1u << destination)) != 0u;
         transaction_wait = psx_cpu_memory_transaction_wait_cycles(
             &cpu->memory_transaction, dependent_read, starts_another_read);
@@ -370,6 +378,9 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
      */
     psx_cpu_memory_transaction_advance(&cpu->memory_transaction,
                                        elapsed_cycles);
+    if (merge_load_pair && cpu->memory_transaction.active)
+        outstanding_merge_cycles =
+            cpu->memory_transaction.remaining_cycles;
     cpu->last_step_cycles = elapsed_cycles;
 
     if (gte && psx_gte_busy_cycles(gte) != 0u)
@@ -807,6 +818,15 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
                                           data_access_cycles);
         cpu->memory_transaction.destination_register =
             is_load ? psx_cpu_instruction_gpr_destination(instruction) : 0u;
+        /* Both partial reads must finish before the merged value is consumed.
+         * Keep whichever completion deadline is later without serializing issue.
+         */
+        if (merge_load_pair && outstanding_merge_cycles >
+            cpu->memory_transaction.remaining_cycles) {
+            cpu->memory_transaction.remaining_cycles =
+                outstanding_merge_cycles;
+            cpu->memory_transaction.active = outstanding_merge_cycles != 0u;
+        }
     }
     cpu->gpr[0] = 0u;
     return PSX_CPU_STEP_OK;
