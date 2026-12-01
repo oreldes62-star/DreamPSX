@@ -418,6 +418,27 @@ int main(void)
         assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
         assert((stat & (1u << 3u)) == 0u);
 
+        /* If the CD-ROM FIFO runs dry mid-burst, bus arbitration records
+         * an incomplete transfer and leaves MADR at the next uncommitted
+         * word without raising a completion interrupt. */
+        cdrom.data_index = 0u;
+        cdrom.data_count = 4u;
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x30u, 0x500u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x34u, 2u));
+        assert(!psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x38u,
+                                (1u << 24u) | (1u << 28u)));
+        assert(psx_dma_last_transfer_event(&dma, &event));
+        assert(event.channel == 3u);
+        assert(event.sync_mode == 0u);
+        assert(!event.ram_to_device);
+        assert(event.payload_words == 1u);
+        assert(!event.completed);
+        assert(dma.channel[3].madr == 0x504u);
+        assert(dma.channel[3].bcr == 2u);
+        assert((dma.channel[3].chcr & (1u << 24u)) != 0u);
+        assert((dma.dicr & (1u << 27u)) == 0u);
+        assert((irq.source_level & (1u << 3u)) == 0u);
+
         psx_cdrom_unmount(&cdrom);
         psx_bus_attach_cdrom(&bus, NULL);
         psx_bus_attach_dma(&bus, NULL);
