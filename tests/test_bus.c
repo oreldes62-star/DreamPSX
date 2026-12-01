@@ -334,6 +334,9 @@ int main(void)
         assert((stat & (1u << 3u)) == 0u);
         assert(gpu.parameter_expected == 2u);
         assert(gpu.parameter_count == 0u);
+        assert(psx_bus_read32(&bus, 0x1f801814u, &word));
+        assert((word & (1u << 26u)) == 0u);
+        assert((word & (1u << 28u)) == 0u);
 
         /* Cancel the stalled DMA request, reset only the GP0 command
          * parser, then prove a fresh command can be accepted and drawn. */
@@ -349,6 +352,9 @@ int main(void)
                                (1u << 24u) | (2u << 9u) | 1u));
         assert(gpu.parameter_expected == 0u);
         assert(gpu.parameter_count == 0u);
+        assert(psx_bus_read32(&bus, 0x1f801814u, &word));
+        assert((word & (1u << 26u)) != 0u);
+        assert((word & (1u << 28u)) != 0u);
         assert(psx_gpu_vram_read(&gpu, 42u, 31u, &pixel));
         assert(pixel == 0x001fu);
 
