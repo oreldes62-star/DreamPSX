@@ -738,6 +738,7 @@ int main(void)
         assert(machine.dma.chopping_dma_cycles_remaining == 0u);
         assert(machine.dma.chopping_cpu_cycles_remaining == 0u);
         assert(psx_machine_step(&machine));
+        fprintf(stderr, "DMA-CPU-TRACE pc=%08x next=%08x cause=%08x status=%08x active=%u load=%u delay=%u\\n", machine.cpu.pc, machine.cpu.next_pc, machine.cop0_cause, machine.cop0_status, (unsigned)machine.cpu.memory_transaction.active, (unsigned)machine.cpu.load_delay_pending, (unsigned)machine.cpu.delay_slot_pending);
         assert(machine.cpu.pc == 0x208u);
         assert(psx_machine_step(&machine));
         assert(machine.cpu.pc == 0x20cu);
