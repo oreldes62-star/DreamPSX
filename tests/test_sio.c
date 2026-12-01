@@ -12,6 +12,9 @@ static uint8_t exchange(PsxMachine *machine, uint8_t sent)
 {
     uint8_t received = 0u;
     assert(psx_bus_write8(&machine->bus, SIO0_DR, sent));
+    assert(machine->sio.transfer_pending);
+    assert(psx_machine_advance_system_cycles(machine, 1088u));
+    assert(!machine->sio.transfer_pending);
     assert(psx_bus_read8(&machine->bus, SIO0_DR, &received));
     return received;
 }
