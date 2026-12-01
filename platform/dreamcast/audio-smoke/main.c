@@ -1027,6 +1027,7 @@ static bool run_sio0_digital_pad_smoke_test(void)
                          0x0001u))
         return false;
     psx_irq_write_stat(&psx_machine.irq, (uint16_t)~(1u << 7u));
+    psx_machine_refresh_interrupts(&psx_machine);
 
     /* SIO timing advanced the machine clock; clear diagnostic silence frames
      * so the AICA tone prefill starts with a clean PCM queue. */
