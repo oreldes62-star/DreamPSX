@@ -14,6 +14,20 @@ void psx_bus_attach_cdrom(PsxBus *bus, PsxCdrom *cdrom)
     if (bus && bus->initialized) bus->cdrom = cdrom;
 }
 
+void psx_bus_attach_sio(PsxBus *bus, PsxSio0 *sio)
+{
+    if (bus && bus->initialized) bus->sio = sio;
+}
+
+static void bus_sio_raise_irq_if_needed(PsxBus *bus)
+{
+    if (bus && bus->sio && psx_sio0_take_irq_event(bus->sio)) {
+        /* SIO0 /ACK is a pulse on interrupt-controller source 7. */
+        psx_irq_set_line(bus->irq, 7u, true);
+        psx_irq_set_line(bus->irq, 7u, false);
+    }
+}
+
 /* The GPU channel transfers one word per system clock. Hardware timing
  * measurements show a small per-window setup cost; six clocks is the
  * current conservative approximation, to be calibrated against more tests. */
@@ -47,6 +61,7 @@ bool psx_bus_init(PsxBus *bus, PsxMemory *memory, PsxIrqController *irq,
     bus->dma = NULL;
     bus->cdrom = NULL;
     bus->spu = NULL;
+    bus->sio = NULL;
     bus->write_queue_count = 0u;
     bus->write_queue_drain_cycles_remaining = 0u;
     bus->initialized = true;
@@ -140,6 +155,7 @@ bool psx_bus_read8(const PsxBus *bus, uint32_t address, uint8_t *value)
 {
     if (!bus || !bus->initialized || !value) return false;
     address = physical_address(address);
+    if (bus->sio && psx_sio0_read8(bus->sio, address, value)) return true;
     if (bus->cdrom && psx_cdrom_read8(bus->cdrom, address, value)) return true;
     if (bus->spu && psx_spu_read8(bus->spu, address, value)) return true;
     if (psx_irq_mmio_read8(bus->irq, address, value)) return true;
@@ -150,6 +166,7 @@ bool psx_bus_read16(const PsxBus *bus, uint32_t address, uint16_t *value)
 {
     if (!bus || !bus->initialized || !value) return false;
     address = physical_address(address);
+    if (bus->sio && psx_sio0_read16(bus->sio, address, value)) return true;
     if (bus->spu && psx_spu_read16(bus->spu, address, value)) return true;
     if (psx_irq_mmio_read16(bus->irq, address, value)) return true;
     if (psx_timers_read16(bus->timers, address, value)) return true;
@@ -160,6 +177,7 @@ bool psx_bus_read32(const PsxBus *bus, uint32_t address, uint32_t *value)
 {
     if (!bus || !bus->initialized || !value) return false;
     address = physical_address(address);
+    if (bus->sio && psx_sio0_read32(bus->sio, address, value)) return true;
     if (bus->dma && psx_dma_read32(bus->dma, address, value)) return true;
     if (address == PSX_GPU_GP0_ADDR)
         return psx_gpu_read_data(bus->gpu, value);
@@ -186,6 +204,10 @@ bool psx_bus_write8(PsxBus *bus, uint32_t address, uint8_t value)
 {
     if (!bus || !bus->initialized) return false;
     address = physical_address(address);
+    if (bus->sio && psx_sio0_write8(bus->sio, address, value)) {
+        bus_sio_raise_irq_if_needed(bus);
+        return true;
+    }
     if (bus->dma && bus->dma->chopping_in_progress &&
         bus->dma->chopping_dma_cycles_remaining != 0u &&
         address < PSX_RAM_MIRROR_END)
@@ -203,6 +225,10 @@ bool psx_bus_write16(PsxBus *bus, uint32_t address, uint16_t value)
 {
     if (!bus || !bus->initialized) return false;
     address = physical_address(address);
+    if (bus->sio && psx_sio0_write16(bus->sio, address, value)) {
+        bus_sio_raise_irq_if_needed(bus);
+        return true;
+    }
     if (bus->dma && bus->dma->chopping_in_progress &&
         bus->dma->chopping_dma_cycles_remaining != 0u &&
         address < PSX_RAM_MIRROR_END)
@@ -390,6 +416,10 @@ bool psx_bus_write32(PsxBus *bus, uint32_t address, uint32_t value)
 {
     if (!bus || !bus->initialized) return false;
     address = physical_address(address);
+    if (bus->sio && psx_sio0_write32(bus->sio, address, value)) {
+        bus_sio_raise_irq_if_needed(bus);
+        return true;
+    }
     if (bus->dma && bus->dma->chopping_in_progress &&
         bus->dma->chopping_dma_cycles_remaining != 0u &&
         address < PSX_RAM_MIRROR_END)
