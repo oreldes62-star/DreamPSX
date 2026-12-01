@@ -36,6 +36,21 @@ bool psx_bus_init(PsxBus *bus, PsxMemory *memory, PsxIrqController *irq,
     return true;
 }
 
+uint32_t psx_bus_read_access_cycles(const PsxBus *bus, uint32_t address)
+{
+    if (!bus || !bus->initialized) return 0u;
+    address = physical_address(address);
+
+    /* Hardware-measured baseline lw/lh/lb access costs, including issue. */
+    if (address < PSX_RAM_MIRROR_END) return 7u;
+    if (address >= PSX_SCRATCH_BASE &&
+        address < PSX_SCRATCH_BASE + PSX_SCRATCH_SIZE) return 1u;
+    if (address >= 0x1f801000u && address < 0x1f802000u) return 5u;
+    if (address >= PSX_BIOS_BASE &&
+        address < PSX_BIOS_BASE + PSX_BIOS_SIZE) return 27u;
+    return 0u;
+}
+
 bool psx_bus_read8(const PsxBus *bus, uint32_t address, uint8_t *value)
 {
     if (!bus || !bus->initialized || !value) return false;
