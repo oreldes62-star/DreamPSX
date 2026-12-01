@@ -371,6 +371,10 @@ bool psx_dma_execute_gpu_manual(PsxDmaController *dma,
         ++dma->data_words_transferred;
         ++dma->manual_words_transferred;
         address = (uint32_t)(address + step) & 0x00fffffcu;
+        /* Publish progress after every accepted word. If the device FIFO or
+         * RAM access fails on a later iteration, MADR must identify the
+         * first word that was not transferred, just as request-mode DMA does. */
+        channel->madr = address;
     }
 
     channel->madr = address;
