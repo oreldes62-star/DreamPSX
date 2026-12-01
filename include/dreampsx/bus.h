@@ -30,6 +30,7 @@ typedef struct {
     PsxSpu *spu;
     PsxBusQueuedWrite write_queue[PSX_BUS_WRITE_QUEUE_CAPACITY];
     uint8_t write_queue_count;
+    uint32_t write_queue_drain_cycles_remaining;
     bool initialized;
 } PsxBus;
 
