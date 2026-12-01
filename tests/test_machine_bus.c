@@ -241,7 +241,7 @@ int main(void)
     assert(psx_gpu_vram_read(&machine.gpu, 20u, 0u, &half));
     assert(half == 0x03e0u);
     assert(psx_bus_read32(&machine.bus, 0x1f8010a0u, &word));
-    assert(word == 0x0000040cu);
+    assert(word == 0x00000400u); /* SyncMode 0 retains the programmed MADR. */
     assert(psx_bus_read32(&machine.bus, 0x1f8010a8u, &word));
     assert((word & ((1u << 24u) | (1u << 28u))) == 0u);
     assert(psx_bus_read32(&machine.bus, 0x1f8010f4u, &word));
@@ -286,7 +286,7 @@ int main(void)
     assert(psx_bus_read32(&machine.bus, 0x00000500u, &word));
     assert(word == 0x03e003e0u);
     assert(psx_bus_read32(&machine.bus, 0x1f8010a0u, &word));
-    assert(word == 0x00000504u);
+    assert(word == 0x00000500u); /* Manual readback is also SyncMode 0. */
     assert(psx_bus_read32(&machine.bus, 0x1f8010a8u, &word));
     assert((word & ((1u << 24u) | (1u << 28u))) == 0u);
     assert(psx_bus_read32(&machine.bus, 0x1f8010f4u, &word));
