@@ -31,6 +31,27 @@ int main(void)
     assert(psx_bus_read_access_cycles(&bus, 0xbf801070u) == 5u);
     assert(psx_bus_read_access_cycles(&bus, 0xbfc00000u) == 27u);
     assert(psx_bus_read_access_cycles(&bus, 0x1f000000u) == 0u);
+
+    /* Region edges: the final byte belongs to the region; the first byte
+     * after it must not inherit that region's timing. */
+    assert(psx_bus_read_access_cycles(&bus, PSX_RAM_MIRROR_END - 1u) == 7u);
+    assert(psx_bus_read_access_cycles(&bus, PSX_RAM_MIRROR_END) == 0u);
+    assert(psx_bus_read_access_cycles(&bus, 0x1f800000u) == 1u);
+    assert(psx_bus_read_access_cycles(&bus,
+           0x1f800000u + PSX_SCRATCH_SIZE - 1u) == 1u);
+    assert(psx_bus_read_access_cycles(&bus,
+           0x1f800000u + PSX_SCRATCH_SIZE) == 0u);
+    assert(psx_bus_read_access_cycles(&bus, 0x1f8003ffu) == 1u);
+    assert(psx_bus_read_access_cycles(&bus, 0x1f801000u) == 5u);
+    assert(psx_bus_read_access_cycles(&bus, 0x1f801fffu) == 5u);
+    assert(psx_bus_read_access_cycles(&bus, 0x1f802000u) == 0u);
+    assert(psx_bus_read_access_cycles(&bus, 0x1fc00000u) == 27u);
+    assert(psx_bus_read_access_cycles(&bus,
+           0x1fc00000u + PSX_BIOS_SIZE - 1u) == 27u);
+    assert(psx_bus_read_access_cycles(&bus,
+           0x1fc00000u + PSX_BIOS_SIZE) == 0u);
+    assert(psx_bus_read_access_cycles(&bus, 0xbfc7ffffu) == 27u);
+    assert(psx_bus_read_access_cycles(&bus, 0xbfc80000u) == 0u);
     assert(psx_bus_read_access_cycles(NULL, 0u) == 0u);
     assert(psx_spu_init(&spu));
     bus.spu = &spu;
