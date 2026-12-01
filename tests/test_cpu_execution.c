@@ -29,6 +29,10 @@ int main(void)
      * scheduling. Keep destination-only fields out of the dependency set. */
     assert(psx_cpu_instruction_gpr_sources(0x01095021u) ==
            ((1u << 8u) | (1u << 9u))); /* ADDU t2,t0,t1 */
+    assert(psx_cpu_instruction_gpr_sources(0x01095020u) ==
+           ((1u << 8u) | (1u << 9u))); /* ADD t2,t0,t1 */
+    assert(psx_cpu_instruction_gpr_sources(0x01095022u) ==
+           ((1u << 8u) | (1u << 9u))); /* SUB t2,t0,t1 */
     assert(psx_cpu_instruction_gpr_sources(0x352a0001u) ==
            (1u << 9u)); /* ORI t2,t1,1 */
     assert(psx_cpu_instruction_gpr_sources(0xad090000u) ==
@@ -57,6 +61,10 @@ int main(void)
     assert(psx_cpu_instruction_gpr_destination(0x00000000u) == 0u); /* NOP */
     assert(psx_cpu_instruction_has_gpr_dependency(
         0x8d090000u, 0x012a5021u)); /* LW t1; ADDU reads t1 */
+    assert(psx_cpu_instruction_has_gpr_dependency(
+        0x8d090000u, 0x012a5020u)); /* LW t1; ADD reads t1 */
+    assert(psx_cpu_instruction_has_gpr_dependency(
+        0x8d090000u, 0x012a5022u)); /* LW t1; SUB reads t1 */
     assert(psx_cpu_instruction_has_gpr_dependency(
         0x8d090000u, 0xad090000u)); /* LW t1; SW reads t1 */
     assert(!psx_cpu_instruction_has_gpr_dependency(
