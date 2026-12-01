@@ -1,0 +1,39 @@
+#ifndef DREAMPSX_SIO_H
+#define DREAMPSX_SIO_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define PSX_SIO0_BASE_ADDR 0x1f801040u
+#define PSX_SIO0_RX_FIFO_CAPACITY 8u
+
+typedef struct {
+    uint8_t rx_fifo[PSX_SIO0_RX_FIFO_CAPACITY];
+    uint8_t rx_head;
+    uint8_t rx_count;
+    uint16_t mode;
+    uint16_t control;
+    uint16_t baud;
+    uint16_t buttons;
+    uint8_t protocol_phase;
+    bool selected;
+    bool dsr;
+    bool irq_pending;
+    bool irq_event;
+    bool initialized;
+} PsxSio0;
+
+bool psx_sio0_init(PsxSio0 *sio);
+void psx_sio0_reset(PsxSio0 *sio);
+/* Controller button bits are active-low, matching the PS1 digital pad. */
+void psx_sio0_set_buttons(PsxSio0 *sio, uint16_t buttons);
+bool psx_sio0_take_irq_event(PsxSio0 *sio);
+
+bool psx_sio0_read8(const PsxSio0 *sio, uint32_t address, uint8_t *value);
+bool psx_sio0_read16(PsxSio0 *sio, uint32_t address, uint16_t *value);
+bool psx_sio0_read32(PsxSio0 *sio, uint32_t address, uint32_t *value);
+bool psx_sio0_write8(PsxSio0 *sio, uint32_t address, uint8_t value);
+bool psx_sio0_write16(PsxSio0 *sio, uint32_t address, uint16_t value);
+bool psx_sio0_write32(PsxSio0 *sio, uint32_t address, uint32_t value);
+
+#endif
