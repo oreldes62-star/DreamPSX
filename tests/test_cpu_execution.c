@@ -25,6 +25,32 @@ int main(void)
     assert(psx_machine_init(&machine, ram, PSX_RAM_SIZE, bios, PSX_BIOS_SIZE,
                             gpu_vram, PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT));
 
+    /* Memory transaction lifetime is independent from the architectural
+     * load-delay latch. A seven-cycle access leaves six cycles after issue. */
+    {
+        PsxCpuMemoryTransaction transaction = {0u, false};
+        psx_cpu_memory_transaction_begin(&transaction, 7u);
+        assert(transaction.active && transaction.remaining_cycles == 6u);
+        assert(psx_cpu_memory_transaction_wait_cycles(
+                   &transaction, false, false) == 0u);
+        assert(psx_cpu_memory_transaction_wait_cycles(
+                   &transaction, false, true) == 6u); /* second read */
+        assert(psx_cpu_memory_transaction_wait_cycles(
+                   &transaction, true, false) == 6u); /* dependent use */
+        psx_cpu_memory_transaction_advance(&transaction, 1u);
+        assert(transaction.active && transaction.remaining_cycles == 5u);
+        psx_cpu_memory_transaction_advance(&transaction, 5u);
+        assert(!transaction.active && transaction.remaining_cycles == 0u);
+        assert(psx_cpu_memory_transaction_wait_cycles(
+                   &transaction, true, true) == 0u);
+        psx_cpu_memory_transaction_begin(&transaction, 1u);
+        assert(!transaction.active && transaction.remaining_cycles == 0u);
+        psx_cpu_memory_transaction_begin(&transaction, 0u);
+        assert(!transaction.active && transaction.remaining_cycles == 0u);
+        psx_cpu_memory_transaction_advance(&transaction, 100u);
+        assert(!transaction.active);
+    }
+
     /* Instruction source masks are the basis for future load-interlock
      * scheduling. Keep destination-only fields out of the dependency set. */
     assert(psx_cpu_instruction_gpr_sources(0x01095021u) ==
