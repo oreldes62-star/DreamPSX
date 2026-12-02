@@ -52,6 +52,21 @@ int main(void)
     assert(psx_spu_init(&spu));
     assert(spu.initialized);
 
+    /* SPUSTAT mirrors the applied low six SPUCNT mode bits. It is
+     * read-only even when software attempts to write it. */
+    assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_CONTROL_OFFSET, 0x8035u));
+    assert(psx_spu_read16(&spu, PSX_SPU_BASE_ADDR +
+                          PSX_SPU_STATUS_OFFSET, &value));
+    assert(value == 0x0035u);
+    assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_STATUS_OFFSET, 0xffffu));
+    assert(psx_spu_read16(&spu, PSX_SPU_BASE_ADDR +
+                          PSX_SPU_STATUS_OFFSET, &value));
+    assert(value == 0x0035u);
+    assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_CONTROL_OFFSET, 0u));
+
     /* An inactive SPU must overwrite every requested output frame with
      * silence; callers must never receive stale samples from a prior block. */
     {
