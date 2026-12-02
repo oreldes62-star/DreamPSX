@@ -49,3 +49,16 @@ FIFO timing.
   integration. No cycle timing is claimed by this helper.
 - Regression tests cover both watermark edges, exact eight-word movement,
   transfer-address advancement, and the no-service cases.
+
+
+## SPU status and complete transfer buffer
+
+- Corrected SPUSTAT mapping: bit 7 mirrors SPUCNT bit 5; bit 8 is the
+  DMA-write request and bit 9 is the DMA-read request. They are no longer
+  collapsed into one synthetic bit.
+- The service-block helper now treats the transfer buffer as 16 32-bit words
+  (32 halfwords), matching the PSX-SPX DMA description. It drains a complete
+  full buffer for DMA-write mode or fills an empty buffer for DMA-read mode.
+- Request timing between blocks is still not modeled; the documented SPU
+  re-request delay must be added to the emulated scheduler before claiming
+  cycle-accurate request-mode DMA.
