@@ -41,6 +41,7 @@ void psx_spu_reset(PsxSpu *spu)
     spu->transfer_address = 0u;
     spu->reverb_buffer_address = 0u;
     spu->active_voices = 0u;
+    spu->reverb_sample_phase = false;
     spu->control = 0u;
     memset(spu->fifo, 0, sizeof(spu->fifo));
     spu->fifo_read_index = 0u;
@@ -612,6 +613,8 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
 {
     int64_t mix_left = 0;
     int64_t mix_right = 0;
+    int64_t reverb_input_left = 0;
+    int64_t reverb_input_right = 0;
     bool produced = false;
 
     if (!spu || !spu->initialized || !left || !right)
@@ -640,9 +643,34 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
         volume_left = voice->volume_sweep_left.level;
         volume_right = voice->volume_sweep_right.level;
         enveloped = ((int64_t)sample * envelope) / PSX_SPU_ENVELOPE_MAX;
-        mix_left += (enveloped * volume_left) / 32768;
-        mix_right += (enveloped * volume_right) / 32768;
+        {
+            const int32_t voice_left = (int32_t)((enveloped * volume_left) / 32768);
+            const int32_t voice_right = (int32_t)((enveloped * volume_right) / 32768);
+            mix_left += voice_left;
+            mix_right += voice_right;
+            if ((load_le16(&spu->registers[
+                    i < 16u ? PSX_SPU_REVERB_ENABLE_LOW_OFFSET :
+                              PSX_SPU_REVERB_ENABLE_HIGH_OFFSET]) &
+                 (1u << (i & 15u))) != 0u) {
+                reverb_input_left += voice_left;
+                reverb_input_right += voice_right;
+            }
+        }
         produced = true;
+    }
+
+    /* The hardware reverb engine runs at 22.05 kHz, half the 44.1 kHz
+     * voice mixer cadence. Its wet output is added before master volume. */
+    spu->reverb_sample_phase = !spu->reverb_sample_phase;
+    if (spu->reverb_sample_phase) {
+        int16_t wet_left = 0;
+        int16_t wet_right = 0;
+        (void)psx_spu_reverb_process(spu,
+            psx_spu_reverb_saturate((int32_t)reverb_input_left),
+            psx_spu_reverb_saturate((int32_t)reverb_input_right),
+            &wet_left, &wet_right);
+        mix_left += wet_left;
+        mix_right += wet_right;
     }
 
     /* Main-volume sweeps also run once per output sample. */
@@ -805,6 +833,106 @@ bool psx_spu_reverb_process_reflections(PsxSpu *spu, int16_t left_input,
     reverb_process_reflection(spu, input_right,
         PSX_SPU_REVERB_CONFIG_MRDIFF_OFFSET,
         PSX_SPU_REVERB_CONFIG_DLDIFF_OFFSET, wall_volume, iir_volume);
+    return true;
+}
+
+static uint16_t reverb_displaced_address(uint16_t address,
+                                            uint16_t displacement)
+{
+    return (uint16_t)(address - displacement);
+}
+
+static int32_t reverb_process_allpass(PsxSpu *spu, int32_t input,
+                                      uint16_t memory_offset,
+                                      uint16_t displacement,
+                                      uint16_t volume_offset)
+{
+    const uint16_t memory_relative = load_le16(&spu->registers[memory_offset]);
+    const uint16_t delay_relative = reverb_displaced_address(
+        memory_relative, load_le16(&spu->registers[displacement]));
+    const int32_t delayed = reverb_read_absolute(
+        spu, psx_spu_reverb_resolve_address(spu, delay_relative));
+    const int16_t volume = (int16_t)load_le16(&spu->registers[volume_offset]);
+    const int32_t difference = input -
+        reverb_multiply_q15_wide(delayed, volume);
+
+    reverb_write_absolute(spu,
+        psx_spu_reverb_resolve_address(spu, memory_relative), difference);
+    return reverb_multiply_q15_wide(difference, volume) + delayed;
+}
+
+bool psx_spu_reverb_process(PsxSpu *spu, int16_t left_input,
+                            int16_t right_input, int16_t *left_output,
+                            int16_t *right_output)
+{
+    static const uint16_t left_comb_offsets[4] = {
+        PSX_SPU_REVERB_CONFIG_MLCOMB1_OFFSET,
+        PSX_SPU_REVERB_CONFIG_MLCOMB2_OFFSET,
+        PSX_SPU_REVERB_CONFIG_MLCOMB3_OFFSET,
+        PSX_SPU_REVERB_CONFIG_MLCOMB4_OFFSET
+    };
+    static const uint16_t right_comb_offsets[4] = {
+        PSX_SPU_REVERB_CONFIG_MRCOMB1_OFFSET,
+        PSX_SPU_REVERB_CONFIG_MRCOMB2_OFFSET,
+        PSX_SPU_REVERB_CONFIG_MRCOMB3_OFFSET,
+        PSX_SPU_REVERB_CONFIG_MRCOMB4_OFFSET
+    };
+    static const uint16_t comb_volume_offsets[4] = {
+        PSX_SPU_REVERB_CONFIG_VCOMB1_OFFSET,
+        PSX_SPU_REVERB_CONFIG_VCOMB2_OFFSET,
+        PSX_SPU_REVERB_CONFIG_VCOMB3_OFFSET,
+        PSX_SPU_REVERB_CONFIG_VCOMB4_OFFSET
+    };
+    int32_t comb_left = 0;
+    int32_t comb_right = 0;
+    int32_t output_left;
+    int32_t output_right;
+
+    if (!spu || !spu->initialized || !left_output || !right_output)
+        return false;
+
+    if ((spu->control & PSX_SPU_REVERB_MASTER_ENABLE) != 0u &&
+        !psx_spu_reverb_process_reflections(spu, left_input, right_input))
+        return false;
+
+    for (unsigned i = 0u; i < 4u; ++i) {
+        const int16_t left_sample = reverb_read_absolute(spu,
+            psx_spu_reverb_resolve_address(spu,
+                load_le16(&spu->registers[left_comb_offsets[i]])));
+        const int16_t right_sample = reverb_read_absolute(spu,
+            psx_spu_reverb_resolve_address(spu,
+                load_le16(&spu->registers[right_comb_offsets[i]])));
+        const int16_t volume = (int16_t)load_le16(
+            &spu->registers[comb_volume_offsets[i]]);
+        comb_left += psx_spu_reverb_multiply_q15(left_sample, volume);
+        comb_right += psx_spu_reverb_multiply_q15(right_sample, volume);
+    }
+
+    output_left = reverb_process_allpass(spu, comb_left,
+        PSX_SPU_REVERB_CONFIG_MLAPF1_OFFSET,
+        PSX_SPU_REVERB_CONFIG_DAPF1_OFFSET,
+        PSX_SPU_REVERB_CONFIG_VAPF1_OFFSET);
+    output_right = reverb_process_allpass(spu, comb_right,
+        PSX_SPU_REVERB_CONFIG_MRAPF1_OFFSET,
+        PSX_SPU_REVERB_CONFIG_DAPF1_OFFSET,
+        PSX_SPU_REVERB_CONFIG_VAPF1_OFFSET);
+    output_left = reverb_process_allpass(spu, output_left,
+        PSX_SPU_REVERB_CONFIG_MLAPF2_OFFSET,
+        PSX_SPU_REVERB_CONFIG_DAPF2_OFFSET,
+        PSX_SPU_REVERB_CONFIG_VAPF2_OFFSET);
+    output_right = reverb_process_allpass(spu, output_right,
+        PSX_SPU_REVERB_CONFIG_MRAPF2_OFFSET,
+        PSX_SPU_REVERB_CONFIG_DAPF2_OFFSET,
+        PSX_SPU_REVERB_CONFIG_VAPF2_OFFSET);
+
+    *left_output = psx_spu_reverb_saturate(reverb_multiply_q15_wide(
+        output_left, (int16_t)load_le16(&spu->registers[
+            PSX_SPU_REVERB_OUTPUT_VOLUME_LEFT_OFFSET])));
+    *right_output = psx_spu_reverb_saturate(reverb_multiply_q15_wide(
+        output_right, (int16_t)load_le16(&spu->registers[
+            PSX_SPU_REVERB_OUTPUT_VOLUME_RIGHT_OFFSET])));
+
+    psx_spu_reverb_advance(spu);
     return true;
 }
 
