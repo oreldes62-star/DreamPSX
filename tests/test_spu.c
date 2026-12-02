@@ -1036,6 +1036,8 @@ int main(void)
         spu.voices[0].envelope_phase = PSX_SPU_ADSR_SUSTAIN;
         spu.voices[0].current_sample_valid = true;
         spu.voices[0].current_sample = 10000;
+        for (unsigned tap = 0u; tap < 4u; ++tap)
+            spu.voices[0].sample_history[tap] = 10000;
         for (unsigned frame = 0u; frame < 80u; ++frame) {
             assert(psx_spu_mix_sample(&spu, &output_left, &output_right));
             assert(output_left > 9000 && output_right > 9000);
@@ -1063,6 +1065,8 @@ int main(void)
         spu.voices[0].envelope_phase = PSX_SPU_ADSR_SUSTAIN;
         spu.voices[0].current_sample_valid = true;
         spu.voices[0].current_sample = 10000;
+        for (unsigned tap = 0u; tap < 4u; ++tap)
+            spu.voices[0].sample_history[tap] = 10000;
         for (unsigned frame = 0u; frame < 80u; ++frame) {
             assert(psx_spu_mix_sample(&spu, &output_left, &output_right));
             assert(output_left > 9000 && output_right > 9000);
