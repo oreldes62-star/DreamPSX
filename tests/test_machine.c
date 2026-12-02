@@ -700,7 +700,7 @@ int main(void)
         assert(psx_spu_write16(&machine.spu, PSX_SPU_BASE_ADDR + 0x000u,
                                0x7fffu));
         assert(psx_spu_write16(&machine.spu, PSX_SPU_BASE_ADDR + 0x002u,
-                               0x7fffu));
+                               0x3fffu));
         assert(psx_spu_write16(&machine.spu, PSX_SPU_BASE_ADDR + 0x004u,
                                0x1000u));
         assert(psx_spu_write16(&machine.spu, PSX_SPU_BASE_ADDR + 0x006u,
