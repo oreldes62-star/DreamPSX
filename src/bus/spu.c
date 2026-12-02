@@ -62,6 +62,14 @@ bool psx_spu_read16(PsxSpu *spu, uint32_t address, uint16_t *value)
         *value = spu->control;
         return true;
     }
+    if (offset == PSX_SPU_STATUS_OFFSET) {
+        /* SPUSTAT exposes the currently applied low six SPUCNT bits.
+         * Request/busy/IRQ flags remain unset until their hardware models
+         * are implemented; never echo software writes to this read-only
+         * register. */
+        *value = (uint16_t)(spu->control & PSX_SPU_STATUS_MODE_MASK);
+        return true;
+    }
     if (offset < PSX_SPU_VOICE_COUNT * PSX_SPU_VOICE_REGISTER_BYTES &&
         (offset % PSX_SPU_VOICE_REGISTER_BYTES) ==
             PSX_SPU_VOICE_CURRENT_VOLUME_OFFSET) {
