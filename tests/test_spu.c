@@ -52,6 +52,19 @@ int main(void)
 
     assert(psx_spu_init(&spu));
 
+    /* Four-tap Gaussian interpolation uses the 8-bit fractional phase,
+     * preserves signed samples, and saturates its 16-bit output. */
+    {
+        const int16_t impulse[4] = {0, 0, 0, 32767};
+        const int16_t constant[4] = {12000, 12000, 12000, 12000};
+        const int16_t loud[4] = {32767, 32767, 32767, 32767};
+        assert(psx_spu_gaussian_interpolate(NULL, 0u) == 0);
+        assert(psx_spu_gaussian_interpolate(impulse, 0u) == -1);
+        assert(psx_spu_gaussian_interpolate(impulse, 0x0800u) == 426);
+        assert(psx_spu_gaussian_interpolate(constant, 0u) == 11953);
+        assert(psx_spu_gaussian_interpolate(loud, 0u) == 32639);
+    }
+
     /* One shared LFSR advances once per output frame. The fastest
      * documented shift setting can perform two shifts in one frame. */
     {
@@ -438,14 +451,14 @@ int main(void)
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
                                PSX_SPU_KEY_ON_LOW_OFFSET, 0x0001u));
         assert(psx_spu_voice_render_sample(&spu, 0u, &rendered_sample));
-        assert(rendered_sample == 4096);
+        assert(rendered_sample == -1);
         assert(psx_spu_voice_render_sample(&spu, 0u, &rendered_sample));
-        assert(rendered_sample == 4096);
+        assert(rendered_sample == 53);
         assert(psx_spu_voice_render_sample(&spu, 0u, &rendered_sample));
-        assert(rendered_sample == 8192);
+        assert(rendered_sample == 608);
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x004u, 0x2000u));
         assert(psx_spu_voice_render_sample(&spu, 0u, &rendered_sample));
-        assert(rendered_sample == 16384);
+        assert(rendered_sample == 2099);
         assert(spu.voices[0].pitch_phase == 0u);
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
                                PSX_SPU_KEY_OFF_LOW_OFFSET, 0x0001u));
