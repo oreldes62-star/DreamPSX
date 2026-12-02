@@ -250,8 +250,20 @@ bool psx_spu_write16(PsxSpu *spu, uint32_t address, uint16_t value)
         const unsigned voice_offset = offset % PSX_SPU_VOICE_REGISTER_BYTES;
         PsxSpuVoice *voice = &spu->voices[voice_index];
         switch (voice_offset) {
-        case 0x00u: voice->volume_left = value; break;
-        case 0x02u: voice->volume_right = value; break;
+        case 0x00u:
+            voice->volume_left = value;
+            if ((value & 0x8000u) == 0u) {
+                voice->volume_sweep_left.level = (int16_t)(value << 1u);
+                voice->volume_sweep_left.counter = 0u;
+            }
+            break;
+        case 0x02u:
+            voice->volume_right = value;
+            if ((value & 0x8000u) == 0u) {
+                voice->volume_sweep_right.level = (int16_t)(value << 1u);
+                voice->volume_sweep_right.counter = 0u;
+            }
+            break;
         case 0x04u: voice->pitch = (uint16_t)(value & 0x3fffu); break;
         case 0x06u: voice->start_address = value; break;
         case 0x08u: voice->adsr1 = value; break;
@@ -287,6 +299,15 @@ bool psx_spu_write16(PsxSpu *spu, uint32_t address, uint16_t value)
         return true;
     }
 
+    if (offset == PSX_SPU_MASTER_VOLUME_LEFT_OFFSET &&
+        (value & 0x8000u) == 0u) {
+        spu->master_volume_sweep_left.level = (int16_t)(value << 1u);
+        spu->master_volume_sweep_left.counter = 0u;
+    } else if (offset == PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET &&
+               (value & 0x8000u) == 0u) {
+        spu->master_volume_sweep_right.level = (int16_t)(value << 1u);
+        spu->master_volume_sweep_right.counter = 0u;
+    }
     store_le16(&spu->registers[offset], value);
     return true;
 }
@@ -516,6 +537,69 @@ bool psx_spu_voice_render_sample(PsxSpu *spu, unsigned voice_index,
     return true;
 }
 
+
+bool psx_spu_volume_sweep_tick(uint16_t control,
+                               PsxSpuVolumeSweep *sweep)
+{
+    const bool sweep_mode = (control & 0x8000u) != 0u;
+    const bool exponential = (control & 0x4000u) != 0u;
+    const bool decreasing = (control & 0x2000u) != 0u;
+    const bool negative_phase = (control & 0x1000u) != 0u;
+    const unsigned shift = (control >> 2u) & 0x1fu;
+    const unsigned step_value = control & 3u;
+    int32_t step;
+    uint32_t increment;
+    uint32_t counter;
+
+    if (!sweep)
+        return false;
+    if (!sweep_mode) {
+        sweep->level = (int16_t)(control << 1u);
+        sweep->counter = 0u;
+        return true;
+    }
+
+    /* The sweep generator clocks once per 44.1 kHz output sample. Its
+     * divider and step encoding match the documented SPU ADSR rate unit. */
+    step = (int32_t)(7u - step_value);
+    if (decreasing != negative_phase)
+        step = ~step;
+    step *= (int32_t)(1u << ((shift < 11u) ? (11u - shift) : 0u));
+    increment = 0x8000u >> ((shift > 11u) ? (shift - 11u) : 0u);
+
+    if (exponential && !decreasing &&
+        (negative_phase ? sweep->level < -0x6000 :
+                          sweep->level > 0x6000)) {
+        if (shift < 10u) step >>= 2;
+        else if (shift >= 11u) increment >>= 2u;
+        else {
+            step >>= 1;
+            increment >>= 1u;
+        }
+    } else if (exponential && decreasing) {
+        const int32_t magnitude = sweep->level < 0 ?
+            -(int32_t)sweep->level : (int32_t)sweep->level;
+        step = (step * magnitude) / 0x8000;
+    }
+
+    if ((step_value | (shift << 2u)) != 0x7fu && increment == 0u)
+        increment = 1u;
+    counter = ((uint32_t)sweep->counter + increment) & 0xffffu;
+    sweep->counter = (uint16_t)counter;
+    if ((counter & 0x8000u) != 0u) {
+        int32_t next = (int32_t)sweep->level + step;
+        if (decreasing) {
+            if (negative_phase && next < 0) next = 0;
+            if (!negative_phase && next > 0) next = 0;
+        } else if (negative_phase) {
+            if (next < INT16_MIN) next = INT16_MIN;
+        } else if (next > INT16_MAX) {
+            next = INT16_MAX;
+        }
+        sweep->level = (int16_t)next;
+    }
+    return true;
+}
 
 static int32_t spu_fixed_volume(const PsxSpu *spu, uint32_t offset)
 {
