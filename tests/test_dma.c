@@ -812,6 +812,8 @@ int main(void)
         assert((spu_dma.channel[4].chcr & (1u << 24u)) == 0u);
         assert((spu_dma.channel[4].bcr >> 16u) == 0u);
         assert((spu_dma.dicr & (1u << 28u)) != 0u);
+        assert(psx_spu_fifo_service_block(&spu, &serviced));
+        assert(serviced == PSX_SPU_FIFO_CAPACITY);
         assert(psx_memory_read32(&spu_memory, 0x87cu, &word));
         assert(word == 0x9000001fu);
     }
@@ -852,9 +854,9 @@ int main(void)
         assert(psx_spu_fifo_count(&spu) == 0u);
         assert(spu_dma.channel[4].madr == 0x1040u);
         assert(psx_memory_read32(&spu_memory, 0x1000u, &word));
-        assert(word == 0x80000000u);
+        assert(word == 0x81018000u);
         assert(psx_memory_read32(&spu_memory, 0x103cu, &word));
-        assert(word == 0x8f0e0d0cu);
+        assert(word == 0x9f1f9e1eu);
         assert((spu_dma.dicr & (1u << 28u)) != 0u);
     }
 
