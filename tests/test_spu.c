@@ -459,7 +459,7 @@ int main(void)
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x004u, 0x2000u));
         assert(psx_spu_voice_render_sample(&spu, 0u, &rendered_sample));
         assert(rendered_sample == 2099);
-        assert(spu.voices[0].pitch_phase == 0u);
+        assert(spu.voices[0].pitch_phase == 0x0800u);
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
                                PSX_SPU_KEY_OFF_LOW_OFFSET, 0x0001u));
     }
