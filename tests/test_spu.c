@@ -931,7 +931,8 @@ int main(void)
         assert(!psx_spu_mix_sample(&spu, &output_left, &output_right));
         assert(output_left == 0 && output_right == 0);
         assert(spu.reverb_buffer_address == base + 2u);
-        assert(psx_spu_mix_sample(&spu, &output_left, &output_right));
+        assert(!psx_spu_mix_sample(&spu, &output_left, &output_right));
+        assert(output_left == 0 && output_right == 0);
         assert(spu.reverb_buffer_address == base + 4u);
     }
 
