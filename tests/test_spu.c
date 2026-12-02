@@ -67,6 +67,33 @@ int main(void)
     assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
                            PSX_SPU_CONTROL_OFFSET, 0u));
 
+    /* FIFO ring ordering, capacity, and direction-specific request levels. */
+    {
+        uint16_t fifo_value = 0u;
+        assert(psx_spu_fifo_count(&spu) == 0u);
+        assert(!psx_spu_fifo_pop(&spu, &fifo_value));
+        assert(psx_spu_fifo_dma_request(&spu, true));
+        assert(!psx_spu_fifo_dma_request(&spu, false));
+        for (unsigned i = 0u; i < PSX_SPU_FIFO_CAPACITY; ++i)
+            assert(psx_spu_fifo_push(&spu, (uint16_t)(0x1000u + i)));
+        assert(!psx_spu_fifo_push(&spu, 0xffffu));
+        assert(psx_spu_fifo_count(&spu) == PSX_SPU_FIFO_CAPACITY);
+        assert(psx_spu_fifo_dma_request(&spu, false));
+        assert(!psx_spu_fifo_dma_request(&spu, true));
+        for (unsigned i = 0u; i < PSX_SPU_FIFO_CAPACITY; ++i) {
+            assert(psx_spu_fifo_pop(&spu, &fifo_value));
+            assert(fifo_value == (uint16_t)(0x1000u + i));
+        }
+        assert(psx_spu_fifo_count(&spu) == 0u);
+        assert(!psx_spu_fifo_pop(&spu, &fifo_value));
+        for (unsigned i = 0u; i < PSX_SPU_FIFO_REQUEST_LEVEL; ++i)
+            assert(psx_spu_fifo_push(&spu, (uint16_t)i));
+        assert(psx_spu_fifo_dma_request(&spu, true));
+        assert(psx_spu_fifo_dma_request(&spu, false));
+        psx_spu_reset(&spu);
+        assert(psx_spu_fifo_count(&spu) == 0u);
+    }
+
     /* An inactive SPU must overwrite every requested output frame with
      * silence; callers must never receive stale samples from a prior block. */
     {
