@@ -16,6 +16,7 @@
 - Fastest shift configuration exercises the timer reload path.
 - Invalid arguments are rejected.
 - SPU reset restores the deterministic initial noise state.
+- An end-to-end mixer regression enables NON for voice 0 and verifies the shared noise sample reaches both stereo outputs through the voice envelope and volume stages.
 
 ## Remaining fidelity work
 
