@@ -754,7 +754,9 @@ int main(void)
     assert(value == 0x1234u);
 
     /* Transfer address is expressed in 8-byte units; data port advances
-     * by one 16-bit word for each access. */
+     * by one 16-bit word for each access in direct-access mode. */
+    assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_CONTROL_OFFSET, 0u));
     assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
                            PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0010u));
     assert(spu.transfer_address == 0x80u);
