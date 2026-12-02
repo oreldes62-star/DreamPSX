@@ -856,11 +856,11 @@ int main(void)
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
             PSX_SPU_REVERB_CONFIG_MLAPF1_OFFSET, 10u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
-            PSX_SPU_REVERB_CONFIG_MRAPF1_OFFSET, 10u));
+            PSX_SPU_REVERB_CONFIG_MRAPF1_OFFSET, 14u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
             PSX_SPU_REVERB_CONFIG_MLAPF2_OFFSET, 12u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
-            PSX_SPU_REVERB_CONFIG_MRAPF2_OFFSET, 12u));
+            PSX_SPU_REVERB_CONFIG_MRAPF2_OFFSET, 16u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
             PSX_SPU_REVERB_OUTPUT_VOLUME_LEFT_OFFSET, 0x7fffu));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
@@ -871,6 +871,8 @@ int main(void)
         assert(psx_spu_reverb_write16(&spu, 8u, 4000));
         assert(psx_spu_reverb_write16(&spu, 10u, 111));
         assert(psx_spu_reverb_write16(&spu, 12u, 222));
+        assert(psx_spu_reverb_write16(&spu, 14u, 111));
+        assert(psx_spu_reverb_write16(&spu, 16u, 222));
         assert(psx_spu_reverb_process(&spu, 0, 0,
                                       &wet_left, &wet_right));
         assert(wet_left == 221);
@@ -904,13 +906,15 @@ int main(void)
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
             PSX_SPU_REVERB_CONFIG_MLAPF1_OFFSET, 10u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
-            PSX_SPU_REVERB_CONFIG_MRAPF1_OFFSET, 10u));
+            PSX_SPU_REVERB_CONFIG_MRAPF1_OFFSET, 14u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
             PSX_SPU_REVERB_CONFIG_MLAPF2_OFFSET, 12u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
-            PSX_SPU_REVERB_CONFIG_MRAPF2_OFFSET, 12u));
+            PSX_SPU_REVERB_CONFIG_MRAPF2_OFFSET, 16u));
         assert(psx_spu_reverb_write16(&spu, 10u, 2000));
-        assert(psx_spu_reverb_write16(&spu, 12u, 3000));
+        assert(psx_spu_reverb_write16(&spu, 12u, 2000));
+        assert(psx_spu_reverb_write16(&spu, 14u, 2500));
+        assert(psx_spu_reverb_write16(&spu, 16u, 3000));
 
         assert(psx_spu_mix_sample(&spu, &output_left, &output_right));
         assert(output_left > 900 && output_left < 1100);
