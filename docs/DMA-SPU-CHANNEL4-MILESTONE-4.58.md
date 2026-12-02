@@ -28,3 +28,14 @@ attempt without falsely completing the DMA channel.
 The host CI workflow was triggered for commit
 `5af5de528f05f9b9973743d767fcdc3de28be915`. Its result must be checked before
 calling this milestone validated.
+
+## Additional regression coverage
+
+A focused DMA test now exercises the endpoint independently of the machine bus:
+- Two-word RAM-to-SPU transfer and exact byte order in SPU RAM.
+- Two-word SPU-to-RAM transfer and exact reconstructed 32-bit words.
+- MADR advancement, BCR completion, CHCR retirement, and channel-4 DICR flag.
+- Rejection of a transfer when SPUCNT selects the wrong direction, preserving
+  the first RAM address and the pending CHCR request.
+
+These checks complement the machine/bus integration tests.
