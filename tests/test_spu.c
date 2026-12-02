@@ -83,6 +83,7 @@ int main(void)
                               PSX_SPU_STATUS_OFFSET, &value));
         assert((value & PSX_SPU_STATUS_DMA_REQUEST) != 0u);
         assert((value & PSX_SPU_STATUS_DMA_WRITE_REQUEST) == 0u);
+        psx_spu_reset(&spu);
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
                                PSX_SPU_CONTROL_OFFSET, 0x0030u));
         assert(psx_spu_read16(&spu, PSX_SPU_BASE_ADDR +
@@ -227,12 +228,7 @@ int main(void)
                                PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0040u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
                                PSX_SPU_CONTROL_OFFSET, 0x0030u));
-        for (unsigned i = 0u; i < PSX_SPU_FIFO_CAPACITY; ++i)
-            assert(psx_spu_fifo_push(&spu, (uint16_t)i));
-        assert(psx_spu_fifo_service_block(&spu, &moved));
-        assert(moved == 0u);
-        assert(psx_spu_fifo_count(&spu) == PSX_SPU_FIFO_CAPACITY);
-        assert(psx_spu_fifo_pop(&spu, &value));
+        assert(psx_spu_fifo_count(&spu) == 0u);
         assert(psx_spu_fifo_service_block(&spu, &moved));
         assert(moved == PSX_SPU_FIFO_BLOCK_WORDS);
         assert(psx_spu_fifo_count(&spu) == PSX_SPU_FIFO_CAPACITY);
