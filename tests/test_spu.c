@@ -772,6 +772,34 @@ int main(void)
                           PSX_SPU_TRANSFER_DATA_OFFSET, &value));
     assert(value == 0x1357u);
 
+    /* In DMA transfer modes, the MMIO data port is the FIFO endpoint;
+     * servicing the FIFO, not CPU register access, advances SPU RAM. */
+    assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0010u));
+    assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_CONTROL_OFFSET, 0x0020u));
+    assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_TRANSFER_DATA_OFFSET, 0x2468u));
+    assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_TRANSFER_DATA_OFFSET, 0x1357u));
+    assert(psx_spu_fifo_count(&spu) == 2u);
+    assert(spu.transfer_address == 0x80u);
+    assert(psx_spu_read16(&spu, PSX_SPU_BASE_ADDR +
+                          PSX_SPU_TRANSFER_DATA_OFFSET, &value));
+    assert(value == 0u);
+    assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_CONTROL_OFFSET, 0x0030u));
+    assert(psx_spu_read16(&spu, PSX_SPU_BASE_ADDR +
+                          PSX_SPU_TRANSFER_DATA_OFFSET, &value));
+    assert(value == 0x2468u);
+    assert(psx_spu_read16(&spu, PSX_SPU_BASE_ADDR +
+                          PSX_SPU_TRANSFER_DATA_OFFSET, &value));
+    assert(value == 0x1357u);
+    assert(psx_spu_fifo_count(&spu) == 0u);
+    assert(spu.transfer_address == 0x80u);
+    assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_CONTROL_OFFSET, 0u));
+
     /* Byte accesses preserve the other byte in a register. */
     assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x20u, 0x1122u));
     assert(psx_spu_write8(&spu, PSX_SPU_BASE_ADDR + 0x21u, 0xaau));
