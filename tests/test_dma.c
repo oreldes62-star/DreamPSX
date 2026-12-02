@@ -668,7 +668,7 @@ int main(void)
         assert(psx_memory_write32(&spu_memory, 0x500u, 0x11223344u));
         assert(psx_memory_write32(&spu_memory, 0x504u, 0x55667788u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
-                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x7fffu));
+                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0xffffu));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
                                PSX_SPU_CONTROL_OFFSET, 0x0020u));
         assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x40u,
