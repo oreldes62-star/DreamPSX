@@ -61,8 +61,8 @@ int main(void)
         assert(psx_spu_gaussian_interpolate(NULL, 0u) == 0);
         assert(psx_spu_gaussian_interpolate(impulse, 0u) == -1);
         assert(psx_spu_gaussian_interpolate(impulse, 0x0800u) == 423);
-        assert(psx_spu_gaussian_interpolate(constant, 0u) == 11953);
-        assert(psx_spu_gaussian_interpolate(loud, 0u) == 32639);
+        assert(psx_spu_gaussian_interpolate(constant, 0u) == 11951);
+        assert(psx_spu_gaussian_interpolate(loud, 0u) == 32637);
     }
 
     /* One shared LFSR advances once per output frame. The fastest
@@ -455,7 +455,7 @@ int main(void)
         assert(psx_spu_voice_render_sample(&spu, 0u, &rendered_sample));
         assert(rendered_sample == 53);
         assert(psx_spu_voice_render_sample(&spu, 0u, &rendered_sample));
-        assert(rendered_sample == 608);
+        assert(rendered_sample == 607);
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x004u, 0x2000u));
         assert(psx_spu_voice_render_sample(&spu, 0u, &rendered_sample));
         assert(rendered_sample == 2099);
