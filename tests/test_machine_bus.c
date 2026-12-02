@@ -868,9 +868,11 @@ int main(void)
         assert((machine.dma.dicr & (1u << 28u)) != 0u);
         assert(machine.spu.ram[0x800u] == 0x00u);
         assert(machine.spu.ram[0x801u] == 0x00u);
-        assert(machine.spu.ram[0x802u] == 0x05u);
+        assert(machine.spu.ram[0x802u] == 0x00u);
         assert(machine.spu.ram[0x803u] == 0xa5u);
-        assert(machine.spu.ram[0x87eu] == 0x1fu);
+        assert(machine.spu.ram[0x87cu] == 0x1fu);
+        assert(machine.spu.ram[0x87du] == 0x00u);
+        assert(machine.spu.ram[0x87eu] == 0x00u);
         assert(machine.spu.ram[0x87fu] == 0xa5u);
     }
 
