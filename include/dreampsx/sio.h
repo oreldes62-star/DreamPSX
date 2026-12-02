@@ -15,6 +15,8 @@ typedef struct {
     uint16_t control;
     uint16_t baud;
     uint16_t buttons;
+    uint8_t analog_axes[4]; /* Right X/Y, then left X/Y; 0x80 is centered. */
+    bool analog_mode;
     uint8_t tx_data;
     uint32_t transfer_cycles_remaining;
     uint32_t dsr_cycles_remaining;
@@ -31,6 +33,10 @@ bool psx_sio0_init(PsxSio0 *sio);
 void psx_sio0_reset(PsxSio0 *sio);
 /* Controller button bits are active-low, matching the PS1 digital pad. */
 void psx_sio0_set_buttons(PsxSio0 *sio, uint16_t buttons);
+/* Enable DualShock analog reporting and update its four 8-bit axes. */
+void psx_sio0_set_analog_state(PsxSio0 *sio, bool enabled,
+                               uint8_t right_x, uint8_t right_y,
+                               uint8_t left_x, uint8_t left_y);
 bool psx_sio0_take_irq_event(PsxSio0 *sio);
 /* Advance the SIO0 baud clock in PS1 master-clock cycles. */
 bool psx_sio0_advance_cycles(PsxSio0 *sio, uint32_t cycles);
