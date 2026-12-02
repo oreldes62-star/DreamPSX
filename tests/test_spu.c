@@ -735,8 +735,10 @@ int main(void)
                                PSX_SPU_KEY_ON_LOW_OFFSET, 0x0001u));
         assert(psx_spu_mix_block(&spu, pcm_block, 64u, &pcm_frames));
         assert(pcm_frames == 64u);
-        assert(pcm_block[0] > 0);
-        assert(pcm_block[1] > 0);
+        /* Frame zero contains the Gaussian filter's startup transient;
+         * the following frame carries the first positive decoded output. */
+        assert(pcm_block[2] > 0);
+        assert(pcm_block[3] > 0);
         for (unsigned i = 56u; i < 128u; ++i)
             assert(pcm_block[i] == 0);
         assert(!psx_spu_mix_block(NULL, pcm_block, 64u, &pcm_frames));
