@@ -900,6 +900,8 @@ int main(void)
                                PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0200u));
         assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
                                PSX_SPU_CONTROL_OFFSET, 0x0030u));
+        /* Clear the earlier channel-4 completion latch before this transfer. */
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR, 1u << 28u));
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x40u,
                                0x1900u));
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x44u,
