@@ -575,7 +575,7 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
     mix_left = (mix_left * spu_fixed_volume(
         spu, PSX_SPU_MASTER_VOLUME_LEFT_OFFSET)) / 32768;
     mix_right = (mix_right * spu_fixed_volume(
-        spu, PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET)) / 0x7fff;
+        spu, PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET)) / 32768;
     *left = clamp_audio_sample(mix_left);
     *right = clamp_audio_sample(mix_right);
     return produced;
