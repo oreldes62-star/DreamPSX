@@ -1081,8 +1081,10 @@ static bool prepare_spu_audio_demo(void)
     for (size_t i = 0u; i < sizeof(adpcm_block); ++i)
         psx_machine.spu.ram[0x1000u + i] = adpcm_block[i];
 
-    if (!psx_spu_write16(&psx_machine.spu, PSX_SPU_BASE_ADDR + 0x000u, 0x7fffu) ||
-        !psx_spu_write16(&psx_machine.spu, PSX_SPU_BASE_ADDR + 0x002u, 0x7fffu) ||
+    if (!psx_spu_write16(&psx_machine.spu, PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu) ||
+        !psx_spu_write16(&psx_machine.spu, PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu) ||
+        !psx_spu_write16(&psx_machine.spu, PSX_SPU_BASE_ADDR + 0x000u, 0x3fffu) ||
+        !psx_spu_write16(&psx_machine.spu, PSX_SPU_BASE_ADDR + 0x002u, 0x3fffu) ||
         !psx_spu_write16(&psx_machine.spu, PSX_SPU_BASE_ADDR + 0x004u, 0x1000u) ||
         !psx_spu_write16(&psx_machine.spu, PSX_SPU_BASE_ADDR + 0x006u, 0x0200u) ||
         !psx_spu_write16(&psx_machine.spu, PSX_SPU_BASE_ADDR + 0x008u, 0x000fu) ||
