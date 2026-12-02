@@ -577,13 +577,15 @@ int main(void)
         spu.voices[0].envelope_level = PSX_SPU_ENVELOPE_MAX;
         spu.voices[0].envelope_phase = PSX_SPU_ADSR_SUSTAIN;
         spu.voices[0].block_valid = true;
-        spu.voices[0].decoded_samples[0] = 10000;
+        for (unsigned i = 0u; i < 5u; ++i)
+            spu.voices[0].decoded_samples[i] = 10000;
         spu.voices[0].sample_index = 0u;
-        assert(psx_spu_mix_sample(&spu, &mixed_left, &mixed_right));
+        /* Fill the four-tap history before checking steady-state gain. */
+        for (unsigned i = 0u; i < 4u; ++i)
+            assert(psx_spu_mix_sample(&spu, &mixed_left, &mixed_right));
         assert(mixed_right > 9000 && mixed_right < 11000);
         assert(mixed_left > 4000 && mixed_left < 6000);
         assert(mixed_left < mixed_right);
-        spu.voices[0].decoded_samples[1] = 10000;
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
                                PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x4000u));
         assert(psx_spu_mix_sample(&spu, &mixed_left, &mixed_right));
