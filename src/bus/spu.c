@@ -520,11 +520,11 @@ bool psx_spu_voice_render_sample(PsxSpu *spu, unsigned voice_index,
 static int32_t spu_fixed_volume(const PsxSpu *spu, uint32_t offset)
 {
     const uint16_t raw = load_le16(&spu->registers[offset]);
-    /* Bit 15 selects sweep mode. Until the sweep generator is modeled,
-     * avoid interpreting that mode bit as a negative fixed volume. */
+    /* Direct mode stores a signed 15-bit value representing half-volume.
+     * Bit 15 selects sweep mode, which is not yet clocked by this model. */
     if ((raw & 0x8000u) != 0u)
         return 0;
-    return (raw & 0x4000u) != 0u ? (int32_t)raw - 0x8000 : (int32_t)raw;
+    return (int16_t)(raw << 1u);
 }
 
 static int16_t clamp_audio_sample(int64_t sample)
@@ -560,18 +560,20 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
 
         /* Fixed-volume mode: signed 15-bit register value, scaled by ENVX.
          * Sweep-mode registers are intentionally not implemented yet. */
-        volume_left = (int16_t)voice->volume_left;
-        volume_right = (int16_t)voice->volume_right;
+        volume_left = (voice->volume_left & 0x8000u) != 0u ? 0 :
+                      (int16_t)(voice->volume_left << 1u);
+        volume_right = (voice->volume_right & 0x8000u) != 0u ? 0 :
+                       (int16_t)(voice->volume_right << 1u);
         enveloped = ((int64_t)sample * envelope) / PSX_SPU_ENVELOPE_MAX;
-        mix_left += (enveloped * volume_left) / 32767;
-        mix_right += (enveloped * volume_right) / 32767;
+        mix_left += (enveloped * volume_left) / 32768;
+        mix_right += (enveloped * volume_right) / 32768;
         produced = true;
     }
 
     /* Apply the independent signed 15-bit master output controls after
      * summing voices. Sweep mode is deliberately silent until modeled. */
     mix_left = (mix_left * spu_fixed_volume(
-        spu, PSX_SPU_MASTER_VOLUME_LEFT_OFFSET)) / 0x7fff;
+        spu, PSX_SPU_MASTER_VOLUME_LEFT_OFFSET)) / 32768;
     mix_right = (mix_right * spu_fixed_volume(
         spu, PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET)) / 0x7fff;
     *left = clamp_audio_sample(mix_left);
