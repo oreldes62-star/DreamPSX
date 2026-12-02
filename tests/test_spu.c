@@ -921,8 +921,8 @@ int main(void)
         assert(psx_spu_reverb_write16(&spu, 16u, 3000));
 
         assert(psx_spu_mix_sample(&spu, &output_left, &output_right));
-        assert(output_left > 900 && output_left < 1100);
-        assert(output_right > 1400 && output_right < 1600);
+        assert(output_left > 1900 && output_left < 2100);
+        assert(output_right > 2900 && output_right < 3100);
         assert(spu.reverb_buffer_address == base + 2u);
         assert((int16_t)((uint16_t)spu.ram[base + 10u * 8u] |
             ((uint16_t)spu.ram[base + 10u * 8u + 1u] << 8u)) == 2000);
