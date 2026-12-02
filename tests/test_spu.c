@@ -534,6 +534,8 @@ int main(void)
         spu.active_voices = 1u;
         spu.voices[0].volume_left = 0x3fffu;
         spu.voices[0].volume_right = 0x3fffu;
+        spu.voices[0].volume_sweep_left.level = 0x7ffe;
+        spu.voices[0].volume_sweep_right.level = 0x7ffe;
         spu.voices[0].pitch = 0x1000u;
         spu.voices[0].envelope_level = PSX_SPU_ENVELOPE_MAX;
         spu.voices[0].envelope_phase = PSX_SPU_ADSR_SUSTAIN;
@@ -551,6 +553,39 @@ int main(void)
         assert(mixed_left < 0 && mixed_right > 0);
     }
 
+    /* Sweep volume uses the 44.1 kHz rate unit and runs independently
+     * of voice Key-On. Direct mode initializes the current level; 0x8000
+     * then performs a fast linear positive ramp. */
+    {
+        PsxSpuVolumeSweep sweep = {0, 0};
+        assert(psx_spu_volume_sweep_tick(0x3fffu, &sweep));
+        assert(sweep.level == 0x7ffe);
+        assert(psx_spu_volume_sweep_tick(0x8000u, &sweep));
+        assert(sweep.level == 14336);
+        assert(psx_spu_volume_sweep_tick(0x8000u, &sweep));
+        assert(sweep.level == 28672);
+        assert(psx_spu_volume_sweep_tick(0x8000u, &sweep));
+        assert(sweep.level == INT16_MAX);
+        assert(!psx_spu_volume_sweep_tick(0x8000u, NULL));
+
+        assert(psx_spu_volume_sweep_tick(0x4000u, &sweep));
+        assert(sweep.level == INT16_MIN);
+        assert(psx_spu_volume_sweep_tick(0xa000u, &sweep));
+        assert(sweep.level == INT16_MIN + 16384);
+        assert(psx_spu_volume_sweep_tick(0xa000u, &sweep));
+        assert(sweep.level == INT16_MIN + 32768);
+    }
+
+    /* Per-voice sweep state advances even when the voice is not keyed on. */
+    {
+        psx_spu_reset(&spu);
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x000u, 0x0000u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x000u, 0x8000u));
+        for (unsigned i = 0u; i < 3u; ++i)
+            assert(!psx_spu_mix_sample(&spu, &mixed_left, &mixed_right));
+        assert(spu.voices[0].volume_sweep_left.level == INT16_MAX);
+    }
+
     /* Two full-scale voices must saturate the stereo accumulator rather
      * than wrap when their positive samples are summed. */
     {
@@ -562,6 +597,8 @@ int main(void)
             PsxSpuVoice *voice = &spu.voices[i];
             voice->volume_left = 0x3fffu;
             voice->volume_right = 0x3fffu;
+            voice->volume_sweep_left.level = 0x7ffe;
+            voice->volume_sweep_right.level = 0x7ffe;
             voice->pitch = 0x1000u;
             voice->envelope_level = PSX_SPU_ENVELOPE_MAX;
             voice->envelope_phase = PSX_SPU_ADSR_SUSTAIN;
