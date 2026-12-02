@@ -111,7 +111,9 @@ FIFO timing.
   opportunity services one complete 32-halfword SPU buffer before resuming.
   Host integration coverage verifies a 32-word RAM-to-SPU block across two
   FIFO slices and checks the final SPU RAM byte lanes and completion IRQ.
-- This is functional request-mode scheduling, not cycle-accurate SPU pacing:
-  the hardware's initial request latency and inter-block re-request delay are
-  not yet timed. The simplified FIFO service runs at scheduler re-entry rather
-  than modeling every internal SPU clock.
+- The bus scheduler now counts a provisional 1000-system-cycle
+  re-request delay after a request-mode FIFO slice yields. The regression test
+  checks that the channel remains paused at 999 cycles and resumes at 1000.
+  This midpoint is an approximation of the documented roughly 940–1165-cycle
+  re-request interval; it is not yet a clock-domain-accurate SPU model, and
+  initial request latency plus direction-specific variation remain future work.
