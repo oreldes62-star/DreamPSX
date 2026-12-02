@@ -601,16 +601,6 @@ bool psx_spu_volume_sweep_tick(uint16_t control,
     return true;
 }
 
-static int32_t spu_fixed_volume(const PsxSpu *spu, uint32_t offset)
-{
-    const uint16_t raw = load_le16(&spu->registers[offset]);
-    /* Direct mode stores a signed 15-bit value representing half-volume.
-     * Bit 15 selects sweep mode, which is not yet clocked by this model. */
-    if ((raw & 0x8000u) != 0u)
-        return 0;
-    return (int16_t)(raw << 1u);
-}
-
 static int16_t clamp_audio_sample(int64_t sample)
 {
     if (sample > 32767) return 32767;
@@ -635,6 +625,11 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
         int32_t volume_right;
         int64_t enveloped;
 
+        /* Volume sweeps run independently of Key-On/ADSR state. */
+        (void)psx_spu_volume_sweep_tick(voice->volume_left,
+                                        &voice->volume_sweep_left);
+        (void)psx_spu_volume_sweep_tick(voice->volume_right,
+                                        &voice->volume_sweep_right);
         if ((spu->active_voices & (1u << i)) == 0u)
             continue;
         if (!psx_spu_voice_envelope_tick(spu, i, &envelope))
@@ -642,24 +637,23 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
         if (!psx_spu_voice_render_sample(spu, i, &sample))
             continue;
 
-        /* Fixed-volume mode: signed 15-bit register value, scaled by ENVX.
-         * Sweep-mode registers are intentionally not implemented yet. */
-        volume_left = (voice->volume_left & 0x8000u) != 0u ? 0 :
-                      (int16_t)(voice->volume_left << 1u);
-        volume_right = (voice->volume_right & 0x8000u) != 0u ? 0 :
-                       (int16_t)(voice->volume_right << 1u);
+        volume_left = voice->volume_sweep_left.level;
+        volume_right = voice->volume_sweep_right.level;
         enveloped = ((int64_t)sample * envelope) / PSX_SPU_ENVELOPE_MAX;
         mix_left += (enveloped * volume_left) / 32768;
         mix_right += (enveloped * volume_right) / 32768;
         produced = true;
     }
 
-    /* Apply the independent signed 15-bit master output controls after
-     * summing voices. Sweep mode is deliberately silent until modeled. */
-    mix_left = (mix_left * spu_fixed_volume(
-        spu, PSX_SPU_MASTER_VOLUME_LEFT_OFFSET)) / 32768;
-    mix_right = (mix_right * spu_fixed_volume(
-        spu, PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET)) / 32768;
+    /* Main-volume sweeps also run once per output sample. */
+    (void)psx_spu_volume_sweep_tick(
+        load_le16(&spu->registers[PSX_SPU_MASTER_VOLUME_LEFT_OFFSET]),
+        &spu->master_volume_sweep_left);
+    (void)psx_spu_volume_sweep_tick(
+        load_le16(&spu->registers[PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET]),
+        &spu->master_volume_sweep_right);
+    mix_left = (mix_left * spu->master_volume_sweep_left.level) / 32768;
+    mix_right = (mix_right * spu->master_volume_sweep_right.level) / 32768;
     *left = clamp_audio_sample(mix_left);
     *right = clamp_audio_sample(mix_right);
     return produced;
