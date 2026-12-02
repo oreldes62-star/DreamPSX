@@ -847,7 +847,8 @@ static uint16_t reverb_displaced_address(uint16_t address,
 static int32_t reverb_process_allpass(PsxSpu *spu, int32_t input,
                                       uint16_t memory_offset,
                                       uint16_t displacement,
-                                      uint16_t volume_offset)
+                                      uint16_t volume_offset,
+                                      bool write_enabled)
 {
     const uint16_t memory_relative = load_le16(&spu->registers[memory_offset]);
     const uint16_t delay_relative = reverb_displaced_address(
@@ -858,8 +859,9 @@ static int32_t reverb_process_allpass(PsxSpu *spu, int32_t input,
     const int32_t difference = input -
         reverb_multiply_q15_wide(delayed, volume);
 
-    reverb_write_absolute(spu,
-        psx_spu_reverb_resolve_address(spu, memory_relative), difference);
+    if (write_enabled)
+        reverb_write_absolute(spu,
+            psx_spu_reverb_resolve_address(spu, memory_relative), difference);
     return reverb_multiply_q15_wide(difference, volume) + delayed;
 }
 
@@ -913,7 +915,8 @@ bool psx_spu_reverb_process(PsxSpu *spu, int16_t left_input,
     output_left = reverb_process_allpass(spu, comb_left,
         PSX_SPU_REVERB_CONFIG_MLAPF1_OFFSET,
         PSX_SPU_REVERB_CONFIG_DAPF1_OFFSET,
-        PSX_SPU_REVERB_CONFIG_VAPF1_OFFSET);
+        PSX_SPU_REVERB_CONFIG_VAPF1_OFFSET,
+        (spu->control & PSX_SPU_REVERB_MASTER_ENABLE) != 0u);
     output_right = reverb_process_allpass(spu, comb_right,
         PSX_SPU_REVERB_CONFIG_MRAPF1_OFFSET,
         PSX_SPU_REVERB_CONFIG_DAPF1_OFFSET,
@@ -921,7 +924,8 @@ bool psx_spu_reverb_process(PsxSpu *spu, int16_t left_input,
     output_left = reverb_process_allpass(spu, output_left,
         PSX_SPU_REVERB_CONFIG_MLAPF2_OFFSET,
         PSX_SPU_REVERB_CONFIG_DAPF2_OFFSET,
-        PSX_SPU_REVERB_CONFIG_VAPF2_OFFSET);
+        PSX_SPU_REVERB_CONFIG_VAPF2_OFFSET,
+        (spu->control & PSX_SPU_REVERB_MASTER_ENABLE) != 0u);
     output_right = reverb_process_allpass(spu, output_right,
         PSX_SPU_REVERB_CONFIG_MRAPF2_OFFSET,
         PSX_SPU_REVERB_CONFIG_DAPF2_OFFSET,
