@@ -278,7 +278,7 @@ bool psx_spu_write16(PsxSpu *spu, uint32_t address, uint16_t value)
                 voice->volume_sweep_right.counter = 0u;
             }
             break;
-        case 0x04u: voice->pitch = (uint16_t)(value & 0x3fffu); break;
+        case 0x04u: voice->pitch = value; break;
         case 0x06u: voice->start_address = value; break;
         case 0x08u: voice->adsr1 = value; break;
         case 0x0au: voice->adsr2 = value; break;
@@ -516,6 +516,40 @@ bool psx_spu_voice_envelope_tick(PsxSpu *spu, unsigned voice_index,
     return voice->envelope_phase != PSX_SPU_ADSR_OFF;
 }
 
+uint16_t psx_spu_voice_effective_pitch(const PsxSpu *spu,
+                                          unsigned voice_index)
+{
+    const PsxSpuVoice *voice;
+    uint32_t step;
+    uint32_t modulation_mask;
+
+    if (!spu || !spu->initialized || voice_index >= PSX_SPU_VOICE_COUNT)
+        return 0u;
+    voice = &spu->voices[voice_index];
+    if (voice_index != 0u) {
+        const uint16_t pmon_low = load_le16(
+            &spu->registers[PSX_SPU_PITCH_MOD_LOW_OFFSET]);
+        const uint16_t pmon_high = load_le16(
+            &spu->registers[PSX_SPU_PITCH_MOD_HIGH_OFFSET]);
+        modulation_mask = (uint32_t)pmon_low |
+                          ((uint32_t)pmon_high << 16u);
+        if ((modulation_mask & (1u << voice_index)) != 0u) {
+            const int32_t factor =
+                (int32_t)spu->voices[voice_index - 1u].output_sample + 0x8000;
+            const int32_t signed_pitch = (int16_t)voice->pitch;
+            const int32_t modulated = (signed_pitch * factor) >> 15;
+            step = (uint16_t)modulated;
+        } else {
+            step = voice->pitch;
+        }
+    } else {
+        step = voice->pitch;
+    }
+    if (step > 0x3fffu)
+        step = 0x4000u;
+    return (uint16_t)step;
+}
+
 bool psx_spu_voice_render_sample(PsxSpu *spu, unsigned voice_index,
                                  int16_t *sample)
 {
@@ -537,7 +571,8 @@ bool psx_spu_voice_render_sample(PsxSpu *spu, unsigned voice_index,
         return true;
     }
 
-    phase = (uint32_t)voice->pitch_phase + voice->pitch;
+    phase = (uint32_t)voice->pitch_phase +
+            psx_spu_voice_effective_pitch(spu, voice_index);
     while (phase >= 0x1000u) {
         phase -= 0x1000u;
         if (!psx_spu_voice_next_sample(spu, voice_index,
@@ -698,6 +733,7 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
         int32_t volume_right;
         int64_t enveloped;
 
+        voice->output_sample = 0;
         (void)psx_spu_volume_sweep_tick(voice->volume_left,
                                         &voice->volume_sweep_left);
         (void)psx_spu_volume_sweep_tick(voice->volume_right,
@@ -718,6 +754,7 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
         volume_left = voice->volume_sweep_left.level;
         volume_right = voice->volume_sweep_right.level;
         enveloped = ((int64_t)sample * envelope) / PSX_SPU_ENVELOPE_MAX;
+        voice->output_sample = clamp_audio_sample(enveloped);
         {
             const int32_t voice_left = (int32_t)((enveloped * volume_left) / 32768);
             const int32_t voice_right = (int32_t)((enveloped * volume_right) / 32768);
