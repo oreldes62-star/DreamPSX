@@ -76,8 +76,8 @@ uint8_t psx_spu_fifo_count(const PsxSpu *spu)
 bool psx_spu_fifo_dma_request(const PsxSpu *spu, bool ram_to_spu)
 {
     if (!spu || !spu->initialized) return false;
-    return ram_to_spu ? spu->fifo_count <= PSX_SPU_FIFO_REQUEST_LEVEL :
-                        spu->fifo_count >= PSX_SPU_FIFO_REQUEST_LEVEL;
+    return ram_to_spu ? spu->fifo_count < PSX_SPU_FIFO_WRITE_REQUEST_LEVEL :
+                        spu->fifo_count == PSX_SPU_FIFO_CAPACITY;
 }
 
 bool psx_spu_fifo_service(PsxSpu *spu, size_t max_words,
