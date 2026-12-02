@@ -99,11 +99,15 @@ bool psx_spu_read16(PsxSpu *spu, uint32_t address, uint16_t *value)
         return true;
     }
     if (offset == PSX_SPU_STATUS_OFFSET) {
-        /* SPUSTAT exposes the currently applied low six SPUCNT bits.
-         * Request/busy/IRQ flags remain unset until their hardware models
-         * are implemented; never echo software writes to this read-only
-         * register. */
-        *value = (uint16_t)(spu->control & PSX_SPU_STATUS_MODE_MASK);
+        const unsigned transfer_mode = (spu->control >> 4u) & 3u;
+        uint16_t status = (uint16_t)(spu->control &
+                                     PSX_SPU_STATUS_MODE_MASK);
+        /* SPUSTAT bit 7 reflects the FIFO request condition in DMA modes.
+         * The busy and IRQ status bits remain outside this FIFO milestone. */
+        if ((transfer_mode == 2u || transfer_mode == 3u) &&
+            psx_spu_fifo_dma_request(spu, transfer_mode == 2u))
+            status |= PSX_SPU_STATUS_DMA_REQUEST;
+        *value = status;
         return true;
     }
     if (offset < PSX_SPU_VOICE_COUNT * PSX_SPU_VOICE_REGISTER_BYTES &&
