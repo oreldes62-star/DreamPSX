@@ -920,7 +920,8 @@ bool psx_spu_reverb_process(PsxSpu *spu, int16_t left_input,
     output_right = reverb_process_allpass(spu, comb_right,
         PSX_SPU_REVERB_CONFIG_MRAPF1_OFFSET,
         PSX_SPU_REVERB_CONFIG_DAPF1_OFFSET,
-        PSX_SPU_REVERB_CONFIG_VAPF1_OFFSET);
+        PSX_SPU_REVERB_CONFIG_VAPF1_OFFSET,
+        (spu->control & PSX_SPU_REVERB_MASTER_ENABLE) != 0u);
     output_left = reverb_process_allpass(spu, output_left,
         PSX_SPU_REVERB_CONFIG_MLAPF2_OFFSET,
         PSX_SPU_REVERB_CONFIG_DAPF2_OFFSET,
@@ -929,7 +930,8 @@ bool psx_spu_reverb_process(PsxSpu *spu, int16_t left_input,
     output_right = reverb_process_allpass(spu, output_right,
         PSX_SPU_REVERB_CONFIG_MRAPF2_OFFSET,
         PSX_SPU_REVERB_CONFIG_DAPF2_OFFSET,
-        PSX_SPU_REVERB_CONFIG_VAPF2_OFFSET);
+        PSX_SPU_REVERB_CONFIG_VAPF2_OFFSET,
+        (spu->control & PSX_SPU_REVERB_MASTER_ENABLE) != 0u);
 
     *left_output = psx_spu_reverb_saturate(reverb_multiply_q15_wide(
         output_left, (int16_t)load_le16(&spu->registers[
