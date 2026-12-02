@@ -114,6 +114,7 @@ typedef struct {
     uint8_t block_flags;
     uint16_t pitch_phase;
     int16_t current_sample;
+    int16_t output_sample;
     bool block_valid;
     bool current_sample_valid;
     uint16_t envelope_level;
@@ -177,6 +178,7 @@ bool psx_spu_voice_envelope_tick(PsxSpu *spu, unsigned voice_index,
                                  uint16_t *level);
 bool psx_spu_volume_sweep_tick(uint16_t control,
                                PsxSpuVolumeSweep *sweep);
+uint16_t psx_spu_voice_effective_pitch(const PsxSpu *spu, unsigned voice_index);
 bool psx_spu_noise_tick(PsxSpu *spu, int16_t *sample);
 bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right);
 int16_t psx_spu_reverb_saturate(int32_t value);
