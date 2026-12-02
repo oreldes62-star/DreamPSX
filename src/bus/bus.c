@@ -269,8 +269,11 @@ static bool bus_try_dma(PsxBus *bus)
                 bus->dma, bus->memory, bus->spu, &completed);
             if (transfer_ok && !completed) {
                 /* A request-mode slice yields the bus between FIFO service
-                 * windows. Re-queue the still-armed channel so another
-                 * endpoint can arbitrate before its next DREQ opportunity. */
+                 * windows. Model the SPU's buffer re-request latency on the
+                 * shared system clock before servicing the next FIFO block. */
+                if (bus->dma->spu_request_delay_cycles_remaining == 0u)
+                    bus->dma->spu_request_delay_cycles_remaining =
+                        PSX_DMA_SPU_REQUEST_RETRY_CYCLES;
                 psx_dma_abort_channel(bus->dma, channel);
                 psx_dma_record_transfer_event(bus->dma, channel, control,
                                               payload_before, headers_before,
@@ -358,9 +361,16 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
          * Other DMA endpoints retain their existing explicit start path. */
         const uint32_t spu_control = dma->channel[4].chcr;
         if ((spu_control & (1u << 24u)) != 0u &&
-            ((spu_control >> 9u) & 3u) == 1u &&
-            !bus_try_dma(bus))
-            return false;
+            ((spu_control >> 9u) & 3u) == 1u) {
+            if (dma->spu_request_delay_cycles_remaining != 0u) {
+                if (cpu_cycles < dma->spu_request_delay_cycles_remaining) {
+                    dma->spu_request_delay_cycles_remaining -= cpu_cycles;
+                    return true;
+                }
+                dma->spu_request_delay_cycles_remaining = 0u;
+            }
+            if (!bus_try_dma(bus)) return false;
+        }
         return bus->write_queue_drain_cycles_remaining == 0u &&
                (bus->write_queue_count == 0u ||
                 psx_bus_drain_write_queue(bus));
