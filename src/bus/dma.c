@@ -646,7 +646,10 @@ bool psx_dma_execute_spu_request_block(PsxDmaController *dma,
 
     /* A request-mode channel remains armed while DREQ is low. */
     if (!psx_spu_fifo_dma_request(spu, ram_to_spu)) {
-        if (!ram_to_spu && psx_spu_fifo_count(spu) == 0u) {
+        const size_t fifo_words = psx_spu_fifo_count(spu);
+        const bool block_boundary = ram_to_spu ?
+            fifo_words == PSX_SPU_FIFO_CAPACITY : fifo_words == 0u;
+        if (block_boundary) {
             size_t serviced = 0u;
             if (!psx_spu_fifo_service_block(spu, &serviced)) return false;
         }
