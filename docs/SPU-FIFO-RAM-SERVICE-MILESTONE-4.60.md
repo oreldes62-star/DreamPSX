@@ -46,7 +46,7 @@ FIFO timing.
   caller-driven primitive: the machine scheduler still needs to call it at an
   appropriate SPU cadence, and channel-4 SyncMode 1 still needs pause/resume
   integration. No cycle timing is claimed by this helper.
-- Regression tests cover both watermark edges, exact eight-word movement,
+- Regression tests cover both watermark edges, exact 32-halfword movement,
   transfer-address advancement, and the no-service cases.
 
 
