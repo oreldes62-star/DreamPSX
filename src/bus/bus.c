@@ -354,9 +354,13 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
             (bus->write_queue_count != 0u &&
              !psx_bus_drain_write_queue(bus)))
             return false;
-        /* Request-mode endpoints are level-triggered and may yield after a
-         * FIFO slice. Revisit arbitration as shared system time advances. */
-        if (!bus_try_dma(bus)) return false;
+        /* Only SPU SyncMode=1 needs clock-driven re-arbitration here.
+         * Other DMA endpoints retain their existing explicit start path. */
+        const uint32_t spu_control = dma->channel[4].chcr;
+        if ((spu_control & (1u << 24u)) != 0u &&
+            ((spu_control >> 9u) & 3u) == 1u &&
+            !bus_try_dma(bus))
+            return false;
         return bus->write_queue_drain_cycles_remaining == 0u &&
                (bus->write_queue_count == 0u ||
                 psx_bus_drain_write_queue(bus));
