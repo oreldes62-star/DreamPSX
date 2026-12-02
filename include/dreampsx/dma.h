@@ -120,6 +120,9 @@ bool psx_dma_execute_cdrom(PsxDmaController *dma, PsxMemory *memory,
 /* Execute channel-6 OTC mode: build a descending ordering table in RAM. */
 bool psx_dma_execute_otc(PsxDmaController *dma, PsxMemory *memory);
 /* Execute channel-4 manual DMA between RAM and SPU transfer-data port. */
+bool psx_dma_execute_spu_manual_window(PsxDmaController *dma,
+                                       PsxMemory *memory, PsxSpu *spu,
+                                       bool *completed);
 bool psx_dma_execute_spu_manual(PsxDmaController *dma, PsxMemory *memory,
                                 PsxSpu *spu);
 
