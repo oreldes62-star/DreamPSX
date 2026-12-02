@@ -67,6 +67,32 @@ int main(void)
     assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
                            PSX_SPU_CONTROL_OFFSET, 0u));
 
+    /* SPUSTAT bit 7 follows the modeled FIFO request level in DMA modes. */
+    {
+        uint16_t fifo_value = 0u;
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_CONTROL_OFFSET, 0x0020u));
+        assert(psx_spu_read16(&spu, PSX_SPU_BASE_ADDR +
+                              PSX_SPU_STATUS_OFFSET, &value));
+        assert((value & PSX_SPU_STATUS_DMA_REQUEST) != 0u);
+        for (unsigned i = 0u; i < PSX_SPU_FIFO_REQUEST_LEVEL + 1u; ++i)
+            assert(psx_spu_fifo_push(&spu, (uint16_t)i));
+        assert(psx_spu_read16(&spu, PSX_SPU_BASE_ADDR +
+                              PSX_SPU_STATUS_OFFSET, &value));
+        assert((value & PSX_SPU_STATUS_DMA_REQUEST) == 0u);
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_CONTROL_OFFSET, 0x0030u));
+        assert(psx_spu_read16(&spu, PSX_SPU_BASE_ADDR +
+                              PSX_SPU_STATUS_OFFSET, &value));
+        assert((value & PSX_SPU_STATUS_DMA_REQUEST) != 0u);
+        assert(psx_spu_fifo_pop(&spu, &fifo_value));
+        assert(psx_spu_fifo_pop(&spu, &fifo_value));
+        assert(psx_spu_read16(&spu, PSX_SPU_BASE_ADDR +
+                              PSX_SPU_STATUS_OFFSET, &value));
+        assert((value & PSX_SPU_STATUS_DMA_REQUEST) == 0u);
+        psx_spu_reset(&spu);
+    }
+
     /* FIFO ring ordering, capacity, and direction-specific request levels. */
     {
         uint16_t fifo_value = 0u;
