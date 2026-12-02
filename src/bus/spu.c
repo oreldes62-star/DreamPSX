@@ -517,6 +517,16 @@ bool psx_spu_voice_render_sample(PsxSpu *spu, unsigned voice_index,
 }
 
 
+static int32_t spu_fixed_volume(const PsxSpu *spu, uint32_t offset)
+{
+    const uint16_t raw = load_le16(&spu->registers[offset]);
+    /* Bit 15 selects sweep mode. Until the sweep generator is modeled,
+     * avoid interpreting that mode bit as a negative fixed volume. */
+    if ((raw & 0x8000u) != 0u)
+        return 0;
+    return (raw & 0x4000u) != 0u ? (int32_t)raw - 0x8000 : (int32_t)raw;
+}
+
 static int16_t clamp_audio_sample(int64_t sample)
 {
     if (sample > 32767) return 32767;
@@ -558,6 +568,12 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
         produced = true;
     }
 
+    /* Apply the independent signed 15-bit master output controls after
+     * summing voices. Sweep mode is deliberately silent until modeled. */
+    mix_left = (mix_left * spu_fixed_volume(
+        spu, PSX_SPU_MASTER_VOLUME_LEFT_OFFSET)) / 0x7fff;
+    mix_right = (mix_right * spu_fixed_volume(
+        spu, PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET)) / 0x7fff;
     *left = clamp_audio_sample(mix_left);
     *right = clamp_audio_sample(mix_right);
     return produced;
