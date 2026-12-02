@@ -103,8 +103,15 @@ FIFO timing.
 - Regression coverage exercises a 32-word RAM-to-SPU block paused after its
   first 16 words and resumed after FIFO service, plus a complete 16-word
   SPU-to-RAM block.
-- This is the resumable endpoint primitive and host-tested data path. The
-  machine scheduler still needs to call it at the hardware DREQ cadence and
-  preserve/re-arbitrate the active channel between slices; timing delays are
-  not yet cycle-accurate and this endpoint is not yet automatically wired into
-  the machine's normal DMA event loop.
+- The endpoint is now dispatched by the shared bus arbiter for channel-4
+  SyncMode=1. An incomplete slice yields the DMA bus and re-queues the armed
+  channel; `psx_bus_advance_dma_cycles` revisits SPU request-mode
+  arbitration as shared system time advances.
+- At a full RAM-to-SPU FIFO or empty SPU-to-RAM FIFO, the next request
+  opportunity services one complete 32-halfword SPU buffer before resuming.
+  Host integration coverage verifies a 32-word RAM-to-SPU block across two
+  FIFO slices and checks the final SPU RAM byte lanes and completion IRQ.
+- This is functional request-mode scheduling, not cycle-accurate SPU pacing:
+  the hardware's initial request latency and inter-block re-request delay are
+  not yet timed. The simplified FIFO service runs at scheduler re-entry rather
+  than modeling every internal SPU clock.
