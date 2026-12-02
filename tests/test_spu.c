@@ -662,8 +662,8 @@ int main(void)
             assert(psx_spu_mix_sample(&spu, &mixed_left, &mixed_right));
         assert(mixed_left == 32767);
         assert(mixed_right == 32767);
-        assert(spu.voices[0].sample_index == 4u);
-        assert(spu.voices[1].sample_index == 4u);
+        assert(spu.voices[0].sample_index == 5u);
+        assert(spu.voices[1].sample_index == 5u);
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
                                PSX_SPU_KEY_OFF_LOW_OFFSET, 0x0003u));
     }
@@ -683,9 +683,9 @@ int main(void)
             voice->envelope_level = PSX_SPU_ENVELOPE_MAX;
             voice->envelope_phase = PSX_SPU_ADSR_SUSTAIN;
             voice->block_valid = true;
-            for (unsigned sample = 0u; sample < 4u; ++sample)
+            for (unsigned sample = 0u; sample < 5u; ++sample)
                 voice->decoded_samples[sample] = 2000;
-            for (unsigned sample = 4u; sample < 8u; ++sample)
+            for (unsigned sample = 5u; sample < 10u; ++sample)
                 voice->decoded_samples[sample] = -2000;
             voice->sample_index = 0u;
         }
@@ -697,9 +697,9 @@ int main(void)
         assert(mixed_right == 32767);
         assert(psx_spu_active_voice_mask(&spu) == 0x00ffffffu);
         for (unsigned i = 0u; i < PSX_SPU_VOICE_COUNT; ++i)
-            assert(spu.voices[i].sample_index == 4u);
+            assert(spu.voices[i].sample_index == 5u);
 
-        for (unsigned frame = 0u; frame < 4u; ++frame)
+        for (unsigned frame = 0u; frame < 5u; ++frame)
             assert(psx_spu_mix_sample(&spu, &mixed_left, &mixed_right));
         assert(mixed_left == -32768);
         assert(mixed_right == -32768);
