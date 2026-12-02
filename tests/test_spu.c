@@ -51,6 +51,26 @@ int main(void)
     }
 
     assert(psx_spu_init(&spu));
+
+    /* One shared LFSR advances once per output frame. The fastest
+     * documented shift setting can perform two shifts in one frame. */
+    {
+        int16_t noise = 0;
+        const uint16_t initial_level = spu.noise_level;
+        assert(psx_spu_noise_tick(&spu, &noise));
+        assert(noise == (int16_t)spu.noise_level);
+        assert(spu.noise_level != initial_level);
+        assert(spu.noise_timer == (int32_t)0x20000u - 4);
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_CONTROL_OFFSET, 0x3c00u));
+        spu.noise_timer = 0;
+        assert(psx_spu_noise_tick(&spu, &noise));
+        assert(spu.noise_timer >= 0);
+        assert(psx_spu_noise_tick(NULL, &noise) == false);
+        psx_spu_reset(&spu);
+        assert(spu.noise_level == 1u);
+        assert(spu.noise_timer == 0);
+    }
     assert(spu.initialized);
 
     /* SPUSTAT mirrors the applied low six SPUCNT mode bits. It is
