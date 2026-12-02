@@ -759,6 +759,33 @@ int main(void)
         }
     }
 
+    /* OTC channel 6 is discovered and executed by the shared bus
+     * arbiter, not only by its standalone DMA helper.
+     */
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_DPCR_ADDR,
+                           machine.dma.dpcr | (1u << 27u)));
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x60u,
+                           0x1300u));
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x64u, 3u));
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x68u,
+                           0x11000002u));
+    assert(psx_bus_read32(&machine.bus, 0x1300u, &word));
+    assert(word == 0x12fcu);
+    assert(psx_bus_read32(&machine.bus, 0x12fcu, &word));
+    assert(word == 0x12f8u);
+    assert(psx_bus_read32(&machine.bus, 0x12f8u, &word));
+    assert(word == 0x00ffffffu);
+    assert((machine.dma.channel[6].chcr & (1u << 24u)) == 0u);
+    assert(psx_bus_read32(&machine.bus, PSX_DMA_DICR_ADDR, &word));
+    assert((word & (1u << 30u)) != 0u);
+    {
+        PsxDmaTransferEvent event = {0};
+        assert(psx_dma_last_transfer_event(&machine.dma, &event));
+        assert(event.channel == 6u && event.sync_mode == 0u);
+        assert(!event.ram_to_device && event.completed);
+        assert(event.payload_words == 3u);
+    }
+
     free(gpu_vram);
     free(bios);
     free(ram);
