@@ -798,16 +798,13 @@ int main(void)
         assert(spu_dma.channel[4].madr == 0x840u);
         assert(spu_dma.spu_request_block_words_remaining == 16u);
         assert(psx_spu_fifo_count(&spu) == PSX_SPU_FIFO_CAPACITY);
-        assert(psx_dma_execute_spu_request_block(&spu_dma, &spu_memory,
-                                                  &spu, &completed));
-        assert(!completed && spu_dma.channel[4].madr == 0x840u);
-        assert(psx_spu_fifo_service_block(&spu, &serviced));
-        assert(serviced == PSX_SPU_FIFO_CAPACITY);
-        assert(spu.ram[0x800u] == 0x00u && spu.ram[0x801u] == 0x00u);
+        /* The next request opportunity services the full FIFO block,
+         * then resumes the remaining half of the programmed block. */
         assert(psx_dma_execute_spu_request_block(&spu_dma, &spu_memory,
                                                   &spu, &completed));
         assert(completed);
         assert(spu_dma.channel[4].madr == 0x880u);
+        assert(spu.ram[0x800u] == 0x00u && spu.ram[0x801u] == 0x00u);
         assert(spu_dma.spu_request_block_words_remaining == 0u);
         assert((spu_dma.channel[4].chcr & (1u << 24u)) == 0u);
         assert((spu_dma.channel[4].bcr >> 16u) == 0u);
