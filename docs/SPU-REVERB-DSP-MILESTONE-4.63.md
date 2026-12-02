@@ -22,8 +22,10 @@
 - Independent left/right all-pass work addresses and output volumes.
 - Verification that APF memory receives the expected intermediate samples.
 - Wet-tail output through the stereo mixer.
+- EON routing regression: enabled voices write reflection energy while disabled voices retain the dry path without adding wet-send energy.
 - Half-rate cadence: cursor advances on alternate mixer frames only.
-- Host CMake/CTest and KallistiOS cross-build are tracked by GitHub Actions.
+- Host CMake/CTest: 51/51 tests pass on the current EON-routing test commit.
+- KallistiOS cross-build, SH-4 ELF verification and diagnostic CDI packaging passed on the reverb DSP integration commit.
 
 ## Known limitations
 
