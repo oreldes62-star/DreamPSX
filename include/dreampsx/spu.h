@@ -116,8 +116,6 @@ typedef struct {
     int16_t current_sample;
     int16_t output_sample;
     int16_t sample_history[4]; /* oldest, older, old, newest */
-    int16_t sample_history[4]; /* oldest, older, old, newest */
-    int16_t interpolation_history[3];
     bool block_valid;
     bool current_sample_valid;
     uint16_t envelope_level;
