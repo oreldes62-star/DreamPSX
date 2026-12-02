@@ -671,6 +671,8 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
             &wet_left, &wet_right);
         mix_left += wet_left;
         mix_right += wet_right;
+        if (wet_left != 0 || wet_right != 0)
+            produced = true;
     }
 
     /* Main-volume sweeps also run once per output sample. */
