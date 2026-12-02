@@ -349,10 +349,18 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
     PsxDmaController *dma;
     if (!bus || !bus->initialized || !bus->dma) return false;
     dma = bus->dma;
-    if (!dma->chopping_in_progress)
+    if (!dma->chopping_in_progress) {
+        if (bus->write_queue_drain_cycles_remaining != 0u ||
+            (bus->write_queue_count != 0u &&
+             !psx_bus_drain_write_queue(bus)))
+            return false;
+        /* Request-mode endpoints are level-triggered and may yield after a
+         * FIFO slice. Revisit arbitration as shared system time advances. */
+        if (!bus_try_dma(bus)) return false;
         return bus->write_queue_drain_cycles_remaining == 0u &&
                (bus->write_queue_count == 0u ||
                 psx_bus_drain_write_queue(bus));
+    }
 
     while (dma->chopping_in_progress) {
         /* The W-buffer flush occupies the main RAM bus after a chopped DMA
