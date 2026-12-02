@@ -617,6 +617,54 @@ bool psx_dma_execute_gpu_request(PsxDmaController *dma,
 
 /* DICR master interrupt output: force bit 15, or master enable combined
  * with at least one enabled channel completion flag. */
+/* Channel 6 OTC (Ordering Table Clear) builds a reverse-linked list.
+ * The final entry is the PSX end marker; preceding entries point to the
+ * next lower aligned RAM address. The transfer is device-to-RAM in manual
+ * sync mode and is triggered explicitly by software.
+ */
+bool psx_dma_execute_otc(PsxDmaController *dma, PsxMemory *memory)
+{
+    PsxDmaChannel *channel;
+    uint32_t control;
+    uint32_t words;
+    uint32_t address;
+
+    if (!dma || !dma->initialized || !memory || !memory->initialized)
+        return false;
+
+    channel = &dma->channel[6];
+    control = channel->chcr;
+    if ((control & (1u << 24u)) == 0u ||
+        (control & (1u << 28u)) == 0u ||
+        (control & 1u) != 0u ||
+        (control & 2u) == 0u ||
+        ((control >> 9u) & 3u) != 0u ||
+        !psx_dma_channel_enabled(dma, 6u))
+        return true;
+
+    words = channel->bcr & 0xffffu;
+    if (words == 0u) words = 0x10000u;
+    address = channel->madr & 0x00fffffcu;
+
+    for (uint32_t i = 0u; i < words; ++i) {
+        const uint32_t next = (i + 1u == words)
+                                  ? 0x00ffffffu
+                                  : ((address - 4u) & 0x00fffffcu);
+        if (!psx_memory_write32(memory, address, next)) {
+            channel->madr = address;
+            channel->bcr = (channel->bcr & 0xffff0000u) |
+                           ((words - i) & 0xffffu);
+            return false;
+        }
+        ++dma->data_words_transferred;
+        address = (address - 4u) & 0x00fffffcu;
+    }
+
+    channel->madr = address;
+    channel->bcr &= 0xffff0000u;
+    return psx_dma_complete_channel(dma, 6u);
+}
+
 bool psx_dma_execute_cdrom(PsxDmaController *dma, PsxMemory *memory,
                            PsxCdrom *cdrom)
 {
