@@ -1063,6 +1063,32 @@ int main(void)
         psx_spu_reset(&spu);
     }
 
+    /* NON replaces ADPCM with the single shared noise generator at the
+     * voice mixer input; it still passes through envelope and stereo gain. */
+    {
+        int16_t noise_left = 0;
+        int16_t noise_right = 0;
+        psx_spu_reset(&spu);
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x000u, 0x3fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x002u, 0x3fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_NOISE_ENABLE_LOW_OFFSET, 1u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_KEY_ON_LOW_OFFSET, 1u));
+        spu.voices[0].envelope_level = PSX_SPU_ENVELOPE_MAX;
+        spu.voices[0].envelope_phase = PSX_SPU_ADSR_SUSTAIN;
+        spu.noise_level = 0x4000u;
+        spu.noise_timer = 0;
+        assert(psx_spu_mix_sample(&spu, &noise_left, &noise_right));
+        assert(noise_left != 0);
+        assert(noise_right == noise_left);
+        psx_spu_reset(&spu);
+    }
+
     /* Typed voice registers expose 24 independent parameter banks. */
     assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x000u, 0x1111u));
     assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x002u, 0x2222u));
