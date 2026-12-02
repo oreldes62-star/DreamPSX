@@ -684,6 +684,42 @@ int main(void)
     assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) !=
            ((uint32_t)PSX_EXCEPTION_TRAP << PSX_COP0_CAUSE_EXCCODE_SHIFT));
 
+    /* End-to-end SPU voice -> machine clock -> stereo PCM queue. */
+    {
+        static const uint8_t adpcm_block[PSX_SPU_ADPCM_BLOCK_BYTES] = {
+            0x00u, 0x07u, 0x10u, 0x53u, 0x76u, 0x67u, 0x35u, 0x01u,
+            0xdfu, 0xabu, 0x89u, 0x98u, 0xbau, 0xfdu, 0x10u, 0x35u
+        };
+        int16_t pcm[64u * PSX_AUDIO_CHANNEL_COUNT];
+        size_t queued = 0u;
+        psx_machine_reset(&machine);
+        memcpy(&machine.spu.ram[0x1000u], adpcm_block,
+               sizeof(adpcm_block));
+        assert(psx_spu_write16(&machine.spu, PSX_SPU_BASE_ADDR + 0x000u,
+                               0x7fffu));
+        assert(psx_spu_write16(&machine.spu, PSX_SPU_BASE_ADDR + 0x002u,
+                               0x7fffu));
+        assert(psx_spu_write16(&machine.spu, PSX_SPU_BASE_ADDR + 0x004u,
+                               0x1000u));
+        assert(psx_spu_write16(&machine.spu, PSX_SPU_BASE_ADDR + 0x006u,
+                               0x0200u));
+        assert(psx_spu_write16(&machine.spu, PSX_SPU_BASE_ADDR + 0x008u,
+                               0x000fu));
+        assert(psx_spu_write16(&machine.spu, PSX_SPU_BASE_ADDR + 0x00au,
+                               0x0000u));
+        assert(psx_spu_write16(&machine.spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_CONTROL_OFFSET, 0x8000u));
+        assert(psx_spu_write16(&machine.spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_KEY_ON_LOW_OFFSET, 0x0001u));
+        assert(psx_spu_active_voice_mask(&machine.spu) == 1u);
+        assert(psx_machine_advance_system_cycles(&machine, 768u * 64u));
+        assert(machine.audio_output.frame_count == 64u);
+        assert(psx_machine_read_audio(&machine, pcm, 64u) == 64u);
+        for (size_t i = 0u; i < 64u * 2u; ++i)
+            if (pcm[i] != 0) { queued = 1u; break; }
+        assert(queued != 0u);
+    }
+
     free(gpu_vram);
     free(bios);
     free(ram);
