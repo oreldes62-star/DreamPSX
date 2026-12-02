@@ -120,6 +120,32 @@ int main(void)
         assert(psx_spu_fifo_count(&spu) == 0u);
     }
 
+    /* FIFO ring wraparound: refill after partial consumption must preserve
+     * the unread tail before the newly appended words. */
+    {
+        uint16_t fifo_value = 0u;
+        for (unsigned i = 0u; i < PSX_SPU_FIFO_CAPACITY; ++i)
+            assert(psx_spu_fifo_push(&spu, (uint16_t)(0x2000u + i)));
+        for (unsigned i = 0u; i < PSX_SPU_FIFO_CAPACITY / 2u; ++i) {
+            assert(psx_spu_fifo_pop(&spu, &fifo_value));
+            assert(fifo_value == (uint16_t)(0x2000u + i));
+        }
+        for (unsigned i = 0u; i < PSX_SPU_FIFO_CAPACITY / 2u; ++i)
+            assert(psx_spu_fifo_push(&spu, (uint16_t)(0x3000u + i)));
+        assert(psx_spu_fifo_count(&spu) == PSX_SPU_FIFO_CAPACITY);
+        for (unsigned i = PSX_SPU_FIFO_CAPACITY / 2u;
+             i < PSX_SPU_FIFO_CAPACITY; ++i) {
+            assert(psx_spu_fifo_pop(&spu, &fifo_value));
+            assert(fifo_value == (uint16_t)(0x2000u + i));
+        }
+        for (unsigned i = 0u; i < PSX_SPU_FIFO_CAPACITY / 2u; ++i) {
+            assert(psx_spu_fifo_pop(&spu, &fifo_value));
+            assert(fifo_value == (uint16_t)(0x3000u + i));
+        }
+        assert(psx_spu_fifo_count(&spu) == 0u);
+        assert(!psx_spu_fifo_pop(&spu, &fifo_value));
+    }
+
     /* An inactive SPU must overwrite every requested output frame with
      * silence; callers must never receive stale samples from a prior block. */
     {
