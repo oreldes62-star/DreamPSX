@@ -786,6 +786,56 @@ int main(void)
         assert(event.payload_words == 3u);
     }
 
+
+    /* SPU DMA channel 4 moves two 16-bit SPU RAM cells per DMA word.
+     * Exercise both directions through the bus arbiter and its IRQ path. */
+    assert(psx_bus_write32(&machine.bus, 0x1400u, 0x1234abcdu));
+    assert(psx_bus_write32(&machine.bus, 0x1404u, 0x5678def0u));
+    assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0100u));
+    assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_CONTROL_OFFSET, 0x0020u));
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_DPCR_ADDR,
+                           machine.dma.dpcr | (1u << 19u)));
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x40u,
+                           0x1400u));
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x44u, 2u));
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x48u,
+                           0x11000001u));
+    assert(machine.spu.ram[0x800u] == 0xcdu);
+    assert(machine.spu.ram[0x801u] == 0xabu);
+    assert(machine.spu.ram[0x802u] == 0x34u);
+    assert(machine.spu.ram[0x803u] == 0x12u);
+    assert(machine.spu.ram[0x804u] == 0xf0u);
+    assert(machine.spu.ram[0x805u] == 0xdeu);
+    assert(machine.spu.ram[0x806u] == 0x78u);
+    assert(machine.spu.ram[0x807u] == 0x56u);
+    assert((machine.dma.channel[4].chcr & (1u << 24u)) == 0u);
+    assert((machine.dma.dicr & (1u << 28u)) != 0u);
+
+    assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0100u));
+    assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_CONTROL_OFFSET, 0x0030u));
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x40u,
+                           0x1500u));
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x44u, 2u));
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x48u,
+                           0x11000000u));
+    assert(psx_bus_read32(&machine.bus, 0x1500u, &word));
+    assert(word == 0x1234abcdu);
+    assert(psx_bus_read32(&machine.bus, 0x1504u, &word));
+    assert(word == 0x5678def0u);
+    assert((machine.dma.channel[4].chcr & (1u << 24u)) == 0u);
+    assert((machine.dma.dicr & (1u << 28u)) != 0u);
+    {
+        PsxDmaTransferEvent event = {0};
+        assert(psx_dma_last_transfer_event(&machine.dma, &event));
+        assert(event.channel == 4u && event.sync_mode == 0u);
+        assert(!event.ram_to_device && event.completed);
+        assert(event.payload_words == 2u);
+    }
+
     free(gpu_vram);
     free(bios);
     free(ram);
