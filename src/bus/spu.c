@@ -41,6 +41,8 @@ void psx_spu_reset(PsxSpu *spu)
     spu->transfer_address = 0u;
     spu->reverb_buffer_address = 0u;
     spu->active_voices = 0u;
+    spu->noise_timer = 0;
+    spu->noise_level = 1u;
     spu->reverb_sample_phase = false;
     memset(spu->reverb_input_history_left, 0,
            sizeof(spu->reverb_input_history_left));
@@ -645,6 +647,29 @@ static int16_t reverb_fir_push(
     return (int16_t)accumulator;
 }
 
+bool psx_spu_noise_tick(PsxSpu *spu, int16_t *sample)
+{
+    const unsigned shift = (spu->control >> 10u) & 0x0fu;
+    const unsigned step = 4u + ((spu->control >> 8u) & 3u);
+    if (!spu || !spu->initialized || !sample)
+        return false;
+
+    /* The shared noise generator advances once per 44.1 kHz output frame.
+     * Its timer can cross the threshold twice in one frame at high rates. */
+    spu->noise_timer -= (int32_t)step;
+    if (spu->noise_timer < 0) {
+        const uint16_t level = spu->noise_level;
+        const unsigned feedback = ((level >> 15u) ^ (level >> 12u) ^
+                                   (level >> 11u) ^ (level >> 10u) ^ 1u) & 1u;
+        spu->noise_level = (uint16_t)((level << 1u) | feedback);
+        spu->noise_timer += (int32_t)(0x20000u >> shift);
+        if (spu->noise_timer < 0)
+            spu->noise_timer += (int32_t)(0x20000u >> shift);
+    }
+    *sample = (int16_t)spu->noise_level;
+    return true;
+}
+
 bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
 {
     int64_t mix_left = 0;
@@ -656,10 +681,12 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
     int16_t filtered_wet_left;
     int16_t filtered_wet_right;
     bool produced = false;
+    int16_t noise_sample = 0;
 
     if (!spu || !spu->initialized || !left || !right)
         return false;
 
+    (void)psx_spu_noise_tick(spu, &noise_sample);
     for (unsigned i = 0u; i < PSX_SPU_VOICE_COUNT; ++i) {
         PsxSpuVoice *voice = &spu->voices[i];
         int16_t sample;
@@ -676,8 +703,14 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
             continue;
         if (!psx_spu_voice_envelope_tick(spu, i, &envelope))
             continue;
-        if (!psx_spu_voice_render_sample(spu, i, &sample))
+        if ((load_le16(&spu->registers[i < 16u ?
+                PSX_SPU_NOISE_ENABLE_LOW_OFFSET :
+                PSX_SPU_NOISE_ENABLE_HIGH_OFFSET]) &
+             (1u << (i & 15u))) != 0u) {
+            sample = noise_sample;
+        } else if (!psx_spu_voice_render_sample(spu, i, &sample)) {
             continue;
+        }
 
         volume_left = voice->volume_sweep_left.level;
         volume_right = voice->volume_sweep_right.level;
