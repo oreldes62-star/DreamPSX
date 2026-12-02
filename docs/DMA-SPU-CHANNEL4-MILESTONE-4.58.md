@@ -1,0 +1,30 @@
+# SPU DMA Channel 4 — Milestone 4.58
+
+DreamPSX now routes channel 4 through the shared DMA bus arbiter for manual
+transfers between main RAM and the SPU transfer-data port.
+
+## Implemented
+
+- Manual SyncMode 0 with START and TRIGGER validation.
+- DPCR channel-4 enable validation.
+- RAM-to-SPU direction using SPUCNT transfer mode 2.
+- SPU-to-RAM direction using SPUCNT transfer mode 3.
+- Correct packing/unpacking of two 16-bit SPU data-port accesses per 32-bit
+  DMA payload word.
+- Incrementing or decrementing main-RAM address according to CHCR.
+- MADR/BCR progress, completion bookkeeping, and DICR channel-4 flag.
+- Machine/bus integration tests for both transfer directions and payload data.
+
+## Deliberate limitations
+
+This is the first functional manual-mode endpoint. It currently executes the
+programmed transfer synchronously once channel 4 wins arbitration. SPU FIFO
+capacity, request-mode DREQ pacing, per-word bus occupancy, and cycle-accurate
+SPU DMA timing remain future work. Invalid SPUCNT transfer modes fail the
+attempt without falsely completing the DMA channel.
+
+## Validation
+
+The host CI workflow was triggered for commit
+`5af5de528f05f9b9973743d767fcdc3de28be915`. Its result must be checked before
+calling this milestone validated.
