@@ -883,6 +883,46 @@ int main(void)
         assert(!psx_spu_reverb_process(&spu, 0, 0, NULL, &wet_right));
     }
 
+    /* Reverb is clocked at 22.05 kHz: the 44.1 kHz mixer emits one wet
+     * frame, skips the next, then processes the following frame. */
+    {
+        const uint32_t base = 0x100u;
+        int16_t output_left = 0;
+        int16_t output_right = 0;
+        psx_spu_reset(&spu);
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_WORK_AREA_START_OFFSET, 0u));
+        spu.reverb_buffer_address = base;
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_OUTPUT_VOLUME_LEFT_OFFSET, 0x7fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_OUTPUT_VOLUME_RIGHT_OFFSET, 0x7fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_CONFIG_MLAPF1_OFFSET, 10u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_CONFIG_MRAPF1_OFFSET, 10u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_CONFIG_MLAPF2_OFFSET, 12u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_CONFIG_MRAPF2_OFFSET, 12u));
+        assert(psx_spu_reverb_write16(&spu, 10u, 2000));
+        assert(psx_spu_reverb_write16(&spu, 12u, 3000));
+
+        assert(psx_spu_mix_sample(&spu, &output_left, &output_right));
+        assert(output_left > 900 && output_left < 1100);
+        assert(output_right > 1400 && output_right < 1600);
+        assert(spu.reverb_buffer_address == base + 2u);
+        assert(!psx_spu_mix_sample(&spu, &output_left, &output_right));
+        assert(output_left == 0 && output_right == 0);
+        assert(spu.reverb_buffer_address == base + 2u);
+        assert(psx_spu_mix_sample(&spu, &output_left, &output_right));
+        assert(spu.reverb_buffer_address == base + 4u);
+    }
+
     /* Reverb sample accesses are signed little-endian halfwords and remain
      * inside the ESA..7FFFEh work area, including at the final RAM word. */
     {
