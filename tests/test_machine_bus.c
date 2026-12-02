@@ -887,11 +887,11 @@ int main(void)
         assert(machine.spu.ram[0x87fu] == 0xa5u);
     }
 
-    /* Request-mode SPU-to-RAM: the empty output FIFO is filled from SPU
-     * RAM, then one complete 16-word block is copied through the arbiter. */
+    /* Request-mode SPU-to-RAM: two full FIFO blocks are read from SPU RAM.
+     * The channel must pause for the re-request delay between the blocks. */
     {
         uint32_t value;
-        for (uint32_t i = 0u; i < PSX_SPU_FIFO_CAPACITY; ++i) {
+        for (uint32_t i = 0u; i < 2u * PSX_SPU_FIFO_CAPACITY; ++i) {
             const uint16_t sample = (uint16_t)(0x4100u + i);
             machine.spu.ram[0x1000u + i * 2u] = (uint8_t)sample;
             machine.spu.ram[0x1001u + i * 2u] = (uint8_t)(sample >> 8u);
@@ -903,7 +903,7 @@ int main(void)
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x40u,
                                0x1900u));
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x44u,
-                               0x00010010u));
+                               0x00020010u));
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x48u,
                                0x11000200u));
         for (uint32_t i = 0u; i < 16u; ++i) {
@@ -912,6 +912,22 @@ int main(void)
                              (uint32_t)(0x4100u + i * 2u)));
         }
         assert(machine.dma.channel[4].madr == 0x1940u);
+        assert(machine.dma.channel[4].bcr == 0x00010010u);
+        assert(machine.dma.spu_request_delay_cycles_remaining ==
+               PSX_DMA_SPU_REQUEST_RETRY_CYCLES);
+        assert((machine.dma.channel[4].chcr & (1u << 24u)) != 0u);
+        assert((machine.dma.dicr & (1u << 28u)) == 0u);
+        assert(psx_bus_advance_dma_cycles(
+            &machine.bus, PSX_DMA_SPU_REQUEST_RETRY_CYCLES - 1u));
+        assert(machine.dma.channel[4].madr == 0x1940u);
+        assert(machine.dma.spu_request_delay_cycles_remaining == 1u);
+        assert(psx_bus_advance_dma_cycles(&machine.bus, 1u));
+        for (uint32_t i = 16u; i < 32u; ++i) {
+            assert(psx_bus_read32(&machine.bus, 0x1900u + i * 4u, &value));
+            assert(value == (((uint32_t)(0x4101u + i * 2u) << 16u) |
+                             (uint32_t)(0x4100u + i * 2u)));
+        }
+        assert(machine.dma.channel[4].madr == 0x1980u);
         assert(machine.dma.channel[4].bcr == 0x0010u);
         assert((machine.dma.channel[4].chcr & (1u << 24u)) == 0u);
         assert((machine.dma.dicr & (1u << 28u)) != 0u);
@@ -921,7 +937,7 @@ int main(void)
             assert(psx_dma_last_transfer_event(&machine.dma, &event));
             assert(event.channel == 4u && event.sync_mode == 1u);
             assert(!event.ram_to_device && event.completed);
-            assert(event.payload_words == 16u);
+            assert(event.payload_words == 32u);
         }
     }
 
