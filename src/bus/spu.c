@@ -80,6 +80,42 @@ bool psx_spu_fifo_dma_request(const PsxSpu *spu, bool ram_to_spu)
                         spu->fifo_count >= PSX_SPU_FIFO_REQUEST_LEVEL;
 }
 
+bool psx_spu_fifo_service(PsxSpu *spu, size_t max_words,
+                          size_t *words_transferred)
+{
+    size_t transferred = 0u;
+    unsigned transfer_mode;
+
+    if (words_transferred) *words_transferred = 0u;
+    if (!spu || !spu->initialized || !words_transferred)
+        return false;
+
+    transfer_mode = (spu->control >> 4u) & 3u;
+    if (transfer_mode != 2u && transfer_mode != 3u)
+        return false;
+
+    while (transferred < max_words) {
+        const uint32_t ram_address = spu->transfer_address &
+                                     (PSX_SPU_RAM_BYTES - 1u);
+        if (transfer_mode == 2u) {
+            uint16_t value;
+            if (!psx_spu_fifo_pop(spu, &value))
+                break;
+            store_le16(&spu->ram[ram_address], value);
+        } else {
+            const uint16_t value = load_le16(&spu->ram[ram_address]);
+            if (!psx_spu_fifo_push(spu, value))
+                break;
+        }
+        spu->transfer_address = (ram_address + 2u) &
+                                (PSX_SPU_RAM_BYTES - 1u);
+        ++transferred;
+    }
+
+    *words_transferred = transferred;
+    return true;
+}
+
 bool psx_spu_read16(PsxSpu *spu, uint32_t address, uint16_t *value)
 {
     uint32_t offset;
