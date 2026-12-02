@@ -75,7 +75,7 @@ int main(void)
         assert(psx_spu_read16(&spu, PSX_SPU_BASE_ADDR +
                               PSX_SPU_STATUS_OFFSET, &value));
         assert((value & PSX_SPU_STATUS_DMA_REQUEST) != 0u);
-        for (unsigned i = 0u; i < PSX_SPU_FIFO_REQUEST_LEVEL + 1u; ++i)
+        for (unsigned i = 0u; i < PSX_SPU_FIFO_WRITE_REQUEST_LEVEL; ++i)
             assert(psx_spu_fifo_push(&spu, (uint16_t)i));
         assert(psx_spu_read16(&spu, PSX_SPU_BASE_ADDR +
                               PSX_SPU_STATUS_OFFSET, &value));
@@ -85,7 +85,11 @@ int main(void)
         assert(psx_spu_read16(&spu, PSX_SPU_BASE_ADDR +
                               PSX_SPU_STATUS_OFFSET, &value));
         assert((value & PSX_SPU_STATUS_DMA_REQUEST) != 0u);
-        assert(psx_spu_fifo_pop(&spu, &fifo_value));
+        for (unsigned i = 0u; i < PSX_SPU_FIFO_CAPACITY; ++i)
+            assert(psx_spu_fifo_push(&spu, (uint16_t)(0x4000u + i)));
+        assert(psx_spu_read16(&spu, PSX_SPU_BASE_ADDR +
+                              PSX_SPU_STATUS_OFFSET, &value));
+        assert((value & PSX_SPU_STATUS_DMA_REQUEST) != 0u);
         assert(psx_spu_fifo_pop(&spu, &fifo_value));
         assert(psx_spu_read16(&spu, PSX_SPU_BASE_ADDR +
                               PSX_SPU_STATUS_OFFSET, &value));
@@ -112,10 +116,10 @@ int main(void)
         }
         assert(psx_spu_fifo_count(&spu) == 0u);
         assert(!psx_spu_fifo_pop(&spu, &fifo_value));
-        for (unsigned i = 0u; i < PSX_SPU_FIFO_REQUEST_LEVEL; ++i)
+        for (unsigned i = 0u; i < PSX_SPU_FIFO_WRITE_REQUEST_LEVEL; ++i)
             assert(psx_spu_fifo_push(&spu, (uint16_t)i));
-        assert(psx_spu_fifo_dma_request(&spu, true));
-        assert(psx_spu_fifo_dma_request(&spu, false));
+        assert(!psx_spu_fifo_dma_request(&spu, true));
+        assert(!psx_spu_fifo_dma_request(&spu, false));
         psx_spu_reset(&spu);
         assert(psx_spu_fifo_count(&spu) == 0u);
     }
