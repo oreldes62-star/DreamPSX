@@ -32,8 +32,10 @@
 
 - Sweep-mode live-volume MMIO readback and finer timing calibration against
   hardware traces.
-- Reverb-send routing and complete comb/all-pass network integration into the
-  stereo mixer.
+- Exact 39-tap FIR resampling between the 44.1 kHz voice mixer and 22.05 kHz
+  reverb engine; current cadence uses a simple alternating-frame approximation.
+- Hardware-trace calibration of reverb RAM read/write arbitration and signed
+  displacement edge cases.
 - Runtime verification of the generated CDI in Flycast and on Dreamcast.
 - Game playback remains unvalidated; this is a diagnostic SPU path, not proof
   of compatibility with commercial PS1 titles.
@@ -44,3 +46,19 @@ The sweep generator advances once per SPU output frame (44.1 kHz). Its shift,
 step, exponential slowdown and signed phase handling use the PSX-SPX ADSR
 rate-divider rules. Hardware-specific edge cases and exact divider phase still
 need comparison against captured console traces.
+
+
+## Reverb DSP integration
+
+The current implementation now has the complete parameter-driven DSP chain:
+four parallel comb taps per channel, two serial all-pass stages per channel,
+independent left/right output gain, and voice-send routing through EON. It runs
+at 22.05 kHz by processing every other 44.1 kHz mixer frame. The reverb master
+enable gates writes to the reverb work area while preserving playback from the
+existing buffer, matching the documented hardware behavior.
+
+Regression tests cover signed comb accumulation, separate left/right all-pass
+work addresses, EVOL gains, wet-tail mixing and half-rate processing cadence.
+The 39-tap FIR resampler described by PSX-SPX is not implemented yet, so the
+current every-other-frame input/output sampling is a functional approximation,
+not cycle-accurate reverb.
