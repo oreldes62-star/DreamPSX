@@ -830,6 +830,8 @@ int main(void)
             PSX_SPU_REVERB_WORK_AREA_START_OFFSET, 0u));
         spu.reverb_buffer_address = base;
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_CONTROL_OFFSET, PSX_SPU_REVERB_MASTER_ENABLE));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
             PSX_SPU_REVERB_CONFIG_VCOMB1_OFFSET, 0x4000u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
             PSX_SPU_REVERB_CONFIG_VCOMB2_OFFSET, 0x4000u));
