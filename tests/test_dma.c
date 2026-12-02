@@ -688,6 +688,54 @@ int main(void)
         assert(spu.ram[0x0000u] == 0u);
     }
 
+    /* SPU DMA chopping yields after each programmed payload window and
+     * only raises completion IRQ after the final word. */
+    {
+        PsxDmaController spu_dma = {0};
+        PsxMemory spu_memory = {0};
+        PsxSpu spu = {0};
+        static uint8_t spu_ram[PSX_RAM_SIZE];
+        static uint8_t spu_bios[PSX_BIOS_SIZE];
+        bool completed = false;
+
+        assert(psx_dma_init(&spu_dma));
+        assert(psx_memory_init(&spu_memory, spu_ram, sizeof(spu_ram),
+                               spu_bios, sizeof(spu_bios)));
+        assert(psx_spu_init(&spu));
+        assert(psx_memory_write32(&spu_memory, 0x600u, 0x01020304u));
+        assert(psx_memory_write32(&spu_memory, 0x604u, 0x11121314u));
+        assert(psx_memory_write32(&spu_memory, 0x608u, 0x21222324u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0080u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_CONTROL_OFFSET, 0x0020u));
+        assert(psx_dma_write32(&spu_dma, PSX_DMA_DPCR_ADDR,
+                               spu_dma.dpcr | (1u << 19u)));
+        assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x40u,
+                               0x600u));
+        assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x44u, 3u));
+        assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x48u,
+                               0x11010101u));
+
+        assert(psx_dma_execute_spu_manual_window(&spu_dma, &spu_memory,
+                                                  &spu, &completed));
+        assert(!completed);
+        assert(spu_dma.channel[4].madr == 0x608u);
+        assert(spu_dma.channel[4].bcr == 1u);
+        assert((spu_dma.channel[4].chcr & (1u << 24u)) != 0u);
+        assert(spu_dma.manual_words_transferred == 2u);
+        assert(spu.ram[0x400u] == 0x04u && spu.ram[0x408u] == 0x14u);
+
+        assert(psx_dma_execute_spu_manual_window(&spu_dma, &spu_memory,
+                                                  &spu, &completed));
+        assert(completed);
+        assert(spu_dma.channel[4].madr == 0x60cu);
+        assert(spu_dma.channel[4].bcr == 0u);
+        assert((spu_dma.channel[4].chcr & (1u << 24u)) == 0u);
+        assert((spu_dma.dicr & (1u << 28u)) != 0u);
+        assert(spu_dma.manual_words_transferred == 3u);
+    }
+
     /* A wrong SPUCNT transfer mode must not consume RAM or complete CHCR. */
     {
         PsxDmaController spu_dma = {0};
