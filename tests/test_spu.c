@@ -1063,6 +1063,28 @@ int main(void)
         psx_spu_reset(&spu);
     }
 
+    /* PMON uses the previous voice's signed post-envelope output as a
+     * 0.00..1.99 pitch multiplier; voice 0 cannot be modulated. */
+    {
+        psx_spu_reset(&spu);
+        spu.voices[0].output_sample = 0x4000;
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x014u, 0x2000u));
+        assert(psx_spu_voice_effective_pitch(&spu, 1u) == 0x2000u);
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_PITCH_MOD_LOW_OFFSET, 0x0002u));
+        assert(psx_spu_voice_effective_pitch(&spu, 1u) == 0x3000u);
+        assert(psx_spu_voice_effective_pitch(&spu, 0u) == 0u);
+        spu.voices[15].output_sample = -0x4000;
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x104u, 0x2000u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_PITCH_MOD_HIGH_OFFSET, 0x0001u));
+        assert(psx_spu_voice_effective_pitch(&spu, 16u) == 0x1000u);
+        spu.voices[0].output_sample = INT16_MAX;
+        assert(psx_spu_voice_effective_pitch(&spu, 1u) == 0x4000u);
+        assert(psx_spu_voice_effective_pitch(&spu, PSX_SPU_VOICE_COUNT) == 0u);
+        psx_spu_reset(&spu);
+    }
+
     /* NON replaces ADPCM with the single shared noise generator at the
      * voice mixer input; it still passes through envelope and stereo gain. */
     {
