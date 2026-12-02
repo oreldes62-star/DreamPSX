@@ -663,6 +663,29 @@ int main(void)
         assert(transferred == 0x5678def0u);
         assert(spu_dma.channel[4].madr == 0x308u);
         assert(spu_dma.channel[4].bcr == 0u);
+
+        /* The SPU transfer cursor wraps at the 512 KiB RAM boundary. */
+        assert(psx_memory_write32(&spu_memory, 0x500u, 0x11223344u));
+        assert(psx_memory_write32(&spu_memory, 0x504u, 0x55667788u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x7fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_CONTROL_OFFSET, 0x0020u));
+        assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x40u,
+                               0x500u));
+        assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x44u, 2u));
+        assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x48u,
+                               0x11000001u));
+        assert(psx_dma_execute_spu_manual(&spu_dma, &spu_memory, &spu));
+        assert(spu.ram[0x7fff8u] == 0x44u);
+        assert(spu.ram[0x7fff9u] == 0x33u);
+        assert(spu.ram[0x7fffau] == 0x22u);
+        assert(spu.ram[0x7fffbu] == 0x11u);
+        assert(spu.ram[0x7fffcu] == 0x88u);
+        assert(spu.ram[0x7fffdu] == 0x77u);
+        assert(spu.ram[0x7fffeu] == 0x66u);
+        assert(spu.ram[0x7ffffu] == 0x55u);
+        assert(spu.ram[0x0000u] == 0u);
     }
 
     /* A wrong SPUCNT transfer mode must not consume RAM or complete CHCR. */
