@@ -115,6 +115,7 @@ typedef struct {
     uint16_t pitch_phase;
     int16_t current_sample;
     int16_t output_sample;
+    int16_t sample_history[4]; /* oldest, older, old, newest */
     int16_t interpolation_history[3];
     bool block_valid;
     bool current_sample_valid;
@@ -180,6 +181,7 @@ bool psx_spu_voice_envelope_tick(PsxSpu *spu, unsigned voice_index,
 bool psx_spu_volume_sweep_tick(uint16_t control,
                                PsxSpuVolumeSweep *sweep);
 uint16_t psx_spu_voice_effective_pitch(const PsxSpu *spu, unsigned voice_index);
+int16_t psx_spu_gaussian_interpolate(const int16_t samples[4], uint16_t pitch_phase);
 bool psx_spu_noise_tick(PsxSpu *spu, int16_t *sample);
 bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right);
 int16_t psx_spu_reverb_saturate(int32_t value);
