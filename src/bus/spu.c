@@ -29,6 +29,7 @@ bool psx_spu_init(PsxSpu *spu)
     if (!spu) return false;
     memset(spu, 0, sizeof(*spu));
     spu->initialized = true;
+    spu->noise_level = 1u;
     return true;
 }
 
@@ -649,10 +650,12 @@ static int16_t reverb_fir_push(
 
 bool psx_spu_noise_tick(PsxSpu *spu, int16_t *sample)
 {
-    const unsigned shift = (spu->control >> 10u) & 0x0fu;
-    const unsigned step = 4u + ((spu->control >> 8u) & 3u);
+    unsigned shift;
+    unsigned step;
     if (!spu || !spu->initialized || !sample)
         return false;
+    shift = (spu->control >> 10u) & 0x0fu;
+    step = 4u + ((spu->control >> 8u) & 3u);
 
     /* The shared noise generator advances once per 44.1 kHz output frame.
      * Its timer can cross the threshold twice in one frame at high rates. */
