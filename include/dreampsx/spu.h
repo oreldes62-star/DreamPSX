@@ -115,6 +115,7 @@ typedef struct {
     uint16_t pitch_phase;
     int16_t current_sample;
     int16_t output_sample;
+    int16_t interpolation_history[3];
     bool block_valid;
     bool current_sample_valid;
     uint16_t envelope_level;
