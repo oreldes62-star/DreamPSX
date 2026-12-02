@@ -87,6 +87,11 @@ typedef enum {
 } PsxSpuAdsrPhase;
 
 typedef struct {
+    int16_t level;
+    uint16_t counter;
+} PsxSpuVolumeSweep;
+
+typedef struct {
     uint16_t volume_left;
     uint16_t volume_right;
     uint16_t pitch;
@@ -95,6 +100,8 @@ typedef struct {
     uint16_t adsr2;
     uint16_t current_volume;
     uint16_t repeat_address;
+    PsxSpuVolumeSweep volume_sweep_left;
+    PsxSpuVolumeSweep volume_sweep_right;
     PsxSpuAdpcmState adpcm_state;
     int16_t decoded_samples[PSX_SPU_ADPCM_BLOCK_SAMPLES];
     uint32_t playback_address;
@@ -117,6 +124,8 @@ typedef struct {
     uint32_t reverb_buffer_address;
     uint32_t active_voices;
     uint16_t control;
+    PsxSpuVolumeSweep master_volume_sweep_left;
+    PsxSpuVolumeSweep master_volume_sweep_right;
     uint16_t fifo[PSX_SPU_FIFO_CAPACITY];
     uint8_t fifo_read_index;
     uint8_t fifo_write_index;
@@ -152,6 +161,8 @@ bool psx_spu_voice_render_sample(PsxSpu *spu, unsigned voice_index,
                                  int16_t *sample);
 bool psx_spu_voice_envelope_tick(PsxSpu *spu, unsigned voice_index,
                                  uint16_t *level);
+bool psx_spu_volume_sweep_tick(uint16_t control,
+                               PsxSpuVolumeSweep *sweep);
 bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right);
 int16_t psx_spu_reverb_saturate(int32_t value);
 int32_t psx_spu_reverb_multiply_q15(int16_t lhs, int16_t rhs);
