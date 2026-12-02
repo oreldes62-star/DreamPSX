@@ -39,3 +39,5 @@ A focused DMA test now exercises the endpoint independently of the machine bus:
   the first RAM address and the pending CHCR request.
 
 These checks complement the machine/bus integration tests.
+
+- SPU RAM cursor wrap at the 512 KiB boundary during a multiword DMA burst.
