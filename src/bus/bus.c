@@ -263,7 +263,22 @@ static bool bus_try_dma(PsxBus *bus)
     headers_before = psx_dma_linked_list_headers_read(bus->dma);
 
     if (channel == 4u) {
-        if (sync_mode == 0u && bus->spu &&
+        if (sync_mode == 1u && bus->spu) {
+            bool completed = false;
+            transfer_ok = psx_dma_execute_spu_request_block(
+                bus->dma, bus->memory, bus->spu, &completed);
+            if (transfer_ok && !completed) {
+                /* A request-mode slice yields the bus between FIFO service
+                 * windows. Re-queue the still-armed channel so another
+                 * endpoint can arbitrate before its next DREQ opportunity. */
+                psx_dma_abort_channel(bus->dma, channel);
+                psx_dma_record_transfer_event(bus->dma, channel, control,
+                                              payload_before, headers_before,
+                                              false);
+                psx_dma_refresh_queue(bus->dma);
+                return true;
+            }
+        } else if (sync_mode == 0u && bus->spu &&
             psx_dma_chopping_enabled(control)) {
             bool completed = false;
             const uint32_t window_cycles = psx_bus_chopping_window_cycles(
