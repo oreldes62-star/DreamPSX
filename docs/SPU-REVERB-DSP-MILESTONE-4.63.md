@@ -15,6 +15,11 @@
 - Integrated wet output into the SPU stereo mixer before main output volume.
 - Reverb DSP advances at 22.05 kHz, processing every other 44.1 kHz voice
   mixer frame.
+- A 39-tap half-band FIR low-pass filter downsamples the EON send before the
+  reverb DSP; a zero-stuffed 2x FIR interpolator reconstructs wet audio at
+  44.1 kHz.
+- Independent circular history buffers preserve both FIR filter states and
+  their 19-frame group delay; stereo channels share aligned ring indices.
 
 ## Regression coverage
 
@@ -24,17 +29,21 @@
 - Wet-tail output through the stereo mixer.
 - EON routing regression: enabled voices write reflection energy while disabled voices retain the dry path without adding wet-send energy.
 - Half-rate cadence: cursor advances on alternate mixer frames only.
-- Host CMake/CTest: 51/51 tests pass on the current EON-routing test commit.
+- FIR interpolation regression: checks the 19-frame group delay, steady-state
+  pass-band gain, stereo separation, and 2x output cadence.
+- FIR input regression: checks sustained EON input reaches the reflection
+  network after the input filter fills; disabled EON leaves its history empty.
+- Host CMake/CTest validation is running for the FIR integration commit.
 - KallistiOS cross-build, SH-4 ELF verification and diagnostic CDI packaging passed on the reverb DSP integration commit.
 
 ## Known limitations
 
-- The current half-rate cadence is a simple alternating-frame approximation.
-  The PSX-SPX 39-tap FIR resampler between the 44.1 kHz voice mixer and 22.05
-  kHz reverb engine is not implemented.
+- The FIR pipeline uses the documented coefficients and causal 39-sample
+  history. Exact silicon phase alignment and per-stage rounding still need
+  comparison against hardware traces.
 - Exact reverb RAM access arbitration and per-stage bus timing are not modeled.
 - EON input is currently summed after voice envelope and voice volume. The
-  hardware's precise resampling/rounding order still needs trace validation.
+  exact hardware mixer tap point and per-stage rounding still need trace validation.
 - Noise, pitch modulation, CD audio/external reverb inputs, and full game
   playback remain incomplete.
 - Successful host tests and KallistiOS cross-compilation do not establish
