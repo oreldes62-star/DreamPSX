@@ -697,10 +697,12 @@ int main(void)
         psx_machine_reset(&machine);
         memcpy(&machine.spu.ram[0x1000u], adpcm_block,
                sizeof(adpcm_block));
+        assert(psx_spu_write16(&machine.spu, PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&machine.spu, PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
         assert(psx_spu_write16(&machine.spu, PSX_SPU_BASE_ADDR + 0x000u,
-                               0x7fffu));
-        assert(psx_spu_write16(&machine.spu, PSX_SPU_BASE_ADDR + 0x002u,
                                0x3fffu));
+        assert(psx_spu_write16(&machine.spu, PSX_SPU_BASE_ADDR + 0x002u,
+                               0x1fffu));
         assert(psx_spu_write16(&machine.spu, PSX_SPU_BASE_ADDR + 0x004u,
                                0x1000u));
         assert(psx_spu_write16(&machine.spu, PSX_SPU_BASE_ADDR + 0x006u,
