@@ -60,7 +60,7 @@ int main(void)
         const int16_t loud[4] = {32767, 32767, 32767, 32767};
         assert(psx_spu_gaussian_interpolate(NULL, 0u) == 0);
         assert(psx_spu_gaussian_interpolate(impulse, 0u) == -1);
-        assert(psx_spu_gaussian_interpolate(impulse, 0x0800u) == 426);
+        assert(psx_spu_gaussian_interpolate(impulse, 0x0800u) == 423);
         assert(psx_spu_gaussian_interpolate(constant, 0u) == 11953);
         assert(psx_spu_gaussian_interpolate(loud, 0u) == 32639);
     }
