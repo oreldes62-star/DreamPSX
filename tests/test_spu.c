@@ -683,18 +683,24 @@ int main(void)
             voice->envelope_level = PSX_SPU_ENVELOPE_MAX;
             voice->envelope_phase = PSX_SPU_ADSR_SUSTAIN;
             voice->block_valid = true;
-            voice->decoded_samples[0] = 2000;
-            voice->decoded_samples[1] = -2000;
+            for (unsigned sample = 0u; sample < 4u; ++sample)
+                voice->decoded_samples[sample] = 2000;
+            for (unsigned sample = 4u; sample < 8u; ++sample)
+                voice->decoded_samples[sample] = -2000;
             voice->sample_index = 0u;
         }
-        assert(psx_spu_mix_sample(&spu, &mixed_left, &mixed_right));
+        /* Four positive samples fill the interpolation window; four
+         * negative samples then drive the opposite saturation limit. */
+        for (unsigned frame = 0u; frame < 4u; ++frame)
+            assert(psx_spu_mix_sample(&spu, &mixed_left, &mixed_right));
         assert(mixed_left == 32767);
         assert(mixed_right == 32767);
         assert(psx_spu_active_voice_mask(&spu) == 0x00ffffffu);
         for (unsigned i = 0u; i < PSX_SPU_VOICE_COUNT; ++i)
-            assert(spu.voices[i].sample_index == 1u);
+            assert(spu.voices[i].sample_index == 4u);
 
-        assert(psx_spu_mix_sample(&spu, &mixed_left, &mixed_right));
+        for (unsigned frame = 0u; frame < 4u; ++frame)
+            assert(psx_spu_mix_sample(&spu, &mixed_left, &mixed_right));
         assert(mixed_left == -32768);
         assert(mixed_right == -32768);
         assert(psx_spu_active_voice_mask(&spu) == 0x00ffffffu);
