@@ -116,6 +116,8 @@ bool psx_dma_execute_gpu_request(PsxDmaController *dma,
 /* Execute channel-3 CD-ROM burst transfer from the data FIFO to RAM. */
 bool psx_dma_execute_cdrom(PsxDmaController *dma, PsxMemory *memory,
                            PsxCdrom *cdrom);
+/* Execute channel-6 OTC mode: build a descending ordering table in RAM. */
+bool psx_dma_execute_otc(PsxDmaController *dma, PsxMemory *memory);
 
 /* True when DICR's master interrupt condition is asserted. */
 bool psx_dma_irq_output(const PsxDmaController *dma);
