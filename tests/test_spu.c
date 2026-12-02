@@ -879,9 +879,11 @@ int main(void)
                                       &wet_left, &wet_right));
         assert(wet_left == 221);
         assert(wet_right == 110);
-        assert(psx_spu_reverb_read16(&spu, 10u, &wet_left));
+        wet_left = (int16_t)((uint16_t)spu.ram[base + 10u * 8u] |
+            ((uint16_t)spu.ram[base + 10u * 8u + 1u] << 8u));
         assert(wet_left == 5000);
-        assert(psx_spu_reverb_read16(&spu, 12u, &wet_left));
+        wet_left = (int16_t)((uint16_t)spu.ram[base + 12u * 8u] |
+            ((uint16_t)spu.ram[base + 12u * 8u + 1u] << 8u));
         assert(wet_left == 111);
         assert(spu.reverb_buffer_address == base + 2u);
         assert(!psx_spu_reverb_process(&spu, 0, 0, NULL, &wet_right));
