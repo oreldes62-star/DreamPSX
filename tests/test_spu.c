@@ -924,6 +924,10 @@ int main(void)
         assert(output_left > 900 && output_left < 1100);
         assert(output_right > 1400 && output_right < 1600);
         assert(spu.reverb_buffer_address == base + 2u);
+        assert((int16_t)((uint16_t)spu.ram[base + 10u * 8u] |
+            ((uint16_t)spu.ram[base + 10u * 8u + 1u] << 8u)) == 2000);
+        assert((int16_t)((uint16_t)spu.ram[base + 12u * 8u] |
+            ((uint16_t)spu.ram[base + 12u * 8u + 1u] << 8u)) == 2000);
         assert(!psx_spu_mix_sample(&spu, &output_left, &output_right));
         assert(output_left == 0 && output_right == 0);
         assert(spu.reverb_buffer_address == base + 2u);
