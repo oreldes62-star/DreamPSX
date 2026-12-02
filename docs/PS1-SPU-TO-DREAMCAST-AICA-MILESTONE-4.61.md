@@ -37,18 +37,19 @@ on physical Dreamcast hardware.
 ## Remaining audio work
 
 The current SPU voice path is still an early emulator model. ADSR rate details,
-volume sweep, noise, pitch modulation, full reverb routing, CD audio mixing,
-and exact SPU/AICA scheduling need further refinement. The diagnostic voice is
+noise, pitch modulation, CD audio mixing, and exact SPU/AICA scheduling need
+further refinement. Per-voice/master volume sweeps and the comb/all-pass reverb
+DSP are now implemented, including 39-tap input downsampling and output
+interpolation; exact hardware timing and rounding still need validation. The diagnostic voice is
 only a deterministic end-to-end signal used to validate the output pipeline;
 it is not a game soundtrack or a claim of full SPU compatibility.
 
 ## Remaining audio fidelity work
 
-- Per-voice and main-volume sweep envelopes are not yet clocked; sweep-mode
-  volume registers currently contribute zero rather than being misread as
-  negative fixed volume.
-- Reverb reflection primitives exist, but the complete comb/APF network,
-  voice reverb-send routing, output-depth controls, and machine-mixer integration
-  remain unfinished.
+- Noise generation, pitch modulation, CD audio mixing and hardware-accurate
+  SPU/AICA scheduling remain unfinished.
+- Reverb DSP now includes comb/APF processing, EON voice sends, 39-tap FIR
+  downsampling/interpolation and wet mixer integration. Silicon phase alignment,
+  memory arbitration and exact per-stage rounding still need trace validation.
 - The AICA bridge is validated as a buildable diagnostic path, not yet as
   in-game audio from a booted PS1 title.
