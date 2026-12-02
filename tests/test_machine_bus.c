@@ -841,6 +841,7 @@ int main(void)
      * after the next bus transaction services the full FIFO. */
     {
         uint32_t value;
+        size_t serviced = 0u;
         for (uint32_t i = 0u; i < 32u; ++i)
             assert(psx_bus_write32(&machine.bus, 0x1800u + i * 4u,
                                    0xa5000000u + i));
@@ -866,6 +867,10 @@ int main(void)
         assert(machine.dma.spu_request_block_words_remaining == 0u);
         assert((machine.dma.channel[4].chcr & (1u << 24u)) == 0u);
         assert((machine.dma.dicr & (1u << 28u)) != 0u);
+        /* DMA completion means the last block reached the SPU FIFO; the
+         * SPU consumes that final buffer into its RAM on its own service. */
+        assert(psx_spu_fifo_service_block(&machine.spu, &serviced));
+        assert(serviced == PSX_SPU_FIFO_CAPACITY);
         assert(machine.spu.ram[0x800u] == 0x00u);
         assert(machine.spu.ram[0x801u] == 0x00u);
         assert(machine.spu.ram[0x802u] == 0x00u);
