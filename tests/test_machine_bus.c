@@ -908,8 +908,8 @@ int main(void)
                                0x11000200u));
         for (uint32_t i = 0u; i < 16u; ++i) {
             assert(psx_bus_read32(&machine.bus, 0x1900u + i * 4u, &value));
-            assert(value == ((uint32_t)(0x4101u + i * 2u) << 16u) |
-                            (uint32_t)(0x4100u + i * 2u));
+            assert(value == (((uint32_t)(0x4101u + i * 2u) << 16u) |
+                             (uint32_t)(0x4100u + i * 2u)));
         }
         assert(machine.dma.channel[4].madr == 0x1940u);
         assert(machine.dma.channel[4].bcr == 0u);
