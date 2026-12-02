@@ -544,6 +544,11 @@ int main(void)
         assert(mixed_right > 9000 && mixed_right < 11000);
         assert(mixed_left > 4000 && mixed_left < 6000);
         assert(mixed_left < mixed_right);
+        spu.voices[0].decoded_samples[1] = 10000;
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x4000u));
+        assert(psx_spu_mix_sample(&spu, &mixed_left, &mixed_right));
+        assert(mixed_left < 0 && mixed_right > 0);
     }
 
     /* Two full-scale voices must saturate the stereo accumulator rather
