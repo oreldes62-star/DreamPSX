@@ -749,6 +749,33 @@ bool psx_spu_mix_block(PsxSpu *spu, int16_t *interleaved_stereo,
     return true;
 }
 
+bool psx_spu_fifo_service_block(PsxSpu *spu, size_t *words_transferred)
+{
+    unsigned transfer_mode;
+    if (words_transferred) *words_transferred = 0u;
+    if (!spu || !spu->initialized || !words_transferred)
+        return false;
+
+    transfer_mode = (spu->control >> 4u) & 3u;
+    if (transfer_mode == 2u) {
+        /* DMA-write mode commits one eight-halfword block once available. */
+        if (spu->fifo_count < PSX_SPU_FIFO_BLOCK_WORDS)
+            return true;
+    } else if (transfer_mode == 3u) {
+        /* DMA-read mode preloads one block while at least eight slots remain. */
+        if (spu->fifo_count >
+            PSX_SPU_FIFO_CAPACITY - PSX_SPU_FIFO_BLOCK_WORDS)
+            return true;
+    } else {
+        return false;
+    }
+
+    if (!psx_spu_fifo_service(spu, PSX_SPU_FIFO_BLOCK_WORDS,
+                              words_transferred))
+        return false;
+    return *words_transferred == PSX_SPU_FIFO_BLOCK_WORDS;
+}
+
 uint32_t psx_spu_active_voice_mask(const PsxSpu *spu)
 {
     return (spu && spu->initialized) ? spu->active_voices : 0u;
