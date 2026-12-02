@@ -762,6 +762,102 @@ int main(void)
         assert(spu.ram[0x000u] == 0u && spu.ram[0x001u] == 0u);
     }
 
+    /* Channel-4 request mode pauses at a full FIFO and resumes the same
+     * programmed block after the SPU consumes its first 16 DMA words. */
+    {
+        PsxDmaController spu_dma = {0};
+        PsxMemory spu_memory = {0};
+        PsxSpu spu = {0};
+        static uint8_t spu_ram[PSX_RAM_SIZE];
+        static uint8_t spu_bios[PSX_BIOS_SIZE];
+        bool completed = false;
+        size_t serviced = 0u;
+        uint32_t word;
+        assert(psx_dma_init(&spu_dma));
+        assert(psx_memory_init(&spu_memory, spu_ram, sizeof(spu_ram),
+                               spu_bios, sizeof(spu_bios)));
+        assert(psx_spu_init(&spu));
+        for (uint32_t i = 0u; i < 32u; ++i)
+            assert(psx_memory_write32(&spu_memory, 0x800u + i * 4u,
+                                      0x90000000u + i));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0100u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_CONTROL_OFFSET, 0x0020u));
+        assert(psx_dma_write32(&spu_dma, PSX_DMA_DPCR_ADDR,
+                               spu_dma.dpcr | (1u << 19u)));
+        assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x40u,
+                               0x800u));
+        assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x44u,
+                               0x00010020u));
+        assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x48u,
+                               0x11000201u));
+        assert(psx_dma_execute_spu_request_block(&spu_dma, &spu_memory,
+                                                  &spu, &completed));
+        assert(!completed);
+        assert(spu_dma.channel[4].madr == 0x840u);
+        assert(spu_dma.spu_request_block_words_remaining == 16u);
+        assert(psx_spu_fifo_count(&spu) == PSX_SPU_FIFO_CAPACITY);
+        assert(psx_dma_execute_spu_request_block(&spu_dma, &spu_memory,
+                                                  &spu, &completed));
+        assert(!completed && spu_dma.channel[4].madr == 0x840u);
+        assert(psx_spu_fifo_service_block(&spu, &serviced));
+        assert(serviced == PSX_SPU_FIFO_CAPACITY);
+        assert(spu.ram[0x800u] == 0x00u && spu.ram[0x801u] == 0x00u);
+        assert(psx_dma_execute_spu_request_block(&spu_dma, &spu_memory,
+                                                  &spu, &completed));
+        assert(completed);
+        assert(spu_dma.channel[4].madr == 0x880u);
+        assert(spu_dma.spu_request_block_words_remaining == 0u);
+        assert((spu_dma.channel[4].chcr & (1u << 24u)) == 0u);
+        assert((spu_dma.channel[4].bcr >> 16u) == 0u);
+        assert((spu_dma.dicr & (1u << 28u)) != 0u);
+        assert(psx_memory_read32(&spu_memory, 0x87cu, &word));
+        assert(word == 0x9000001fu);
+    }
+
+    /* Request-mode SPU reads first refill an empty FIFO from SPU RAM, then
+     * copy the complete 16-word block into main RAM. */
+    {
+        PsxDmaController spu_dma = {0};
+        PsxMemory spu_memory = {0};
+        PsxSpu spu = {0};
+        static uint8_t spu_ram[PSX_RAM_SIZE];
+        static uint8_t spu_bios[PSX_BIOS_SIZE];
+        bool completed = false;
+        uint32_t word;
+        assert(psx_dma_init(&spu_dma));
+        assert(psx_memory_init(&spu_memory, spu_ram, sizeof(spu_ram),
+                               spu_bios, sizeof(spu_bios)));
+        assert(psx_spu_init(&spu));
+        for (uint32_t i = 0u; i < PSX_SPU_FIFO_CAPACITY; ++i) {
+            spu.ram[0x800u + i * 2u] = (uint8_t)i;
+            spu.ram[0x801u + i * 2u] = (uint8_t)(0x80u + i);
+        }
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0100u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_CONTROL_OFFSET, 0x0030u));
+        assert(psx_dma_write32(&spu_dma, PSX_DMA_DPCR_ADDR,
+                               spu_dma.dpcr | (1u << 19u)));
+        assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x40u,
+                               0x1000u));
+        assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x44u,
+                               0x00010010u));
+        assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x48u,
+                               0x11000200u));
+        assert(psx_dma_execute_spu_request_block(&spu_dma, &spu_memory,
+                                                  &spu, &completed));
+        assert(completed);
+        assert(psx_spu_fifo_count(&spu) == 0u);
+        assert(spu_dma.channel[4].madr == 0x1040u);
+        assert(psx_memory_read32(&spu_memory, 0x1000u, &word));
+        assert(word == 0x80000000u);
+        assert(psx_memory_read32(&spu_memory, 0x103cu, &word));
+        assert(word == 0x8f0e0d0cu);
+        assert((spu_dma.dicr & (1u << 28u)) != 0u);
+    }
+
     puts("dma register tests passed");
     return 0;
 }
