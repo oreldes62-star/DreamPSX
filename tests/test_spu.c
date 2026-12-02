@@ -1080,6 +1080,7 @@ int main(void)
                                PSX_SPU_PITCH_MOD_HIGH_OFFSET, 0x0001u));
         assert(psx_spu_voice_effective_pitch(&spu, 16u) == 0x1000u);
         spu.voices[0].output_sample = INT16_MAX;
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x014u, 0x7fffu));
         assert(psx_spu_voice_effective_pitch(&spu, 1u) == 0x4000u);
         assert(psx_spu_voice_effective_pitch(&spu, PSX_SPU_VOICE_COUNT) == 0u);
         psx_spu_reset(&spu);
