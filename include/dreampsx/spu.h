@@ -22,6 +22,8 @@
 #define PSX_SPU_ADPCM_BLOCK_SAMPLES 28u
 #define PSX_SPU_STATUS_OFFSET 0x1aeu
 #define PSX_SPU_STATUS_MODE_MASK 0x003fu
+#define PSX_SPU_FIFO_CAPACITY 32u
+#define PSX_SPU_FIFO_REQUEST_LEVEL 16u
 #define PSX_SPU_REVERB_REGISTER_START_OFFSET 0x1c0u
 #define PSX_SPU_REVERB_REGISTER_END_OFFSET 0x1feu
 #define PSX_SPU_REVERB_OUTPUT_VOLUME_LEFT_OFFSET 0x084u
@@ -110,6 +112,10 @@ typedef struct {
     uint32_t reverb_buffer_address;
     uint32_t active_voices;
     uint16_t control;
+    uint16_t fifo[PSX_SPU_FIFO_CAPACITY];
+    uint8_t fifo_read_index;
+    uint8_t fifo_write_index;
+    uint8_t fifo_count;
     bool initialized;
 } PsxSpu;
 
@@ -123,6 +129,10 @@ bool psx_spu_init(PsxSpu *spu);
 void psx_spu_reset(PsxSpu *spu);
 bool psx_spu_read16(PsxSpu *spu, uint32_t address, uint16_t *value);
 bool psx_spu_write16(PsxSpu *spu, uint32_t address, uint16_t value);
+bool psx_spu_fifo_push(PsxSpu *spu, uint16_t value);
+bool psx_spu_fifo_pop(PsxSpu *spu, uint16_t *value);
+uint8_t psx_spu_fifo_count(const PsxSpu *spu);
+bool psx_spu_fifo_dma_request(const PsxSpu *spu, bool ram_to_spu);
 uint32_t psx_spu_active_voice_mask(const PsxSpu *spu);
 bool psx_spu_voice_next_sample(PsxSpu *spu, unsigned voice_index,
                                int16_t *sample);
