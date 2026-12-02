@@ -1121,7 +1121,7 @@ int main(void)
     assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x00eu, 0x0321u));
     assert(spu.voices[0].volume_left == 0x1111u);
     assert(spu.voices[0].volume_right == 0x2222u);
-    assert(spu.voices[0].pitch == 0x3fffu);
+    assert(spu.voices[0].pitch == 0xffffu); /* raw PITCH retained for PMON */
     assert(spu.voices[0].start_address == 0x0123u);
     assert(spu.voices[0].adsr1 == 0x4567u);
     assert(spu.voices[0].adsr2 == 0x89abu);
