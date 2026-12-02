@@ -85,3 +85,26 @@ FIFO timing.
 - The request predicate is a level model only. The SPU's delayed initial
   request and refill cadence after a 32-halfword block still require scheduled
   emulation and are not represented as cycle-accurate behavior yet.
+
+
+## Channel 4 request-mode block stepping
+
+- Added `psx_dma_execute_spu_request_block` as a resumable channel-4
+  SyncMode=1 endpoint. It checks the direction-specific SPU DREQ before
+  moving data and transfers no more than the available 32-halfword FIFO
+  capacity (16 32-bit DMA words) per call.
+- If a programmed block is larger than one FIFO slice, the remaining word
+  count is retained in the DMA controller. A call made while DREQ is low
+  leaves MADR, BCR, CHCR, counters, and completion IRQ unchanged.
+- RAM-to-SPU fills the FIFO; the SPU-side block service drains it into SPU
+  RAM. SPU-to-RAM refills an empty FIFO from SPU RAM and drains it to main RAM.
+  The block counter is decremented only after the programmed block finishes;
+  channel completion and DICR IRQ occur only after the final block.
+- Regression coverage exercises a 32-word RAM-to-SPU block paused after its
+  first 16 words and resumed after FIFO service, plus a complete 16-word
+  SPU-to-RAM block.
+- This is the resumable endpoint primitive and host-tested data path. The
+  machine scheduler still needs to call it at the hardware DREQ cadence and
+  preserve/re-arbitrate the active channel between slices; timing delays are
+  not yet cycle-accurate and this endpoint is not yet automatically wired into
+  the machine's normal DMA event loop.
