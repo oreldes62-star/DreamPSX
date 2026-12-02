@@ -889,12 +889,14 @@ int main(void)
         assert(!psx_spu_reverb_process(&spu, 0, 0, NULL, &wet_right));
     }
 
-    /* Reverb is clocked at 22.05 kHz: the 44.1 kHz mixer emits one wet
-     * frame, skips the next, then processes the following frame. */
+    /* The 39-tap FIR adds a 19-frame group delay to the 2x wet
+     * interpolator, then settles to unity gain on both channels. */
     {
         const uint32_t base = 0x100u;
         int16_t output_left = 0;
         int16_t output_right = 0;
+        int16_t delayed_left = 0;
+        int16_t delayed_right = 0;
         psx_spu_reset(&spu);
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
             PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
@@ -917,31 +919,31 @@ int main(void)
             PSX_SPU_REVERB_CONFIG_MRAPF2_OFFSET, 16u));
         assert(psx_spu_reverb_write16(&spu, 10u, 2000));
         assert(psx_spu_reverb_write16(&spu, 12u, 2000));
-        assert(psx_spu_reverb_write16(&spu, 14u, 2500));
+        assert(psx_spu_reverb_write16(&spu, 14u, 3000));
         assert(psx_spu_reverb_write16(&spu, 16u, 3000));
 
-        assert(psx_spu_mix_sample(&spu, &output_left, &output_right));
+        for (unsigned frame = 0u; frame < 80u; ++frame) {
+            (void)psx_spu_mix_sample(&spu, &output_left, &output_right);
+            if (frame == 19u) {
+                delayed_left = output_left;
+                delayed_right = output_right;
+            }
+        }
+        assert(delayed_left > 1900 && delayed_left < 2100);
+        assert(delayed_right > 2900 && delayed_right < 3100);
         assert(output_left > 1900 && output_left < 2100);
         assert(output_right > 2900 && output_right < 3100);
-        assert(spu.reverb_buffer_address == base + 2u);
-        assert((int16_t)((uint16_t)spu.ram[base + 10u * 8u] |
-            ((uint16_t)spu.ram[base + 10u * 8u + 1u] << 8u)) == 2000);
-        assert((int16_t)((uint16_t)spu.ram[base + 12u * 8u] |
-            ((uint16_t)spu.ram[base + 12u * 8u + 1u] << 8u)) == 2000);
-        assert(!psx_spu_mix_sample(&spu, &output_left, &output_right));
-        assert(output_left == 0 && output_right == 0);
-        assert(spu.reverb_buffer_address == base + 2u);
-        assert(!psx_spu_mix_sample(&spu, &output_left, &output_right));
-        assert(output_left == 0 && output_right == 0);
-        assert(spu.reverb_buffer_address == base + 4u);
+        assert(spu.reverb_buffer_address == base + 80u);
     }
 
-    /* EON routes selected post-envelope/post-volume voice samples into
-     * the wet reflection path without removing the dry signal. */
+    /* EON routes selected voice samples through the input FIR and into the
+     * reflection network. Clearing EON preserves dry audio but leaves the
+     * reverb input history and work area untouched. */
     {
         const uint32_t base = 0x100u;
         int16_t output_left = 0;
         int16_t output_right = 0;
+        bool reflection_written = false;
         psx_spu_reset(&spu);
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
             PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
@@ -975,14 +977,18 @@ int main(void)
         spu.voices[0].envelope_level = PSX_SPU_ENVELOPE_MAX;
         spu.voices[0].envelope_phase = PSX_SPU_ADSR_SUSTAIN;
         spu.voices[0].block_valid = true;
-        spu.voices[0].decoded_samples[0] = 10000;
-        assert(psx_spu_mix_sample(&spu, &output_left, &output_right));
-        assert(output_left > 9000 && output_right > 9000);
-        assert((int16_t)((uint16_t)spu.ram[base + 10u * 8u] |
-            ((uint16_t)spu.ram[base + 10u * 8u + 1u] << 8u)) > 9000);
+        for (unsigned i = 0u; i < PSX_SPU_ADPCM_BLOCK_SAMPLES; ++i)
+            spu.voices[0].decoded_samples[i] = 10000;
+        for (unsigned frame = 0u; frame < 80u; ++frame) {
+            assert(psx_spu_mix_sample(&spu, &output_left, &output_right));
+            assert(output_left > 9000 && output_right > 9000);
+        }
+        for (unsigned i = 0u; i < PSX_SPU_REVERB_FIR_TAPS; ++i)
+            assert(spu.reverb_input_history_left[i] > 9000);
+        for (uint32_t i = base; i < base + 0x300u; ++i)
+            if (spu.ram[i] != 0u) reflection_written = true;
+        assert(reflection_written);
 
-        /* Clearing EON preserves the dry output but sends no energy to
-         * the reflection work area. */
         psx_spu_reset(&spu);
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
             PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
@@ -995,22 +1001,20 @@ int main(void)
             PSX_SPU_REVERB_WORK_AREA_START_OFFSET, 0u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
             PSX_SPU_CONTROL_OFFSET, PSX_SPU_REVERB_MASTER_ENABLE));
-        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
-            PSX_SPU_REVERB_CONFIG_VLIN_OFFSET, 0x7fffu));
-        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
-            PSX_SPU_REVERB_CONFIG_VIIR_OFFSET, 0x7fffu));
-        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
-            PSX_SPU_REVERB_CONFIG_MLSAME_OFFSET, 10u));
-        spu.reverb_buffer_address = base;
         spu.active_voices = 1u;
         spu.voices[0].envelope_level = PSX_SPU_ENVELOPE_MAX;
         spu.voices[0].envelope_phase = PSX_SPU_ADSR_SUSTAIN;
         spu.voices[0].block_valid = true;
-        spu.voices[0].decoded_samples[0] = 10000;
-        assert(psx_spu_mix_sample(&spu, &output_left, &output_right));
-        assert(output_left > 9000 && output_right > 9000);
-        assert(spu.ram[base + 10u * 8u] == 0u);
-        assert(spu.ram[base + 10u * 8u + 1u] == 0u);
+        for (unsigned i = 0u; i < PSX_SPU_ADPCM_BLOCK_SAMPLES; ++i)
+            spu.voices[0].decoded_samples[i] = 10000;
+        for (unsigned frame = 0u; frame < 80u; ++frame) {
+            assert(psx_spu_mix_sample(&spu, &output_left, &output_right));
+            assert(output_left > 9000 && output_right > 9000);
+        }
+        for (unsigned i = 0u; i < PSX_SPU_REVERB_FIR_TAPS; ++i)
+            assert(spu.reverb_input_history_left[i] == 0);
+        for (uint32_t i = base; i < base + 0x300u; ++i)
+            assert(spu.ram[i] == 0u);
     }
 
     /* Reverb sample accesses are signed little-endian halfwords and remain
