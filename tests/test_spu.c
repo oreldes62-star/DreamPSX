@@ -959,7 +959,7 @@ int main(void)
             PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x000u, 0x3fffu));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x002u, 0x3fffu));
-        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x004u, 0x1000u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x004u, 0u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
             PSX_SPU_REVERB_WORK_AREA_START_OFFSET, 0u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
@@ -1003,7 +1003,7 @@ int main(void)
             PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x000u, 0x3fffu));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x002u, 0x3fffu));
-        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x004u, 0x1000u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x004u, 0u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
             PSX_SPU_REVERB_WORK_AREA_START_OFFSET, 0u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
