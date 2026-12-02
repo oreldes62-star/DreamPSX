@@ -111,10 +111,12 @@ FIFO timing.
   opportunity services one complete 32-halfword SPU buffer before resuming.
   Host integration coverage verifies a 32-word RAM-to-SPU block across two
   FIFO slices and checks the final SPU RAM byte lanes and completion IRQ.
-- Added bus-arbiter regression coverage for the reverse direction: an empty
-  SPU-to-RAM output FIFO is filled from SPU RAM, then a 16-word request block
-  is copied to main RAM with the expected halfword ordering, MADR/BCR updates,
-  FIFO drain, and channel-4 completion event.
+- Added bus-arbiter regression coverage for the reverse direction: two
+  16-word SPU-to-RAM blocks are read from SPU RAM into main RAM. The test checks
+  halfword ordering, MADR/BCR updates, FIFO drain, the 1000-cycle pause between
+  blocks, no premature DICR completion flag, and the final channel-4 event.
+  The transfer-event snapshot describes the final 16-word FIFO slice, while
+  the channel counters and RAM contents verify both blocks.
 - The bus scheduler now counts a provisional 1000-system-cycle
   re-request delay after a request-mode FIFO slice yields. The regression test
   checks that the channel remains paused at 999 cycles and resumes at 1000.
