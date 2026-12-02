@@ -939,7 +939,7 @@ int main(void)
             assert(psx_dma_last_transfer_event(&machine.dma, &event));
             assert(event.channel == 4u && event.sync_mode == 1u);
             assert(!event.ram_to_device && event.completed);
-            assert(event.payload_words == 32u);
+            assert(event.payload_words == 16u); /* final FIFO slice */
         }
     }
 
