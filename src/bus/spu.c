@@ -153,6 +153,16 @@ bool psx_spu_read16(PsxSpu *spu, uint32_t address, uint16_t *value)
         return true;
     }
     if (offset == PSX_SPU_TRANSFER_DATA_OFFSET) {
+        const unsigned transfer_mode = (spu->control >> 4u) & 3u;
+        if (transfer_mode == 3u) {
+            /* DMA-read mode exposes the output FIFO to the CPU data port. */
+            if (!psx_spu_fifo_pop(spu, value)) *value = 0u;
+            return true;
+        }
+        if (transfer_mode == 2u) {
+            *value = 0u;
+            return true;
+        }
         const uint32_t ram_address = spu->transfer_address &
                                      (PSX_SPU_RAM_BYTES - 1u);
         *value = load_le16(&spu->ram[ram_address]);
@@ -256,6 +266,14 @@ bool psx_spu_write16(PsxSpu *spu, uint32_t address, uint16_t value)
         return true;
     }
     if (offset == PSX_SPU_TRANSFER_DATA_OFFSET) {
+        const unsigned transfer_mode = (spu->control >> 4u) & 3u;
+        if (transfer_mode == 2u) {
+            /* DMA-write mode stages CPU writes in the same transfer FIFO. */
+            (void)psx_spu_fifo_push(spu, value);
+            return true;
+        }
+        if (transfer_mode == 3u)
+            return true;
         const uint32_t ram_address = spu->transfer_address &
                                      (PSX_SPU_RAM_BYTES - 1u);
         store_le16(&spu->ram[ram_address], value);
