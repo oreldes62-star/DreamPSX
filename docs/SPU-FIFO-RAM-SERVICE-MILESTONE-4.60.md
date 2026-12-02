@@ -72,3 +72,16 @@ FIFO timing.
 - The current request-level thresholds remain a simplified FIFO model. The
   inter-block re-request delay (roughly 940–1165 SPU clocks in the PSX-SPX
   reference) is not yet scheduled, so this is not cycle-accurate DMA pacing.
+
+
+## Direction-specific DMA request levels
+
+- Corrected the FIFO request predicate to reflect the direction of data flow:
+  DMA-write (main RAM to SPU) is requested while the 32-halfword input FIFO
+  has free space; DMA-read (SPU to main RAM) is requested while the output
+  FIFO contains at least one halfword.
+- SPUSTAT bit 7 remains the SPUCNT bit-5 mirror. Bits 8 and 9 are the distinct
+  DMA-write and DMA-read request indications.
+- The request predicate is a level model only. The SPU's delayed initial
+  request and refill cadence after a 32-halfword block still require scheduled
+  emulation and are not represented as cycle-accurate behavior yet.
