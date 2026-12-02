@@ -35,3 +35,17 @@ cadence, and DMA channel 4 SyncMode 1 must pause and resume as the SPU FIFO
 request line changes. Manual DMA currently uses a bounded per-payload-word
 service step; this is a compatibility bridge, not a claim of cycle-accurate
 FIFO timing.
+
+
+## Hardware-sized FIFO service block
+
+- Added `psx_spu_fifo_service_block` as a bounded eight-halfword service
+  primitive. In DMA-write mode it drains one block when at least eight entries
+  are queued; in DMA-read mode it fills one block when at least eight slots are
+  free (FIFO occupancy at most 24).
+- This follows the documented ares SPU FIFO block behavior. It remains a
+  caller-driven primitive: the machine scheduler still needs to call it at an
+  appropriate SPU cadence, and channel-4 SyncMode 1 still needs pause/resume
+  integration. No cycle timing is claimed by this helper.
+- Regression tests cover both watermark edges, exact eight-word movement,
+  transfer-address advancement, and the no-service cases.
