@@ -253,7 +253,7 @@ static bool bus_try_dma(PsxBus *bus)
     selected = psx_dma_select_channel(bus->dma,
                                       psx_dma_queued_mask(bus->dma));
     /* Only endpoints implemented in this build may claim the DMA bus. */
-    if (selected != 2 && selected != 3 && selected != 6) return true;
+    if (selected != 2 && selected != 3 && selected != 4 && selected != 6) return true;
     channel = (unsigned)selected;
     if (psx_dma_begin_channel(bus->dma) != selected) return true;
 
@@ -262,7 +262,10 @@ static bool bus_try_dma(PsxBus *bus)
     payload_before = psx_dma_data_words_transferred(bus->dma);
     headers_before = psx_dma_linked_list_headers_read(bus->dma);
 
-    if (channel == 3u) {
+    if (channel == 4u) {
+        transfer_ok = sync_mode == 0u && bus->spu &&
+            psx_dma_execute_spu_manual(bus->dma, bus->memory, bus->spu);
+    } else if (channel == 3u) {
         transfer_ok = sync_mode == 0u &&
             psx_dma_execute_cdrom(bus->dma, bus->memory, bus->cdrom);
     } else if (channel == 6u) {
