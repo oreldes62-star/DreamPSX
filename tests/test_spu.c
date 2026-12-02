@@ -819,6 +819,70 @@ int main(void)
         psx_spu_reset(&spu);
     }
 
+    /* Complete reverb network: four parallel comb taps feed two serial
+     * all-pass stages, then independent EVOL outputs. */
+    {
+        const uint32_t base = 0x100u;
+        int16_t wet_left = 0;
+        int16_t wet_right = 0;
+        psx_spu_reset(&spu);
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_WORK_AREA_START_OFFSET, 0u));
+        spu.reverb_buffer_address = base;
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_CONFIG_VCOMB1_OFFSET, 0x4000u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_CONFIG_VCOMB2_OFFSET, 0x4000u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_CONFIG_VCOMB3_OFFSET, 0x4000u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_CONFIG_VCOMB4_OFFSET, 0x4000u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_CONFIG_MLCOMB1_OFFSET, 2u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_CONFIG_MLCOMB2_OFFSET, 4u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_CONFIG_MLCOMB3_OFFSET, 6u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_CONFIG_MLCOMB4_OFFSET, 8u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_CONFIG_MRCOMB1_OFFSET, 2u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_CONFIG_MRCOMB2_OFFSET, 4u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_CONFIG_MRCOMB3_OFFSET, 6u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_CONFIG_MRCOMB4_OFFSET, 8u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_CONFIG_MLAPF1_OFFSET, 10u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_CONFIG_MRAPF1_OFFSET, 10u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_CONFIG_MLAPF2_OFFSET, 12u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_CONFIG_MRAPF2_OFFSET, 12u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_OUTPUT_VOLUME_LEFT_OFFSET, 0x7fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_OUTPUT_VOLUME_RIGHT_OFFSET, 0x3fffu));
+        assert(psx_spu_reverb_write16(&spu, 2u, 1000));
+        assert(psx_spu_reverb_write16(&spu, 4u, 2000));
+        assert(psx_spu_reverb_write16(&spu, 6u, 3000));
+        assert(psx_spu_reverb_write16(&spu, 8u, 4000));
+        assert(psx_spu_reverb_write16(&spu, 10u, 111));
+        assert(psx_spu_reverb_write16(&spu, 12u, 222));
+        assert(psx_spu_reverb_process(&spu, 0, 0,
+                                      &wet_left, &wet_right));
+        assert(wet_left == 221);
+        assert(wet_right == 110);
+        assert(psx_spu_reverb_read16(&spu, 10u, &wet_left));
+        assert(wet_left == 5000);
+        assert(psx_spu_reverb_read16(&spu, 12u, &wet_left));
+        assert(wet_left == 111);
+        assert(spu.reverb_buffer_address == base + 2u);
+        assert(!psx_spu_reverb_process(&spu, 0, 0, NULL, &wet_right));
+    }
+
     /* Reverb sample accesses are signed little-endian halfwords and remain
      * inside the ESA..7FFFEh work area, including at the final RAM word. */
     {
