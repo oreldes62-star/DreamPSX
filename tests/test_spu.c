@@ -582,8 +582,8 @@ int main(void)
         spu.active_voices = 0x00ffffffu;
         for (unsigned i = 0u; i < PSX_SPU_VOICE_COUNT; ++i) {
             PsxSpuVoice *voice = &spu.voices[i];
-            voice->volume_left = 0x7fffu;
-            voice->volume_right = 0x7fffu;
+            voice->volume_left = 0x3fffu;
+            voice->volume_right = 0x3fffu;
             voice->pitch = 0x1000u;
             voice->envelope_level = PSX_SPU_ENVELOPE_MAX;
             voice->envelope_phase = PSX_SPU_ADSR_SUSTAIN;
