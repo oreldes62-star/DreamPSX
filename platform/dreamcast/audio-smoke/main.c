@@ -8,10 +8,8 @@
 #include "dreampsx/kos_audio_backend.h"
 #include "dreampsx/machine.h"
 
-#define TONE_FRAMES_PER_TICK 441u
-#define TONE_FREQUENCY_HZ 440u
-#define OUTPUT_RATE_HZ 44100u
-#define TONE_AMPLITUDE 7000
+#define AUDIO_FRAMES_PER_TICK 441u
+#define PSX_MASTER_CYCLES_PER_10MS 338688u
 
 /* Keep the PS1 backing stores in static BSS: the target has 16 MiB RAM. */
 static uint8_t psx_ram[PSX_RAM_SIZE];
@@ -1073,31 +1071,35 @@ static bool run_sio0_digital_pad_smoke_test(void)
     return true;
 }
 
-static void generate_tone(int16_t *samples, size_t frames, uint32_t *phase)
+/* Configure a looping ADPCM voice in the emulated PS1 SPU. */
+static bool prepare_spu_audio_demo(void)
 {
-    size_t i;
+    static const uint8_t adpcm_block[PSX_SPU_ADPCM_BLOCK_BYTES] = {
+        0x00u, 0x07u, 0x10u, 0x53u, 0x76u, 0x67u, 0x35u, 0x01u,
+        0xdfu, 0xabu, 0x89u, 0x98u, 0xbau, 0xfdu, 0x10u, 0x35u
+    };
+    for (size_t i = 0u; i < sizeof(adpcm_block); ++i)
+        psx_machine.spu.ram[0x1000u + i] = adpcm_block[i];
 
-    for (i = 0u; i < frames; ++i) {
-        int16_t sample;
-        *phase += TONE_FREQUENCY_HZ;
-        if (*phase >= OUTPUT_RATE_HZ) *phase -= OUTPUT_RATE_HZ;
-        sample = *phase < (OUTPUT_RATE_HZ / 2u)
-            ? (int16_t)TONE_AMPLITUDE
-            : (int16_t)-TONE_AMPLITUDE;
-        samples[i * 2u] = sample;
-        samples[i * 2u + 1u] = sample;
-    }
+    if (!psx_spu_write16(&psx_machine.spu, PSX_SPU_BASE_ADDR + 0x000u, 0x7fffu) ||
+        !psx_spu_write16(&psx_machine.spu, PSX_SPU_BASE_ADDR + 0x002u, 0x7fffu) ||
+        !psx_spu_write16(&psx_machine.spu, PSX_SPU_BASE_ADDR + 0x004u, 0x1000u) ||
+        !psx_spu_write16(&psx_machine.spu, PSX_SPU_BASE_ADDR + 0x006u, 0x0200u) ||
+        !psx_spu_write16(&psx_machine.spu, PSX_SPU_BASE_ADDR + 0x008u, 0x000fu) ||
+        !psx_spu_write16(&psx_machine.spu, PSX_SPU_BASE_ADDR + 0x00au, 0x0000u) ||
+        !psx_spu_write16(&psx_machine.spu, PSX_SPU_BASE_ADDR + PSX_SPU_CONTROL_OFFSET, 0x8000u) ||
+        !psx_spu_write16(&psx_machine.spu, PSX_SPU_BASE_ADDR + PSX_SPU_KEY_ON_LOW_OFFSET, 0x0001u))
+        return false;
+    return psx_spu_active_voice_mask(&psx_machine.spu) == 1u;
 }
 
 int main(int argc, char **argv)
 {
-    uint32_t phase = 0u;
     uint32_t ticks_since_report = 0u;
     uint32_t input_poll_ticks = 0u;
     unsigned demo_cursor_x = 144u;
     unsigned demo_cursor_y = 104u;
     maple_device_t *controller = NULL;
-    int16_t samples[TONE_FRAMES_PER_TICK * PSX_AUDIO_CHANNEL_COUNT];
     size_t prefill_remaining = PSX_AUDIO_BUFFER_CAPACITY_FRAMES;
 
     (void)argc;
@@ -1105,7 +1107,7 @@ int main(int argc, char **argv)
 
     dbgio_dev_select("fb");
     printf("DreamPSX AICA audio smoke test\n");
-    printf("Expected output: 440 Hz stereo tone\n");
+    printf("Expected output: emulated PS1 SPU ADPCM voice\n");
 
     if (!psx_machine_init(&psx_machine, psx_ram, sizeof(psx_ram),
                           psx_bios, sizeof(psx_bios), psx_vram,
@@ -1234,6 +1236,12 @@ int main(int argc, char **argv)
     }
     printf("INPUT: timed SIO0 digital-pad exchange and IRQ7 passed\\n");
 
+    if (!prepare_spu_audio_demo()) {
+        printf("ERROR: PS1 SPU voice setup failed\n");
+        return 1;
+    }
+    printf("SPU: looping ADPCM voice keyed on\n");
+
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
                                           &psx_machine.audio_output)) {
         printf("ERROR: audio queue initialization failed\n");
@@ -1243,15 +1251,12 @@ int main(int argc, char **argv)
     /* Prime the PCM queue before snd_stream_start() requests its first block. */
     while (prefill_remaining != 0u) {
         size_t frames = prefill_remaining;
-        size_t accepted;
-        if (frames > TONE_FRAMES_PER_TICK) frames = TONE_FRAMES_PER_TICK;
-        generate_tone(samples, frames, &phase);
-        accepted = psx_audio_buffer_write(&psx_machine.audio_output, samples, frames);
-        if (accepted != frames) {
-            printf("ERROR: initial PCM queue prefill failed\n");
+        if (frames > AUDIO_FRAMES_PER_TICK) frames = AUDIO_FRAMES_PER_TICK;
+        if (!psx_machine_advance_system_cycles(&psx_machine,
+                (uint32_t)(frames * 768u))) {
+            printf("ERROR: PS1 SPU clock/prefill failed\n");
             return 1;
         }
-        prefill_remaining -= frames;
     }
 
     if (!psx_kos_audio_backend_start(&audio_backend, &audio_stream)) {
@@ -1270,14 +1275,11 @@ int main(int argc, char **argv)
         printf("INPUT: no Dreamcast controller detected; video demo remains static\n");
 
     for (;;) {
-        size_t accepted;
-
-        generate_tone(samples, TONE_FRAMES_PER_TICK, &phase);
-        accepted = psx_audio_buffer_write(&psx_machine.audio_output, samples,
-                                          TONE_FRAMES_PER_TICK);
-        if (accepted != TONE_FRAMES_PER_TICK) {
-            printf("WARNING: audio queue overflow (%lu frames dropped)\n",
-                   (unsigned long)(TONE_FRAMES_PER_TICK - accepted));
+        if (!psx_machine_advance_system_cycles(&psx_machine,
+                PSX_MASTER_CYCLES_PER_10MS)) {
+            printf("ERROR: PS1 machine/SPU clock advance failed\n");
+            psx_kos_audio_backend_stop(&audio_backend);
+            return 1;
         }
 
         if (!psx_kos_audio_backend_poll(&audio_backend)) {
