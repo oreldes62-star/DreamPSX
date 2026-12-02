@@ -151,18 +151,20 @@ int main(void)
     {
         size_t moved = 99u;
         uint16_t fifo_value = 0u;
+        for (unsigned i = 0u; i < 4u; ++i)
+            assert(psx_spu_fifo_push(&spu, (uint16_t)(0x1357u + i)));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
                                PSX_SPU_TRANSFER_ADDR_OFFSET, 0xffffu));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
                                PSX_SPU_CONTROL_OFFSET, 0x0020u));
-        assert(psx_spu_fifo_push(&spu, 0x1357u));
-        assert(psx_spu_fifo_push(&spu, 0x2468u));
         assert(psx_spu_fifo_service(&spu, 8u, &moved));
-        assert(moved == 2u);
-        assert(spu.transfer_address == 2u);
-        assert(spu.ram[PSX_SPU_RAM_BYTES - 2u] == 0x57u);
-        assert(spu.ram[PSX_SPU_RAM_BYTES - 1u] == 0x13u);
-        assert(spu.ram[0] == 0x68u && spu.ram[1] == 0x24u);
+        assert(moved == 4u);
+        assert(spu.transfer_address == 0u);
+        for (unsigned i = 0u; i < 4u; ++i) {
+            const uint32_t address = PSX_SPU_RAM_BYTES - 8u + i * 2u;
+            assert(spu.ram[address] == (uint8_t)(0x57u + i));
+            assert(spu.ram[address + 1u] == 0x13u);
+        }
         assert(psx_spu_fifo_count(&spu) == 0u);
         assert(psx_spu_fifo_service(&spu, 8u, &moved));
         assert(moved == 0u);
@@ -171,24 +173,26 @@ int main(void)
                                PSX_SPU_TRANSFER_ADDR_OFFSET, 0xffffu));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
                                PSX_SPU_CONTROL_OFFSET, 0x0030u));
-        assert(psx_spu_fifo_service(&spu, 2u, &moved));
-        assert(moved == 2u);
-        assert(psx_spu_fifo_count(&spu) == 2u);
-        assert(psx_spu_fifo_pop(&spu, &fifo_value));
-        assert(fifo_value == 0x1357u);
-        assert(psx_spu_fifo_pop(&spu, &fifo_value));
-        assert(fifo_value == 0x2468u);
-        assert(spu.transfer_address == 2u);
+        assert(psx_spu_fifo_service(&spu, 4u, &moved));
+        assert(moved == 4u);
+        assert(spu.transfer_address == 0u);
+        assert(psx_spu_fifo_count(&spu) == 4u);
+        for (unsigned i = 0u; i < 4u; ++i) {
+            assert(psx_spu_fifo_pop(&spu, &fifo_value));
+            assert(fifo_value == (uint16_t)(0x1357u + i));
+        }
 
         for (unsigned i = 0u; i < PSX_SPU_FIFO_CAPACITY; ++i)
             assert(psx_spu_fifo_push(&spu, (uint16_t)i));
         assert(psx_spu_fifo_service(&spu, 4u, &moved));
         assert(moved == 0u);
-        assert(spu.transfer_address == 2u);
+        assert(spu.transfer_address == 0u);
         assert(!psx_spu_fifo_service(&spu, 1u, NULL));
         assert(!psx_spu_fifo_service(NULL, 1u, &moved));
         psx_spu_reset(&spu);
     }
+
+
 
     /* An inactive SPU must overwrite every requested output frame with
      * silence; callers must never receive stale samples from a prior block. */
