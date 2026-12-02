@@ -199,6 +199,45 @@ int main(void)
 
 
 
+    /* The hardware services the transfer FIFO in eight-halfword blocks:
+     * DMA-write drains at >=8 entries; DMA-read fills at <=24 entries. */
+    {
+        size_t moved = 99u;
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0020u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_CONTROL_OFFSET, 0x0020u));
+        for (unsigned i = 0u; i < PSX_SPU_FIFO_BLOCK_WORDS - 1u; ++i)
+            assert(psx_spu_fifo_push(&spu, (uint16_t)(0x5100u + i)));
+        assert(psx_spu_fifo_service_block(&spu, &moved));
+        assert(moved == 0u);
+        assert(spu.transfer_address == 0x100u);
+        assert(psx_spu_fifo_push(&spu, 0x5107u));
+        assert(psx_spu_fifo_service_block(&spu, &moved));
+        assert(moved == PSX_SPU_FIFO_BLOCK_WORDS);
+        assert(spu.transfer_address == 0x110u);
+        assert(psx_spu_fifo_count(&spu) == 0u);
+
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0040u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_CONTROL_OFFSET, 0x0030u));
+        for (unsigned i = 0u; i < PSX_SPU_FIFO_CAPACITY -
+                                      PSX_SPU_FIFO_BLOCK_WORDS + 1u; ++i)
+            assert(psx_spu_fifo_push(&spu, (uint16_t)i));
+        assert(psx_spu_fifo_service_block(&spu, &moved));
+        assert(moved == 0u);
+        assert(psx_spu_fifo_count(&spu) == 25u);
+        assert(psx_spu_fifo_pop(&spu, &value));
+        assert(psx_spu_fifo_service_block(&spu, &moved));
+        assert(moved == PSX_SPU_FIFO_BLOCK_WORDS);
+        assert(psx_spu_fifo_count(&spu) == PSX_SPU_FIFO_CAPACITY);
+        assert(spu.transfer_address == 0x210u);
+        assert(!psx_spu_fifo_service_block(NULL, &moved));
+        assert(!psx_spu_fifo_service_block(&spu, NULL));
+        psx_spu_reset(&spu);
+    }
+
     /* An inactive SPU must overwrite every requested output frame with
      * silence; callers must never receive stale samples from a prior block. */
     {
