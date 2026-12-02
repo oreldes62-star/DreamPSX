@@ -44,13 +44,15 @@ static void test_machine_enable_spu_voice(PsxMachine *machine)
 {
     uint8_t block[PSX_SPU_ADPCM_BLOCK_BYTES] = {0};
 
+    assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+    assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
     /* A deterministic positive ADPCM stream makes scheduler drift visible
      * in actual PCM samples, not merely in the silence/output frame count. */
     for (unsigned i = 2u; i < PSX_SPU_ADPCM_BLOCK_BYTES; ++i)
         block[i] = 0x11u;
 
     assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR + 0x000u,
-                           0x7fffu));
+                           0x3fffu));
     assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR + 0x002u,
                            0x7fffu));
     assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR + 0x004u,
@@ -78,9 +80,9 @@ static void test_machine_enable_spu_voice(PsxMachine *machine)
             second_block[i] = 0x22u;
 
         assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR + 0x010u,
-                               0x5000u));
-        assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR + 0x012u,
                                0x2000u));
+        assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR + 0x012u,
+                               0x1000u));
         assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR + 0x014u,
                                0x1800u));
         assert(psx_spu_write16(&machine->spu, PSX_SPU_BASE_ADDR + 0x016u,
