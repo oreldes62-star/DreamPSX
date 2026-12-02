@@ -691,7 +691,9 @@ int main(void)
             0xdfu, 0xabu, 0x89u, 0x98u, 0xbau, 0xfdu, 0x10u, 0x35u
         };
         int16_t pcm[64u * PSX_AUDIO_CHANNEL_COUNT];
-        size_t queued = 0u;
+        bool left_nonzero = false;
+        bool right_nonzero = false;
+        bool stereo_difference = false;
         psx_machine_reset(&machine);
         memcpy(&machine.spu.ram[0x1000u], adpcm_block,
                sizeof(adpcm_block));
@@ -715,9 +717,13 @@ int main(void)
         assert(psx_machine_advance_system_cycles(&machine, 768u * 64u));
         assert(machine.audio_output.frame_count == 64u);
         assert(psx_machine_read_audio(&machine, pcm, 64u) == 64u);
-        for (size_t i = 0u; i < 64u * 2u; ++i)
-            if (pcm[i] != 0) { queued = 1u; break; }
-        assert(queued != 0u);
+        for (size_t i = 0u; i < 64u; ++i) {
+            if (pcm[i * 2u] != 0) left_nonzero = true;
+            if (pcm[i * 2u + 1u] != 0) right_nonzero = true;
+            if (pcm[i * 2u] != pcm[i * 2u + 1u])
+                stereo_difference = true;
+        }
+        assert(left_nonzero && right_nonzero && stereo_difference);
     }
 
     free(gpu_vram);
