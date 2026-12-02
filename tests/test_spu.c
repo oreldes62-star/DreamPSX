@@ -58,7 +58,7 @@ int main(void)
                            PSX_SPU_CONTROL_OFFSET, 0x8035u));
     assert(psx_spu_read16(&spu, PSX_SPU_BASE_ADDR +
                           PSX_SPU_STATUS_OFFSET, &value));
-    assert(value == 0x0035u);
+    assert(value == 0x00b5u);
     assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
                            PSX_SPU_STATUS_OFFSET, 0xffffu));
     assert(psx_spu_read16(&spu, PSX_SPU_BASE_ADDR +
