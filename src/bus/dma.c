@@ -17,6 +17,7 @@ void psx_dma_reset(PsxDmaController *dma)
     dma->request_words_transferred = 0u;
     dma->linked_list_words_transferred = 0u;
     dma->cdrom_words_transferred = 0u;
+    dma->spu_request_block_words_remaining = 0u;
     dma->linked_list_headers_read = 0u;
     dma->chopping_payload_before = 0u;
     dma->chopping_headers_before = 0u;
@@ -614,6 +615,100 @@ bool psx_dma_execute_gpu_request(PsxDmaController *dma,
     return psx_dma_complete_channel(dma, 2u);
 }
 
+
+/* Channel 4 request mode advances only while the SPU's direction-specific
+ * DREQ is asserted. The 32-halfword FIFO carries at most 16 DMA words per
+ * slice; an unfinished programmed block is retained for a later call. */
+bool psx_dma_execute_spu_request_block(PsxDmaController *dma,
+                                       PsxMemory *memory, PsxSpu *spu,
+                                       bool *completed)
+{
+    PsxDmaChannel *channel;
+    uint32_t control, block_size, block_count, available_words;
+    bool ram_to_spu;
+    int32_t step;
+
+    if (completed) *completed = false;
+    if (!dma || !dma->initialized || !memory || !memory->initialized ||
+        !spu || !spu->initialized || !completed)
+        return false;
+    channel = &dma->channel[4];
+    control = channel->chcr;
+    if ((control & (1u << 24u)) == 0u ||
+        ((control >> 9u) & 3u) != 1u ||
+        !psx_dma_channel_enabled(dma, 4u))
+        return false;
+
+    ram_to_spu = (control & 1u) != 0u;
+    if ((spu->control & 0x0030u) !=
+        (ram_to_spu ? 0x0020u : 0x0030u))
+        return false;
+
+    /* A request-mode channel remains armed while DREQ is low. */
+    if (!psx_spu_fifo_dma_request(spu, ram_to_spu)) {
+        if (!ram_to_spu && psx_spu_fifo_count(spu) == 0u) {
+            size_t serviced = 0u;
+            if (!psx_spu_fifo_service_block(spu, &serviced)) return false;
+        }
+        if (!psx_spu_fifo_dma_request(spu, ram_to_spu)) return true;
+    }
+
+    block_size = channel->bcr & 0xffffu;
+    if (block_size == 0u) block_size = 0x10000u;
+    block_count = channel->bcr >> 16u;
+    if (block_count == 0u) block_count = 0x10000u;
+    if (dma->spu_request_block_words_remaining == 0u)
+        dma->spu_request_block_words_remaining = block_size;
+
+    available_words = ram_to_spu ?
+        (PSX_SPU_FIFO_CAPACITY - psx_spu_fifo_count(spu)) / 2u :
+        psx_spu_fifo_count(spu) / 2u;
+    if (available_words == 0u) return true;
+    if (available_words > dma->spu_request_block_words_remaining)
+        available_words = dma->spu_request_block_words_remaining;
+
+    step = (control & 2u) != 0u ? -4 : 4;
+    for (uint32_t i = 0u; i < available_words; ++i) {
+        if (ram_to_spu) {
+            uint32_t data;
+            if (!psx_memory_read32(memory, channel->madr, &data) ||
+                !psx_spu_write16(spu, PSX_SPU_BASE_ADDR +
+                                 PSX_SPU_TRANSFER_DATA_OFFSET,
+                                 (uint16_t)data) ||
+                !psx_spu_write16(spu, PSX_SPU_BASE_ADDR +
+                                 PSX_SPU_TRANSFER_DATA_OFFSET,
+                                 (uint16_t)(data >> 16u)))
+                return false;
+        } else {
+            uint16_t low, high;
+            uint32_t data;
+            if (!psx_spu_read16(spu, PSX_SPU_BASE_ADDR +
+                                PSX_SPU_TRANSFER_DATA_OFFSET, &low) ||
+                !psx_spu_read16(spu, PSX_SPU_BASE_ADDR +
+                                PSX_SPU_TRANSFER_DATA_OFFSET, &high))
+                return false;
+            data = (uint32_t)low | ((uint32_t)high << 16u);
+            if (!psx_memory_write32(memory, channel->madr, data))
+                return false;
+        }
+        ++dma->data_words_transferred;
+        ++dma->request_words_transferred;
+        channel->madr = (uint32_t)(channel->madr + step) & 0x00fffffcu;
+        --dma->spu_request_block_words_remaining;
+    }
+
+    if (dma->spu_request_block_words_remaining == 0u) {
+        --block_count;
+        dma->spu_request_block_words_remaining = 0u;
+        channel->bcr = (channel->bcr & 0x0000ffffu) |
+                       ((block_count & 0xffffu) << 16u);
+        if (block_count == 0u) {
+            *completed = true;
+            return psx_dma_complete_channel(dma, 4u);
+        }
+    }
+    return true;
+}
 
 /* DICR master interrupt output: force bit 15, or master enable combined
  * with at least one enabled channel completion flag. */
