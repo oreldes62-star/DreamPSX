@@ -836,6 +836,42 @@ int main(void)
         assert(event.payload_words == 2u);
     }
 
+    /* Request-mode SPU DMA is now dispatched by the shared bus arbiter.
+     * A 32-word block fills one 16-word FIFO slice, yields, then resumes
+     * after the next bus transaction services the full FIFO. */
+    {
+        uint32_t value;
+        for (uint32_t i = 0u; i < 32u; ++i)
+            assert(psx_bus_write32(&machine.bus, 0x1800u + i * 4u,
+                                   0xa5000000u + i));
+        assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0100u));
+        assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_CONTROL_OFFSET, 0x0020u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x40u,
+                               0x1800u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x44u,
+                               0x00010020u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x48u,
+                               0x11000201u));
+        assert(machine.dma.channel[4].madr == 0x1840u);
+        assert(machine.dma.spu_request_block_words_remaining == 16u);
+        assert(psx_spu_fifo_count(&machine.spu) == PSX_SPU_FIFO_CAPACITY);
+        /* Any subsequent bus transaction re-enters arbitration. */
+        assert(psx_bus_read32(&machine.bus, 0x1800u, &value));
+        assert(value == 0xa5000000u);
+        assert(machine.dma.channel[4].madr == 0x1880u);
+        assert(machine.dma.spu_request_block_words_remaining == 0u);
+        assert((machine.dma.channel[4].chcr & (1u << 24u)) == 0u);
+        assert((machine.dma.dicr & (1u << 28u)) != 0u);
+        assert(machine.spu.ram[0x800u] == 0x00u);
+        assert(machine.spu.ram[0x801u] == 0x00u);
+        assert(machine.spu.ram[0x802u] == 0x05u);
+        assert(machine.spu.ram[0x803u] == 0xa5u);
+        assert(machine.spu.ram[0x87eu] == 0x1fu);
+        assert(machine.spu.ram[0x87fu] == 0xa5u);
+    }
+
     free(gpu_vram);
     free(bios);
     free(ram);
