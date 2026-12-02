@@ -39,6 +39,7 @@
 #define PSX_SPU_REVERB_MASTER_ENABLE 0x0080u
 #define PSX_SPU_REVERB_BUFFER_END_ADDRESS 0x7fffeu
 #define PSX_SPU_REVERB_ADDRESS_UNIT_BYTES 8u
+#define PSX_SPU_REVERB_FIR_TAPS 39u
 #define PSX_SPU_REVERB_CONFIG_DAPF1_OFFSET 0x1c0u
 #define PSX_SPU_REVERB_CONFIG_DAPF2_OFFSET 0x1c2u
 #define PSX_SPU_REVERB_CONFIG_VIIR_OFFSET 0x1c4u
@@ -124,6 +125,12 @@ typedef struct {
     uint32_t reverb_buffer_address;
     uint32_t active_voices;
     bool reverb_sample_phase;
+    int16_t reverb_input_history_left[PSX_SPU_REVERB_FIR_TAPS];
+    int16_t reverb_input_history_right[PSX_SPU_REVERB_FIR_TAPS];
+    int16_t reverb_output_history_left[PSX_SPU_REVERB_FIR_TAPS];
+    int16_t reverb_output_history_right[PSX_SPU_REVERB_FIR_TAPS];
+    uint8_t reverb_input_history_index;
+    uint8_t reverb_output_history_index;
     uint16_t control;
     PsxSpuVolumeSweep master_volume_sweep_left;
     PsxSpuVolumeSweep master_volume_sweep_right;
