@@ -39,10 +39,9 @@ FIFO timing.
 
 ## Hardware-sized FIFO service block
 
-- Added `psx_spu_fifo_service_block` as a bounded eight-halfword service
-  primitive. In DMA-write mode it drains one block when at least eight entries
-  are queued; in DMA-read mode it fills one block when at least eight slots are
-  free (FIFO occupancy at most 24).
+- Added `psx_spu_fifo_service_block` as a bounded full-buffer service
+  primitive. The transfer buffer is 16 32-bit words (32 halfwords): DMA-write
+  drains a complete full buffer; DMA-read fills a completely empty buffer.
 - This follows the documented ares SPU FIFO block behavior. It remains a
   caller-driven primitive: the machine scheduler still needs to call it at an
   appropriate SPU cadence, and channel-4 SyncMode 1 still needs pause/resume
@@ -62,3 +61,14 @@ FIFO timing.
 - Request timing between blocks is still not modeled; the documented SPU
   re-request delay must be added to the emulated scheduler before claiming
   cycle-accurate request-mode DMA.
+
+
+## SPUSTAT DREQ bit correction
+
+- SPUSTAT bit 7 mirrors SPUCNT bit 5; it is not the direction-specific FIFO
+  request signal.
+- SPUSTAT bit 8 reports DMA-write request and bit 9 reports DMA-read request.
+  The implementation and tests now keep these outputs separate.
+- The current request-level thresholds remain a simplified FIFO model. The
+  inter-block re-request delay (roughly 940–1165 SPU clocks in the PSX-SPX
+  reference) is not yet scheduled, so this is not cycle-accurate DMA pacing.
