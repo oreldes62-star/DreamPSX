@@ -724,7 +724,7 @@ int main(void)
         assert(spu_dma.channel[4].bcr == 1u);
         assert((spu_dma.channel[4].chcr & (1u << 24u)) != 0u);
         assert(spu_dma.manual_words_transferred == 2u);
-        assert(spu.ram[0x400u] == 0x04u && spu.ram[0x408u] == 0x14u);
+        assert(spu.ram[0x400u] == 0x04u && spu.ram[0x404u] == 0x14u);
 
         assert(psx_dma_execute_spu_manual_window(&spu_dma, &spu_memory,
                                                   &spu, &completed));
