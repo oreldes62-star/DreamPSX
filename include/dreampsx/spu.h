@@ -35,6 +35,10 @@
 #define PSX_SPU_REVERB_OUTPUT_VOLUME_RIGHT_OFFSET 0x086u
 #define PSX_SPU_REVERB_ENABLE_LOW_OFFSET 0x198u
 #define PSX_SPU_REVERB_ENABLE_HIGH_OFFSET 0x19au
+#define PSX_SPU_PITCH_MOD_LOW_OFFSET 0x190u
+#define PSX_SPU_PITCH_MOD_HIGH_OFFSET 0x192u
+#define PSX_SPU_NOISE_ENABLE_LOW_OFFSET 0x194u
+#define PSX_SPU_NOISE_ENABLE_HIGH_OFFSET 0x196u
 #define PSX_SPU_REVERB_WORK_AREA_START_OFFSET 0x1a2u
 #define PSX_SPU_REVERB_MASTER_ENABLE 0x0080u
 #define PSX_SPU_REVERB_BUFFER_END_ADDRESS 0x7fffeu
@@ -124,6 +128,8 @@ typedef struct {
     uint32_t transfer_address;
     uint32_t reverb_buffer_address;
     uint32_t active_voices;
+    int32_t noise_timer;
+    uint16_t noise_level;
     bool reverb_sample_phase;
     int16_t reverb_input_history_left[PSX_SPU_REVERB_FIR_TAPS];
     int16_t reverb_input_history_right[PSX_SPU_REVERB_FIR_TAPS];
@@ -171,6 +177,7 @@ bool psx_spu_voice_envelope_tick(PsxSpu *spu, unsigned voice_index,
                                  uint16_t *level);
 bool psx_spu_volume_sweep_tick(uint16_t control,
                                PsxSpuVolumeSweep *sweep);
+bool psx_spu_noise_tick(PsxSpu *spu, int16_t *sample);
 bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right);
 int16_t psx_spu_reverb_saturate(int32_t value);
 int32_t psx_spu_reverb_multiply_q15(int16_t lhs, int16_t rhs);
