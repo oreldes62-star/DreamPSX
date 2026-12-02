@@ -857,7 +857,9 @@ int main(void)
         assert(machine.dma.channel[4].madr == 0x1840u);
         assert(machine.dma.spu_request_block_words_remaining == 16u);
         assert(psx_spu_fifo_count(&machine.spu) == PSX_SPU_FIFO_CAPACITY);
-        /* Any subsequent bus transaction re-enters arbitration. */
+        /* Shared-clock advancement re-enters arbitration and resumes
+         * the channel after servicing its full FIFO block. */
+        assert(psx_bus_advance_dma_cycles(&machine.bus, 1u));
         assert(psx_bus_read32(&machine.bus, 0x1800u, &value));
         assert(value == 0xa5000000u);
         assert(machine.dma.channel[4].madr == 0x1880u);
