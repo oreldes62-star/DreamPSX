@@ -726,10 +726,8 @@ bool psx_dma_irq_output(const PsxDmaController *dma)
 }
 
 
-/* Channel 4 transfers 32-bit DMA words through the SPU's 16-bit data port.
- * SPUCNT mode 2 accepts RAM-to-SPU writes; mode 3 supplies SPU-to-RAM reads.
- * FIFO pacing and request-mode DREQ are intentionally deferred.
- */
+/* Channel 4 manual transfers feed/drain the SPU FIFO one 32-bit payload word
+ * at a time. Request-mode DREQ and asynchronous pacing remain separate work. */
 bool psx_dma_execute_spu_manual_window(PsxDmaController *dma,
                                        PsxMemory *memory, PsxSpu *spu,
                                        bool *completed)
@@ -766,18 +764,24 @@ bool psx_dma_execute_spu_manual_window(PsxDmaController *dma,
     for (uint32_t i = 0u; i < count; ++i) {
         if (ram_to_spu) {
             uint32_t data;
+            size_t serviced = 0u;
             if (!psx_memory_read32(memory, channel->madr, &data) ||
                 !psx_spu_write16(spu, PSX_SPU_BASE_ADDR +
                                  PSX_SPU_TRANSFER_DATA_OFFSET,
                                  (uint16_t)data) ||
                 !psx_spu_write16(spu, PSX_SPU_BASE_ADDR +
                                  PSX_SPU_TRANSFER_DATA_OFFSET,
-                                 (uint16_t)(data >> 16u)))
+                                 (uint16_t)(data >> 16u)) ||
+                !psx_spu_fifo_service(spu, 2u, &serviced) ||
+                serviced != 2u)
                 return false;
         } else {
             uint16_t low, high;
             uint32_t data;
-            if (!psx_spu_read16(spu, PSX_SPU_BASE_ADDR +
+            size_t serviced = 0u;
+            if (!psx_spu_fifo_service(spu, 2u, &serviced) ||
+                serviced != 2u ||
+                !psx_spu_read16(spu, PSX_SPU_BASE_ADDR +
                                 PSX_SPU_TRANSFER_DATA_OFFSET, &low) ||
                 !psx_spu_read16(spu, PSX_SPU_BASE_ADDR +
                                 PSX_SPU_TRANSFER_DATA_OFFSET, &high))
