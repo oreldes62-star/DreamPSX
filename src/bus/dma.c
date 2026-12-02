@@ -730,16 +730,18 @@ bool psx_dma_irq_output(const PsxDmaController *dma)
  * SPUCNT mode 2 accepts RAM-to-SPU writes; mode 3 supplies SPU-to-RAM reads.
  * FIFO pacing and request-mode DREQ are intentionally deferred.
  */
-bool psx_dma_execute_spu_manual(PsxDmaController *dma, PsxMemory *memory,
-                                PsxSpu *spu)
+bool psx_dma_execute_spu_manual_window(PsxDmaController *dma,
+                                       PsxMemory *memory, PsxSpu *spu,
+                                       bool *completed)
 {
     PsxDmaChannel *channel;
-    uint32_t control, words, address;
+    uint32_t control, remaining, window, count;
     bool ram_to_spu;
     int32_t step;
 
+    if (completed) *completed = false;
     if (!dma || !dma->initialized || !memory || !memory->initialized ||
-        !spu || !spu->initialized)
+        !spu || !spu->initialized || !completed)
         return false;
     channel = &dma->channel[4];
     control = channel->chcr;
@@ -747,50 +749,63 @@ bool psx_dma_execute_spu_manual(PsxDmaController *dma, PsxMemory *memory,
         (control & (1u << 28u)) == 0u ||
         ((control >> 9u) & 3u) != 0u ||
         !psx_dma_channel_enabled(dma, 4u))
-        return true;
+        return false;
 
     ram_to_spu = (control & 1u) != 0u;
     if ((spu->control & 0x0030u) !=
         (ram_to_spu ? 0x0020u : 0x0030u))
         return false;
 
-    words = channel->bcr & 0xffffu;
-    if (words == 0u) words = 0x10000u;
-    address = channel->madr & 0x00fffffcu;
+    remaining = channel->bcr & 0xffffu;
+    if (remaining == 0u) remaining = 0x10000u;
+    window = psx_dma_chopping_enabled(control) ?
+        psx_dma_chopping_dma_window(control) : 0x10000u;
+    count = remaining < window ? remaining : window;
     step = (control & 2u) != 0u ? -4 : 4;
-    for (uint32_t i = 0u; i < words; ++i) {
+
+    for (uint32_t i = 0u; i < count; ++i) {
         if (ram_to_spu) {
             uint32_t data;
-            if (!psx_memory_read32(memory, address, &data) ||
+            if (!psx_memory_read32(memory, channel->madr, &data) ||
                 !psx_spu_write16(spu, PSX_SPU_BASE_ADDR +
                                  PSX_SPU_TRANSFER_DATA_OFFSET,
                                  (uint16_t)data) ||
                 !psx_spu_write16(spu, PSX_SPU_BASE_ADDR +
                                  PSX_SPU_TRANSFER_DATA_OFFSET,
-                                 (uint16_t)(data >> 16u))) {
-                channel->madr = address;
+                                 (uint16_t)(data >> 16u)))
                 return false;
-            }
         } else {
             uint16_t low, high;
             uint32_t data;
             if (!psx_spu_read16(spu, PSX_SPU_BASE_ADDR +
                                 PSX_SPU_TRANSFER_DATA_OFFSET, &low) ||
                 !psx_spu_read16(spu, PSX_SPU_BASE_ADDR +
-                                PSX_SPU_TRANSFER_DATA_OFFSET, &high)) {
-                channel->madr = address;
+                                PSX_SPU_TRANSFER_DATA_OFFSET, &high))
                 return false;
-            }
             data = (uint32_t)low | ((uint32_t)high << 16u);
-            if (!psx_memory_write32(memory, address, data)) {
-                channel->madr = address;
+            if (!psx_memory_write32(memory, channel->madr, data))
                 return false;
-            }
         }
         ++dma->data_words_transferred;
-        address = (uint32_t)(address + step) & 0x00fffffcu;
+        ++dma->manual_words_transferred;
+        channel->madr = (uint32_t)(channel->madr + step) & 0x00fffffcu;
+        --remaining;
+        channel->bcr = (channel->bcr & 0xffff0000u) |
+                       (remaining & 0xffffu);
     }
-    channel->madr = address;
-    channel->bcr &= 0xffff0000u;
-    return psx_dma_complete_channel(dma, 4u);
+
+    if (remaining == 0u) {
+        *completed = true;
+        return psx_dma_complete_channel(dma, 4u);
+    }
+    return true;
+}
+
+/* Non-chopped manual transfers use the same endpoint with a full-size window. */
+bool psx_dma_execute_spu_manual(PsxDmaController *dma, PsxMemory *memory,
+                                PsxSpu *spu)
+{
+    bool completed = false;
+    return psx_dma_execute_spu_manual_window(dma, memory, spu, &completed) &&
+           completed;
 }
