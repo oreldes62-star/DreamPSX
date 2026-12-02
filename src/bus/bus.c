@@ -253,7 +253,7 @@ static bool bus_try_dma(PsxBus *bus)
     selected = psx_dma_select_channel(bus->dma,
                                       psx_dma_queued_mask(bus->dma));
     /* Only endpoints implemented in this build may claim the DMA bus. */
-    if (selected != 2 && selected != 3) return true;
+    if (selected != 2 && selected != 3 && selected != 6) return true;
     channel = (unsigned)selected;
     if (psx_dma_begin_channel(bus->dma) != selected) return true;
 
@@ -265,6 +265,9 @@ static bool bus_try_dma(PsxBus *bus)
     if (channel == 3u) {
         transfer_ok = sync_mode == 0u &&
             psx_dma_execute_cdrom(bus->dma, bus->memory, bus->cdrom);
+    } else if (channel == 6u) {
+        transfer_ok = sync_mode == 0u &&
+            psx_dma_execute_otc(bus->dma, bus->memory);
     } else if (sync_mode == 0u &&
                psx_dma_chopping_enabled(control)) {
         bool completed = false;
