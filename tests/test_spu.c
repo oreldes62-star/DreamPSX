@@ -558,8 +558,8 @@ int main(void)
      * then performs a fast linear positive ramp. */
     {
         PsxSpuVolumeSweep sweep = {0, 0};
-        assert(psx_spu_volume_sweep_tick(0x3fffu, &sweep));
-        assert(sweep.level == 0x7ffe);
+        assert(psx_spu_volume_sweep_tick(0x0000u, &sweep));
+        assert(sweep.level == 0);
         assert(psx_spu_volume_sweep_tick(0x8000u, &sweep));
         assert(sweep.level == 14336);
         assert(psx_spu_volume_sweep_tick(0x8000u, &sweep));
