@@ -689,8 +689,8 @@ int main(void)
                 voice->decoded_samples[sample] = -2000;
             voice->sample_index = 0u;
         }
-        /* Four positive samples fill the interpolation window; four
-         * negative samples then drive the opposite saturation limit. */
+        /* Positive samples fill the interpolation window; five further
+         * frames flush them before the negative peak is checked. */
         for (unsigned frame = 0u; frame < 4u; ++frame)
             assert(psx_spu_mix_sample(&spu, &mixed_left, &mixed_right));
         assert(mixed_left == 32767);
@@ -705,7 +705,7 @@ int main(void)
         assert(mixed_right == -32768);
         assert(psx_spu_active_voice_mask(&spu) == 0x00ffffffu);
         for (unsigned i = 0u; i < PSX_SPU_VOICE_COUNT; ++i)
-            assert(spu.voices[i].sample_index == 2u);
+            assert(spu.voices[i].sample_index == 10u);
         psx_spu_reset(&spu);
     }
 
