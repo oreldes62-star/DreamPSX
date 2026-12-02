@@ -953,6 +953,25 @@ static uint16_t map_dreamcast_controller(const cont_state_t *state)
     return buttons;
 }
 
+/* KallistiOS reports joystick axes as signed values (-128..127).
+ * DualShock axes are unsigned, centered at 0x80. Clamp defensively so
+ * third-party controllers with out-of-range reports cannot wrap.
+ */
+static uint8_t map_dreamcast_axis(int axis)
+{
+    int value = axis + 128;
+    if (value < 0) value = 0;
+    if (value > 255) value = 255;
+    return (uint8_t)value;
+}
+
+static void set_neutral_dualshock_input(void)
+{
+    psx_sio0_set_buttons(&psx_machine.sio, 0xffffu);
+    psx_sio0_set_analog_state(&psx_machine.sio, true,
+                              0x80u, 0x80u, 0x80u, 0x80u);
+}
+
 static bool update_demo_controller(maple_device_t **controller,
                                    unsigned *cursor_x, unsigned *cursor_y)
 {
@@ -963,18 +982,25 @@ static bool update_demo_controller(maple_device_t **controller,
     if (!*controller)
         *controller = maple_enum_type(0u, MAPLE_FUNC_CONTROLLER);
     if (!*controller) {
-        psx_sio0_set_buttons(&psx_machine.sio, 0xffffu);
+        set_neutral_dualshock_input();
         return true;
     }
     state = (cont_state_t *)maple_dev_status(*controller);
     if (!state) {
         *controller = NULL;
-        psx_sio0_set_buttons(&psx_machine.sio, 0xffffu);
+        set_neutral_dualshock_input();
         return true;
     }
 
     psx_sio0_set_buttons(&psx_machine.sio,
                          map_dreamcast_controller(state));
+    /* Dreamcast has one physical stick: map it to the DualShock left stick.
+     * Keep the right stick centered; analog triggers remain mapped to L2/R2.
+     */
+    psx_sio0_set_analog_state(&psx_machine.sio, true,
+                              0x80u, 0x80u,
+                              map_dreamcast_axis(state->joyx),
+                              map_dreamcast_axis(state->joyy));
 
     next_x = *cursor_x;
     next_y = *cursor_y;
