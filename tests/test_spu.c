@@ -937,6 +937,7 @@ int main(void)
                 delayed_right = output_right;
             }
         }
+        fprintf(stderr, "FIR delay L=%d R=%d steady L=%d R=%d\\n", delayed_left, delayed_right, output_left, output_right);
         assert(delayed_left > 1900 && delayed_left < 2100);
         assert(delayed_right > 2900 && delayed_right < 3100);
         assert(output_left > 1900 && output_left < 2100);
