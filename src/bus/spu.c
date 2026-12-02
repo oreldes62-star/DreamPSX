@@ -42,6 +42,42 @@ void psx_spu_reset(PsxSpu *spu)
     spu->reverb_buffer_address = 0u;
     spu->active_voices = 0u;
     spu->control = 0u;
+    memset(spu->fifo, 0, sizeof(spu->fifo));
+    spu->fifo_read_index = 0u;
+    spu->fifo_write_index = 0u;
+    spu->fifo_count = 0u;
+}
+
+bool psx_spu_fifo_push(PsxSpu *spu, uint16_t value)
+{
+    if (!spu || !spu->initialized || spu->fifo_count >= PSX_SPU_FIFO_CAPACITY)
+        return false;
+    spu->fifo[spu->fifo_write_index] = value;
+    spu->fifo_write_index = (uint8_t)((spu->fifo_write_index + 1u) % PSX_SPU_FIFO_CAPACITY);
+    ++spu->fifo_count;
+    return true;
+}
+
+bool psx_spu_fifo_pop(PsxSpu *spu, uint16_t *value)
+{
+    if (!spu || !spu->initialized || !value || spu->fifo_count == 0u)
+        return false;
+    *value = spu->fifo[spu->fifo_read_index];
+    spu->fifo_read_index = (uint8_t)((spu->fifo_read_index + 1u) % PSX_SPU_FIFO_CAPACITY);
+    --spu->fifo_count;
+    return true;
+}
+
+uint8_t psx_spu_fifo_count(const PsxSpu *spu)
+{
+    return spu && spu->initialized ? spu->fifo_count : 0u;
+}
+
+bool psx_spu_fifo_dma_request(const PsxSpu *spu, bool ram_to_spu)
+{
+    if (!spu || !spu->initialized) return false;
+    return ram_to_spu ? spu->fifo_count <= PSX_SPU_FIFO_REQUEST_LEVEL :
+                        spu->fifo_count >= PSX_SPU_FIFO_REQUEST_LEVEL;
 }
 
 bool psx_spu_read16(PsxSpu *spu, uint32_t address, uint16_t *value)
