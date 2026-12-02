@@ -138,11 +138,14 @@ bool psx_spu_read16(PsxSpu *spu, uint32_t address, uint16_t *value)
         const unsigned transfer_mode = (spu->control >> 4u) & 3u;
         uint16_t status = (uint16_t)(spu->control &
                                      PSX_SPU_STATUS_MODE_MASK);
-        /* SPUSTAT bit 7 reflects the FIFO request condition in DMA modes.
-         * The busy and IRQ status bits remain outside this FIFO milestone. */
-        if ((transfer_mode == 2u || transfer_mode == 3u) &&
-            psx_spu_fifo_dma_request(spu, transfer_mode == 2u))
+        /* SPUSTAT bit 7 mirrors SPUCNT bit 5. The direction-specific
+         * request outputs are separate bits 8 (DMA write) and 9 (DMA read). */
+        if ((spu->control & 0x0020u) != 0u)
             status |= PSX_SPU_STATUS_DMA_REQUEST;
+        if (transfer_mode == 2u && psx_spu_fifo_dma_request(spu, true))
+            status |= PSX_SPU_STATUS_DMA_WRITE_REQUEST;
+        if (transfer_mode == 3u && psx_spu_fifo_dma_request(spu, false))
+            status |= PSX_SPU_STATUS_DMA_READ_REQUEST;
         *value = status;
         return true;
     }
@@ -758,13 +761,11 @@ bool psx_spu_fifo_service_block(PsxSpu *spu, size_t *words_transferred)
 
     transfer_mode = (spu->control >> 4u) & 3u;
     if (transfer_mode == 2u) {
-        /* DMA-write mode commits one eight-halfword block once available. */
-        if (spu->fifo_count < PSX_SPU_FIFO_BLOCK_WORDS)
+        /* The SPU transfer buffer holds 16 32-bit words (32 halfwords). */
+        if (spu->fifo_count < PSX_SPU_FIFO_CAPACITY)
             return true;
     } else if (transfer_mode == 3u) {
-        /* DMA-read mode preloads one block while at least eight slots remain. */
-        if (spu->fifo_count >
-            PSX_SPU_FIFO_CAPACITY - PSX_SPU_FIFO_BLOCK_WORDS)
+        if (spu->fifo_count != 0u)
             return true;
     } else {
         return false;
