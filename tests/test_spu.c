@@ -570,10 +570,12 @@ int main(void)
 
         assert(psx_spu_volume_sweep_tick(0x4000u, &sweep));
         assert(sweep.level == INT16_MIN);
-        assert(psx_spu_volume_sweep_tick(0xa000u, &sweep));
-        assert(sweep.level == INT16_MIN + 16384);
-        assert(psx_spu_volume_sweep_tick(0xa000u, &sweep));
-        assert(sweep.level == INT16_MIN + 32768);
+        assert(psx_spu_volume_sweep_tick(0xb000u, &sweep));
+        assert(sweep.level == -18432);
+        assert(psx_spu_volume_sweep_tick(0xb000u, &sweep));
+        assert(sweep.level == -4096);
+        assert(psx_spu_volume_sweep_tick(0xb000u, &sweep));
+        assert(sweep.level == 0);
     }
 
     /* Per-voice sweep state advances even when the voice is not keyed on. */
