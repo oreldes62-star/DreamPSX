@@ -140,8 +140,8 @@ bool psx_spu_fifo_dma_request(const PsxSpu *spu, bool ram_to_spu);
  * supplies the service cadence; this routine does not advance emulated time. */
 bool psx_spu_fifo_service(PsxSpu *spu, size_t max_words,
                           size_t *words_transferred);
-/* Service one hardware-sized eight-halfword FIFO block when its watermark
- * permits it; the caller determines the SPU clock cadence. */
+/* Service one hardware-sized 16-word (32-halfword) SPU transfer block
+ * when its FIFO watermark permits it; caller supplies the SPU clock cadence. */
 bool psx_spu_fifo_service_block(PsxSpu *spu, size_t *words_transferred);
 uint32_t psx_spu_active_voice_mask(const PsxSpu *spu);
 bool psx_spu_voice_next_sample(PsxSpu *spu, unsigned voice_index,
