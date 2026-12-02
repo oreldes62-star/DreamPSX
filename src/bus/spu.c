@@ -42,6 +42,16 @@ void psx_spu_reset(PsxSpu *spu)
     spu->reverb_buffer_address = 0u;
     spu->active_voices = 0u;
     spu->reverb_sample_phase = false;
+    memset(spu->reverb_input_history_left, 0,
+           sizeof(spu->reverb_input_history_left));
+    memset(spu->reverb_input_history_right, 0,
+           sizeof(spu->reverb_input_history_right));
+    memset(spu->reverb_output_history_left, 0,
+           sizeof(spu->reverb_output_history_left));
+    memset(spu->reverb_output_history_right, 0,
+           sizeof(spu->reverb_output_history_right));
+    spu->reverb_input_history_index = 0u;
+    spu->reverb_output_history_index = 0u;
     spu->control = 0u;
     memset(spu->fifo, 0, sizeof(spu->fifo));
     spu->fifo_read_index = 0u;
@@ -609,12 +619,45 @@ static int16_t clamp_audio_sample(int64_t sample)
     return (int16_t)sample;
 }
 
+static const int16_t reverb_fir_coefficients[PSX_SPU_REVERB_FIR_TAPS] = {
+    -1, 0, 2, 0, -10, 0, 35, 0, -103, 0, 266, 0, -616, 0,
+    1332, 0, -2960, 0, 10246, 16384, 10246, 0, -2960, 0,
+    1332, 0, -616, 0, 266, 0, -103, 0, 35, 0, -10, 0, 2, 0, -1
+};
+
+static int16_t reverb_fir_push(int16_t history[PSX_SPU_REVERB_FIR_TAPS],
+                               uint8_t *write_index, int16_t sample,
+                               unsigned gain)
+{
+    int64_t accumulator = 0;
+    uint8_t read_index;
+
+    history[*write_index] = sample;
+    *write_index = (uint8_t)((*write_index + 1u) %
+                             PSX_SPU_REVERB_FIR_TAPS);
+    read_index = *write_index;
+    for (unsigned tap = 0u; tap < PSX_SPU_REVERB_FIR_TAPS; ++tap) {
+        read_index = (uint8_t)(read_index == 0u ?
+            PSX_SPU_REVERB_FIR_TAPS - 1u : read_index - 1u);
+        accumulator += (int64_t)history[read_index] *
+                       reverb_fir_coefficients[tap];
+    }
+    accumulator = (accumulator * (int64_t)gain) / 0x8000;
+    if (accumulator > INT16_MAX) return INT16_MAX;
+    if (accumulator < INT16_MIN) return INT16_MIN;
+    return (int16_t)accumulator;
+}
+
 bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
 {
     int64_t mix_left = 0;
     int64_t mix_right = 0;
     int64_t reverb_input_left = 0;
     int64_t reverb_input_right = 0;
+    int16_t wet_left = 0;
+    int16_t wet_right = 0;
+    int16_t filtered_wet_left;
+    int16_t filtered_wet_right;
     bool produced = false;
 
     if (!spu || !spu->initialized || !left || !right)
@@ -628,7 +671,6 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
         int32_t volume_right;
         int64_t enveloped;
 
-        /* Volume sweeps run independently of Key-On/ADSR state. */
         (void)psx_spu_volume_sweep_tick(voice->volume_left,
                                         &voice->volume_sweep_left);
         (void)psx_spu_volume_sweep_tick(voice->volume_right,
@@ -659,23 +701,54 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
         produced = true;
     }
 
-    /* The hardware reverb engine runs at 22.05 kHz, half the 44.1 kHz
-     * voice mixer cadence. Its wet output is added before master volume. */
+    /* Both directions use the documented 39-tap half-band FIR. The input
+     * is low-pass filtered at 44.1 kHz then decimated to 22.05 kHz. */
     spu->reverb_sample_phase = !spu->reverb_sample_phase;
-    if (spu->reverb_sample_phase) {
-        int16_t wet_left = 0;
-        int16_t wet_right = 0;
-        (void)psx_spu_reverb_process(spu,
-            psx_spu_reverb_saturate((int32_t)reverb_input_left),
-            psx_spu_reverb_saturate((int32_t)reverb_input_right),
-            &wet_left, &wet_right);
-        mix_left += wet_left;
-        mix_right += wet_right;
-        if (wet_left != 0 || wet_right != 0)
-            produced = true;
+    {
+        const int16_t filtered_input_left = reverb_fir_push(
+            spu->reverb_input_history_left,
+            &spu->reverb_input_history_index,
+            psx_spu_reverb_saturate((int32_t)reverb_input_left), 1u);
+        /* Left and right histories share a write cursor. */
+        spu->reverb_input_history_index =
+            (uint8_t)((spu->reverb_input_history_index +
+                       PSX_SPU_REVERB_FIR_TAPS - 1u) %
+                      PSX_SPU_REVERB_FIR_TAPS);
+        const int16_t filtered_input_right = reverb_fir_push(
+            spu->reverb_input_history_right,
+            &spu->reverb_input_history_index,
+            psx_spu_reverb_saturate((int32_t)reverb_input_right), 1u);
+        spu->reverb_input_history_index =
+            (uint8_t)((spu->reverb_input_history_index + 1u) %
+                      PSX_SPU_REVERB_FIR_TAPS);
+
+        if (spu->reverb_sample_phase) {
+            (void)psx_spu_reverb_process(spu, filtered_input_left,
+                filtered_input_right, &wet_left, &wet_right);
+        }
     }
 
-    /* Main-volume sweeps also run once per output sample. */
+    /* Zero-stuff the 22.05 kHz wet stream and apply the same FIR as a
+     * 2x interpolator. The factor of two restores unity pass-band gain. */
+    filtered_wet_left = reverb_fir_push(spu->reverb_output_history_left,
+        &spu->reverb_output_history_index, wet_left,
+        spu->reverb_sample_phase ? 2u : 2u);
+    spu->reverb_output_history_index =
+        (uint8_t)((spu->reverb_output_history_index +
+                   PSX_SPU_REVERB_FIR_TAPS - 1u) %
+                  PSX_SPU_REVERB_FIR_TAPS);
+    filtered_wet_right = reverb_fir_push(spu->reverb_output_history_right,
+        &spu->reverb_output_history_index,
+        spu->reverb_sample_phase ? wet_right : 0, 2u);
+    spu->reverb_output_history_index =
+        (uint8_t)((spu->reverb_output_history_index + 1u) %
+                  PSX_SPU_REVERB_FIR_TAPS);
+
+    mix_left += filtered_wet_left;
+    mix_right += filtered_wet_right;
+    if (filtered_wet_left != 0 || filtered_wet_right != 0)
+        produced = true;
+
     (void)psx_spu_volume_sweep_tick(
         load_le16(&spu->registers[PSX_SPU_MASTER_VOLUME_LEFT_OFFSET]),
         &spu->master_volume_sweep_left);
@@ -688,7 +761,6 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
     *right = clamp_audio_sample(mix_right);
     return produced;
 }
-
 
 
 int16_t psx_spu_reverb_saturate(int32_t value)
