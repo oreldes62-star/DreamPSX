@@ -493,10 +493,12 @@ int main(void)
 
     /* First stereo mixer path: ADPCM sample * ADSR envelope * fixed L/R
      * voice volumes. The right channel is muted independently. */
+    assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+    assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
     {
         uint8_t mix_block[PSX_SPU_ADPCM_BLOCK_BYTES] = {0};
         mix_block[2] = 0x01u; /* first decoded sample = 4096 */
-        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x000u, 0x7fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x000u, 0x3fffu));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x002u, 0x0000u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x004u, 0x1000u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x006u, 0x0040u));
@@ -526,11 +528,13 @@ int main(void)
      * than wrap when their positive samples are summed. */
     {
         psx_spu_reset(&spu);
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
         spu.active_voices = 0x00000003u;
         for (unsigned i = 0u; i < 2u; ++i) {
             PsxSpuVoice *voice = &spu.voices[i];
-            voice->volume_left = 0x7fffu;
-            voice->volume_right = 0x7fffu;
+            voice->volume_left = 0x3fffu;
+            voice->volume_right = 0x3fffu;
             voice->pitch = 0x1000u;
             voice->envelope_level = PSX_SPU_ENVELOPE_MAX;
             voice->envelope_phase = PSX_SPU_ADSR_SUSTAIN;
@@ -551,6 +555,8 @@ int main(void)
      * negative peaks must saturate symmetrically without losing voices. */
     {
         psx_spu_reset(&spu);
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
         spu.active_voices = 0x00ffffffu;
         for (unsigned i = 0u; i < PSX_SPU_VOICE_COUNT; ++i) {
             PsxSpuVoice *voice = &spu.voices[i];
@@ -580,14 +586,17 @@ int main(void)
         psx_spu_reset(&spu);
     }
 
+    assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+    assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
+
     /* Fixed-size interleaved stereo PCM blocks: active voice samples are
      * mixed, and the remainder is explicitly zero-filled after voice end. */
     {
         uint8_t pcm_adpcm[PSX_SPU_ADPCM_BLOCK_BYTES] = {0};
         pcm_adpcm[1] = 0x01u; /* End-of-sound marker */
         pcm_adpcm[2] = 0x11u;
-        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x000u, 0x7fffu));
-        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x002u, 0x7fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x000u, 0x3fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x002u, 0x3fffu));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x004u, 0x1000u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x006u, 0x0050u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x008u, 0x000fu));
