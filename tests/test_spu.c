@@ -534,7 +534,7 @@ int main(void)
         mix_block[2] = 0x01u; /* first decoded sample = 4096 */
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x000u, 0x3fffu));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x002u, 0x0000u));
-        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x004u, 0u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x004u, 0x1000u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x006u, 0x0040u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x008u, 0x000fu));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x00au, 0x0000u));
@@ -548,6 +548,9 @@ int main(void)
         }
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
                                PSX_SPU_KEY_ON_LOW_OFFSET, 0x0001u));
+        assert(psx_spu_mix_sample(&spu, &mixed_left, &mixed_right));
+        /* The Gaussian filter has startup history; after one source-step
+         * the decoded positive samples emerge from its four-tap window. */
         assert(psx_spu_mix_sample(&spu, &mixed_left, &mixed_right));
         assert(mixed_left > 0);
         assert(mixed_right == 0);
