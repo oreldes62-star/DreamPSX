@@ -575,6 +575,40 @@ int main(void)
         assert(psx_dma_manual_words_transferred(&gpu_dma) == 3u);
     }
 
+    /* Channel 6 OTC constructs the descending ordering table used by
+     * PS1 renderers. The final node must contain the 24-bit end marker. */
+    {
+        PsxDmaController otc_dma = {0};
+        PsxMemory otc_memory = {0};
+        static uint8_t otc_ram[PSX_RAM_SIZE];
+        static uint8_t otc_bios[PSX_BIOS_SIZE];
+        uint32_t node = 0u;
+
+        assert(psx_dma_init(&otc_dma));
+        assert(psx_memory_init(&otc_memory, otc_ram, sizeof(otc_ram),
+                               otc_bios, sizeof(otc_bios)));
+        assert(psx_dma_write32(&otc_dma, PSX_DMA_DPCR_ADDR,
+                               otc_dma.dpcr | (1u << 27u)));
+        assert(psx_dma_write32(&otc_dma, PSX_DMA_BASE_ADDR + 0x60u,
+                               0x1200u));
+        assert(psx_dma_write32(&otc_dma, PSX_DMA_BASE_ADDR + 0x64u, 3u));
+        assert(psx_dma_write32(&otc_dma, PSX_DMA_BASE_ADDR + 0x68u,
+                               0x11000002u));
+        assert(psx_dma_execute_otc(&otc_dma, &otc_memory));
+
+        assert(psx_memory_read32(&otc_memory, 0x1200u, &node));
+        assert(node == 0x11fcu);
+        assert(psx_memory_read32(&otc_memory, 0x11fcu, &node));
+        assert(node == 0x11f8u);
+        assert(psx_memory_read32(&otc_memory, 0x11f8u, &node));
+        assert(node == 0x00ffffffu);
+        assert(otc_dma.channel[6].madr == 0x11f4u);
+        assert((otc_dma.channel[6].bcr & 0xffffu) == 0u);
+        assert((otc_dma.channel[6].chcr & (1u << 24u)) == 0u);
+        assert((otc_dma.dicr & (1u << 30u)) != 0u);
+        assert(psx_dma_data_words_transferred(&otc_dma) == 3u);
+    }
+
     puts("dma register tests passed");
     return 0;
 }
