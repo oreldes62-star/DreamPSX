@@ -41,3 +41,19 @@ A focused DMA test now exercises the endpoint independently of the machine bus:
 These checks complement the machine/bus integration tests.
 
 - SPU RAM cursor wrap at the 512 KiB boundary during a multiword DMA burst.
+
+## Chopping-window support
+
+Channel 4 manual DMA now also supports CHCR chopping windows. Each window
+moves up to the encoded power-of-two number of 32-bit payload words, advances
+MADR, updates the remaining BCR word count, and leaves CHCR active until the
+last window. The bus scheduler records the DMA/CPU window state using the
+shared chopping timing mechanism already used by the GPU channel.
+
+Focused tests cover a three-word transfer split into a two-word window and a
+one-word final window, including payload count and completion IRQ behavior.
+
+Request-mode SyncMode 1 is still deliberately not serviced for SPU: a proper
+implementation needs an SPU FIFO/DREQ model so DMA can pause and resume at
+hardware request boundaries. The current SPU transfer-data port accesses SPU
+RAM directly and does not yet expose FIFO occupancy or DREQ.
