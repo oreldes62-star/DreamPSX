@@ -652,14 +652,18 @@ int main(void)
             voice->envelope_level = PSX_SPU_ENVELOPE_MAX;
             voice->envelope_phase = PSX_SPU_ADSR_SUSTAIN;
             voice->block_valid = true;
-            voice->decoded_samples[0] = 28672;
+            for (unsigned sample = 0u; sample < 4u; ++sample)
+                voice->decoded_samples[sample] = 28672;
             voice->sample_index = 0u;
         }
-        assert(psx_spu_mix_sample(&spu, &mixed_left, &mixed_right));
+        /* Allow the four-tap interpolation history to fill before checking
+         * full-scale summation across simultaneous voices. */
+        for (unsigned frame = 0u; frame < 4u; ++frame)
+            assert(psx_spu_mix_sample(&spu, &mixed_left, &mixed_right));
         assert(mixed_left == 32767);
         assert(mixed_right == 32767);
-        assert(spu.voices[0].sample_index == 1u);
-        assert(spu.voices[1].sample_index == 1u);
+        assert(spu.voices[0].sample_index == 4u);
+        assert(spu.voices[1].sample_index == 4u);
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
                                PSX_SPU_KEY_OFF_LOW_OFFSET, 0x0003u));
     }
