@@ -724,3 +724,73 @@ bool psx_dma_irq_output(const PsxDmaController *dma)
            ((dma->dicr & (1u << 23u)) != 0u &&
             (flags & enables) != 0u);
 }
+
+
+/* Channel 4 transfers 32-bit DMA words through the SPU's 16-bit data port.
+ * SPUCNT mode 2 accepts RAM-to-SPU writes; mode 3 supplies SPU-to-RAM reads.
+ * FIFO pacing and request-mode DREQ are intentionally deferred.
+ */
+bool psx_dma_execute_spu_manual(PsxDmaController *dma, PsxMemory *memory,
+                                PsxSpu *spu)
+{
+    PsxDmaChannel *channel;
+    uint32_t control, words, address;
+    bool ram_to_spu;
+    int32_t step;
+
+    if (!dma || !dma->initialized || !memory || !memory->initialized ||
+        !spu || !spu->initialized)
+        return false;
+    channel = &dma->channel[4];
+    control = channel->chcr;
+    if ((control & (1u << 24u)) == 0u ||
+        (control & (1u << 28u)) == 0u ||
+        ((control >> 9u) & 3u) != 0u ||
+        !psx_dma_channel_enabled(dma, 4u))
+        return true;
+
+    ram_to_spu = (control & 1u) != 0u;
+    if ((spu->control & 0x0030u) !=
+        (ram_to_spu ? 0x0020u : 0x0030u))
+        return false;
+
+    words = channel->bcr & 0xffffu;
+    if (words == 0u) words = 0x10000u;
+    address = channel->madr & 0x00fffffcu;
+    step = (control & 2u) != 0u ? -4 : 4;
+    for (uint32_t i = 0u; i < words; ++i) {
+        if (ram_to_spu) {
+            uint32_t data;
+            if (!psx_memory_read32(memory, address, &data) ||
+                !psx_spu_write16(spu, PSX_SPU_BASE_ADDR +
+                                 PSX_SPU_TRANSFER_DATA_OFFSET,
+                                 (uint16_t)data) ||
+                !psx_spu_write16(spu, PSX_SPU_BASE_ADDR +
+                                 PSX_SPU_TRANSFER_DATA_OFFSET,
+                                 (uint16_t)(data >> 16u))) {
+                channel->madr = address;
+                return false;
+            }
+        } else {
+            uint16_t low, high;
+            uint32_t data;
+            if (!psx_spu_read16(spu, PSX_SPU_BASE_ADDR +
+                                PSX_SPU_TRANSFER_DATA_OFFSET, &low) ||
+                !psx_spu_read16(spu, PSX_SPU_BASE_ADDR +
+                                PSX_SPU_TRANSFER_DATA_OFFSET, &high)) {
+                channel->madr = address;
+                return false;
+            }
+            data = (uint32_t)low | ((uint32_t)high << 16u);
+            if (!psx_memory_write32(memory, address, data)) {
+                channel->madr = address;
+                return false;
+            }
+        }
+        ++dma->data_words_transferred;
+        address = (uint32_t)(address + step) & 0x00fffffcu;
+    }
+    channel->madr = address;
+    channel->bcr &= 0xffff0000u;
+    return psx_dma_complete_channel(dma, 4u);
+}
