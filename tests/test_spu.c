@@ -564,7 +564,11 @@ int main(void)
         assert(psx_spu_volume_sweep_tick(0x8000u, &sweep));
         assert(sweep.level == 14336);
         assert(psx_spu_volume_sweep_tick(0x8000u, &sweep));
+        assert(sweep.level == 14336); /* divider has not overflowed */
+        assert(psx_spu_volume_sweep_tick(0x8000u, &sweep));
         assert(sweep.level == 28672);
+        assert(psx_spu_volume_sweep_tick(0x8000u, &sweep));
+        assert(sweep.level == 28672); /* divider's low half */
         assert(psx_spu_volume_sweep_tick(0x8000u, &sweep));
         assert(sweep.level == INT16_MAX);
         assert(!psx_spu_volume_sweep_tick(0x8000u, NULL));
@@ -574,7 +578,11 @@ int main(void)
         assert(psx_spu_volume_sweep_tick(0xb000u, &sweep));
         assert(sweep.level == -18432);
         assert(psx_spu_volume_sweep_tick(0xb000u, &sweep));
+        assert(sweep.level == -18432); /* divider's low half */
+        assert(psx_spu_volume_sweep_tick(0xb000u, &sweep));
         assert(sweep.level == -4096);
+        assert(psx_spu_volume_sweep_tick(0xb000u, &sweep));
+        assert(sweep.level == -4096); /* divider's low half */
         assert(psx_spu_volume_sweep_tick(0xb000u, &sweep));
         assert(sweep.level == 0);
     }
@@ -584,7 +592,7 @@ int main(void)
         psx_spu_reset(&spu);
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x000u, 0x0000u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x000u, 0x8000u));
-        for (unsigned i = 0u; i < 3u; ++i)
+        for (unsigned i = 0u; i < 5u; ++i)
             assert(!psx_spu_mix_sample(&spu, &mixed_left, &mixed_right));
         assert(spu.voices[0].volume_sweep_left.level == INT16_MAX);
     }
