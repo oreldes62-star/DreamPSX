@@ -589,8 +589,8 @@ bool psx_spu_volume_sweep_tick(uint16_t control,
     if ((counter & 0x8000u) != 0u) {
         int32_t next = (int32_t)sweep->level + step;
         if (decreasing) {
-            if (negative_phase && next < 0) next = 0;
-            if (!negative_phase && next > 0) next = 0;
+            if (negative_phase && next > 0) next = 0;
+            if (!negative_phase && next < 0) next = 0;
         } else if (negative_phase) {
             if (next < INT16_MIN) next = INT16_MIN;
         } else if (next > INT16_MAX) {
