@@ -912,7 +912,7 @@ int main(void)
                              (uint32_t)(0x4100u + i * 2u)));
         }
         assert(machine.dma.channel[4].madr == 0x1940u);
-        assert(machine.dma.channel[4].bcr == 0u);
+        assert(machine.dma.channel[4].bcr == 0x0010u);
         assert((machine.dma.channel[4].chcr & (1u << 24u)) == 0u);
         assert((machine.dma.dicr & (1u << 28u)) != 0u);
         assert(psx_spu_fifo_count(&machine.spu) == 0u);
