@@ -6,6 +6,7 @@
 #include "dreampsx/memory.h"
 #include "dreampsx/gpu.h"
 #include "dreampsx/cdrom.h"
+#include "dreampsx/spu.h"
 
 #define PSX_DMA_BASE_ADDR 0x1f801080u
 #define PSX_DMA_DPCR_ADDR 0x1f8010f0u
@@ -118,6 +119,9 @@ bool psx_dma_execute_cdrom(PsxDmaController *dma, PsxMemory *memory,
                            PsxCdrom *cdrom);
 /* Execute channel-6 OTC mode: build a descending ordering table in RAM. */
 bool psx_dma_execute_otc(PsxDmaController *dma, PsxMemory *memory);
+/* Execute channel-4 manual DMA between RAM and SPU transfer-data port. */
+bool psx_dma_execute_spu_manual(PsxDmaController *dma, PsxMemory *memory,
+                                PsxSpu *spu);
 
 /* True when DICR's master interrupt condition is asserted. */
 bool psx_dma_irq_output(const PsxDmaController *dma);
