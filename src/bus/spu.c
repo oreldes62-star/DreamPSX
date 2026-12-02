@@ -625,22 +625,19 @@ static const int16_t reverb_fir_coefficients[PSX_SPU_REVERB_FIR_TAPS] = {
     1332, 0, -616, 0, 266, 0, -103, 0, 35, 0, -10, 0, 2, 0, -1
 };
 
-static int16_t reverb_fir_push(int16_t history[PSX_SPU_REVERB_FIR_TAPS],
-                               uint8_t *write_index, int16_t sample,
-                               unsigned gain)
+static int16_t reverb_fir_push(
+    int16_t history[PSX_SPU_REVERB_FIR_TAPS], uint8_t write_index,
+    int16_t sample, unsigned gain)
 {
     int64_t accumulator = 0;
-    uint8_t read_index;
+    uint8_t read_index = write_index;
 
-    history[*write_index] = sample;
-    *write_index = (uint8_t)((*write_index + 1u) %
-                             PSX_SPU_REVERB_FIR_TAPS);
-    read_index = *write_index;
+    history[write_index] = sample;
     for (unsigned tap = 0u; tap < PSX_SPU_REVERB_FIR_TAPS; ++tap) {
-        read_index = (uint8_t)(read_index == 0u ?
-            PSX_SPU_REVERB_FIR_TAPS - 1u : read_index - 1u);
         accumulator += (int64_t)history[read_index] *
                        reverb_fir_coefficients[tap];
+        read_index = (uint8_t)(read_index == 0u ?
+            PSX_SPU_REVERB_FIR_TAPS - 1u : read_index - 1u);
     }
     accumulator = (accumulator * (int64_t)gain) / 0x8000;
     if (accumulator > INT16_MAX) return INT16_MAX;
@@ -703,46 +700,34 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
 
     /* Both directions use the documented 39-tap half-band FIR. The input
      * is low-pass filtered at 44.1 kHz then decimated to 22.05 kHz. */
-    spu->reverb_sample_phase = !spu->reverb_sample_phase;
     {
+        const uint8_t input_index = spu->reverb_input_history_index;
+        const uint8_t output_index = spu->reverb_output_history_index;
+        spu->reverb_sample_phase = !spu->reverb_sample_phase;
+
         const int16_t filtered_input_left = reverb_fir_push(
-            spu->reverb_input_history_left,
-            &spu->reverb_input_history_index,
+            spu->reverb_input_history_left, input_index,
             psx_spu_reverb_saturate((int32_t)reverb_input_left), 1u);
-        /* Left and right histories share a write cursor. */
-        spu->reverb_input_history_index =
-            (uint8_t)((spu->reverb_input_history_index +
-                       PSX_SPU_REVERB_FIR_TAPS - 1u) %
-                      PSX_SPU_REVERB_FIR_TAPS);
         const int16_t filtered_input_right = reverb_fir_push(
-            spu->reverb_input_history_right,
-            &spu->reverb_input_history_index,
+            spu->reverb_input_history_right, input_index,
             psx_spu_reverb_saturate((int32_t)reverb_input_right), 1u);
-        spu->reverb_input_history_index =
-            (uint8_t)((spu->reverb_input_history_index + 1u) %
-                      PSX_SPU_REVERB_FIR_TAPS);
+        spu->reverb_input_history_index = (uint8_t)(
+            (input_index + 1u) % PSX_SPU_REVERB_FIR_TAPS);
 
         if (spu->reverb_sample_phase) {
             (void)psx_spu_reverb_process(spu, filtered_input_left,
                 filtered_input_right, &wet_left, &wet_right);
         }
-    }
 
-    /* Zero-stuff the 22.05 kHz wet stream and apply the same FIR as a
-     * 2x interpolator. The factor of two restores unity pass-band gain. */
-    filtered_wet_left = reverb_fir_push(spu->reverb_output_history_left,
-        &spu->reverb_output_history_index, wet_left,
-        spu->reverb_sample_phase ? 2u : 2u);
-    spu->reverb_output_history_index =
-        (uint8_t)((spu->reverb_output_history_index +
-                   PSX_SPU_REVERB_FIR_TAPS - 1u) %
-                  PSX_SPU_REVERB_FIR_TAPS);
-    filtered_wet_right = reverb_fir_push(spu->reverb_output_history_right,
-        &spu->reverb_output_history_index,
-        spu->reverb_sample_phase ? wet_right : 0, 2u);
-    spu->reverb_output_history_index =
-        (uint8_t)((spu->reverb_output_history_index + 1u) %
-                  PSX_SPU_REVERB_FIR_TAPS);
+        /* Zero-stuff the 22.05 kHz wet stream and apply the same FIR as a
+         * 2x interpolator. The factor of two restores unity pass-band gain. */
+        filtered_wet_left = reverb_fir_push(
+            spu->reverb_output_history_left, output_index, wet_left, 2u);
+        filtered_wet_right = reverb_fir_push(
+            spu->reverb_output_history_right, output_index, wet_right, 2u);
+        spu->reverb_output_history_index = (uint8_t)(
+            (output_index + 1u) % PSX_SPU_REVERB_FIR_TAPS);
+    }
 
     mix_left += filtered_wet_left;
     mix_right += filtered_wet_right;
