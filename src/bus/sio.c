@@ -101,7 +101,8 @@ static uint8_t sio0_exchange(PsxSio0 *sio, uint8_t sent)
         switch (sio->protocol_phase) {
         case 1u: /* Command */
             if (sent == 0x42u) {
-                received = 0x41u; /* Digital pad, one following halfword. */
+                received = sio->analog_mode ? 0x73u : 0x41u;
+                /* DualShock analog ID advertises three following halfwords. */
                 sio->protocol_phase = 2u;
                 acknowledge = true;
             } else {
@@ -119,9 +120,41 @@ static uint8_t sio0_exchange(PsxSio0 *sio, uint8_t sent)
             sio->protocol_phase = 4u;
             acknowledge = true;
             break;
-        case 4u: /* Second motor byte; final byte has no /ACK. */
+        case 4u: /* Second button byte. */
             received = (uint8_t)(sio->buttons >> 8u);
-            sio->protocol_phase = 5u;
+            if (sio->analog_mode) {
+                sio->protocol_phase = 5u;
+                acknowledge = true;
+            } else {
+                sio->protocol_phase = 5u;
+            }
+            break;
+        case 5u: /* Right analog stick X; final byte has no /ACK in digital mode. */
+            if (sio->analog_mode) {
+                received = sio->analog_axes[0];
+                sio->protocol_phase = 6u;
+                acknowledge = true;
+            }
+            break;
+        case 6u:
+            if (sio->analog_mode) {
+                received = sio->analog_axes[1];
+                sio->protocol_phase = 7u;
+                acknowledge = true;
+            }
+            break;
+        case 7u:
+            if (sio->analog_mode) {
+                received = sio->analog_axes[2];
+                sio->protocol_phase = 8u;
+                acknowledge = true;
+            }
+            break;
+        case 8u: /* Left analog stick Y; final byte has no /ACK. */
+            if (sio->analog_mode) {
+                received = sio->analog_axes[3];
+                sio->protocol_phase = 9u;
+            }
             break;
         default:
             sio->protocol_phase = 0u;
@@ -194,6 +227,10 @@ bool psx_sio0_init(PsxSio0 *sio)
     memset(sio, 0, sizeof(*sio));
     sio->initialized = true;
     sio->buttons = 0xffffu;
+    sio->analog_axes[0] = 0x80u;
+    sio->analog_axes[1] = 0x80u;
+    sio->analog_axes[2] = 0x80u;
+    sio->analog_axes[3] = 0x80u;
     psx_sio0_reset(sio);
     return true;
 }
@@ -201,10 +238,16 @@ bool psx_sio0_init(PsxSio0 *sio)
 void psx_sio0_reset(PsxSio0 *sio)
 {
     uint16_t buttons;
+    uint8_t axes[4];
+    bool analog_mode;
     if (!sio) return;
     buttons = sio->buttons;
+    memcpy(axes, sio->analog_axes, sizeof(axes));
+    analog_mode = sio->analog_mode;
     memset(sio, 0, sizeof(*sio));
     sio->buttons = buttons;
+    memcpy(sio->analog_axes, axes, sizeof(axes));
+    sio->analog_mode = analog_mode;
     sio->mode = 0x000du; /* Eight data bits, no parity, clock idle high. */
     sio->baud = 0x0088u; /* Standard controller clock reload. */
     sio->initialized = true;
@@ -213,6 +256,18 @@ void psx_sio0_reset(PsxSio0 *sio)
 void psx_sio0_set_buttons(PsxSio0 *sio, uint16_t buttons)
 {
     if (sio && sio->initialized) sio->buttons = buttons;
+}
+
+void psx_sio0_set_analog_state(PsxSio0 *sio, bool enabled,
+                               uint8_t right_x, uint8_t right_y,
+                               uint8_t left_x, uint8_t left_y)
+{
+    if (!sio || !sio->initialized) return;
+    sio->analog_mode = enabled;
+    sio->analog_axes[0] = right_x;
+    sio->analog_axes[1] = right_y;
+    sio->analog_axes[2] = left_x;
+    sio->analog_axes[3] = left_y;
 }
 
 bool psx_sio0_take_irq_event(PsxSio0 *sio)
