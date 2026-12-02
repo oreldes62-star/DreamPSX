@@ -134,6 +134,10 @@ bool psx_spu_fifo_push(PsxSpu *spu, uint16_t value);
 bool psx_spu_fifo_pop(PsxSpu *spu, uint16_t *value);
 uint8_t psx_spu_fifo_count(const PsxSpu *spu);
 bool psx_spu_fifo_dma_request(const PsxSpu *spu, bool ram_to_spu);
+/* Move up to max_words between the transfer FIFO and SPU RAM. The caller
+ * supplies the service cadence; this routine does not advance emulated time. */
+bool psx_spu_fifo_service(PsxSpu *spu, size_t max_words,
+                          size_t *words_transferred);
 uint32_t psx_spu_active_voice_mask(const PsxSpu *spu);
 bool psx_spu_voice_next_sample(PsxSpu *spu, unsigned voice_index,
                                int16_t *sample);
