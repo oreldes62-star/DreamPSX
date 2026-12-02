@@ -40,6 +40,7 @@ typedef struct {
     uint64_t request_words_transferred;
     uint64_t linked_list_words_transferred;
     uint64_t cdrom_words_transferred;
+    uint32_t spu_request_block_words_remaining;
     uint64_t linked_list_headers_read;
     uint64_t chopping_payload_before;
     uint64_t chopping_headers_before;
@@ -125,6 +126,11 @@ bool psx_dma_execute_spu_manual_window(PsxDmaController *dma,
                                        bool *completed);
 bool psx_dma_execute_spu_manual(PsxDmaController *dma, PsxMemory *memory,
                                 PsxSpu *spu);
+/* Advance channel-4 request mode by one DREQ-permitted FIFO slice. A false
+ * completed result means the channel remains armed and may be resumed later. */
+bool psx_dma_execute_spu_request_block(PsxDmaController *dma,
+                                       PsxMemory *memory, PsxSpu *spu,
+                                       bool *completed);
 
 /* True when DICR's master interrupt condition is asserted. */
 bool psx_dma_irq_output(const PsxDmaController *dma);
