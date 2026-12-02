@@ -33,8 +33,8 @@
   pass-band gain, stereo separation, and 2x output cadence.
 - FIR input regression: checks sustained EON input reaches the reflection
   network after the input filter fills; disabled EON leaves its history empty.
-- Host CMake/CTest validation is running for the FIR integration commit.
-- KallistiOS cross-build, SH-4 ELF verification and diagnostic CDI packaging passed on the reverb DSP integration commit.
+- Host CMake/CTest: 51/51 tests pass on FIR/EON regression commit `7fe97bc` (Actions run `46968761026`).
+- KallistiOS cross-build, SH-4 ELF verification and diagnostic CDI packaging pass on the FIR implementation commit `694a510` (Actions run `46968038777`).
 
 ## Known limitations
 
