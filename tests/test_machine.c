@@ -15,6 +15,26 @@ int main(void)
     assert(ram && bios && gpu_vram);
     assert(psx_machine_init(&machine, ram, PSX_RAM_SIZE, bios, PSX_BIOS_SIZE,
                             gpu_vram, PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT));
+
+    /* The public machine step must feed the CPU's measured instruction
+     * duration into the exact same master-clock scheduler used by devices.
+     * ADDIU t0,zero,1 is a one-cycle instruction in the current base model.
+     */
+    {
+        const uint64_t before = machine.elapsed_system_cycles;
+        assert(psx_memory_write32(&machine.memory, 0x400u, 0x24080001u));
+        machine.cpu.pc = 0x400u;
+        machine.cpu.next_pc = 0x404u;
+        machine.cpu.delay_slot_pending = false;
+        assert(psx_machine_step(&machine));
+        assert(psx_cpu_read_gpr(&machine.cpu, 8u) == 1u);
+        assert(machine.cpu.pc == 0x404u);
+        assert(psx_cpu_last_step_cycles(&machine.cpu) == 1u);
+        assert(machine.elapsed_system_cycles - before ==
+               psx_cpu_last_step_cycles(&machine.cpu));
+        assert(machine.spu_audio_cycle_phase == 1u);
+    }
+    psx_machine_reset(&machine);
     /* SPU output cadence is clocked at 44.1 kHz: 768 master cycles/frame. */
     {
         int16_t frame[2] = {1, 1};
