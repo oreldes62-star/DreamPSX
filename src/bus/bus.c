@@ -263,8 +263,27 @@ static bool bus_try_dma(PsxBus *bus)
     headers_before = psx_dma_linked_list_headers_read(bus->dma);
 
     if (channel == 4u) {
-        transfer_ok = sync_mode == 0u && bus->spu &&
-            psx_dma_execute_spu_manual(bus->dma, bus->memory, bus->spu);
+        if (sync_mode == 0u && bus->spu &&
+            psx_dma_chopping_enabled(control)) {
+            bool completed = false;
+            const uint32_t window_cycles = psx_bus_chopping_window_cycles(
+                bus->dma, control);
+            transfer_ok = psx_dma_execute_spu_manual_window(
+                bus->dma, bus->memory, bus->spu, &completed);
+            if (transfer_ok) {
+                bus->dma->chopping_in_progress = true;
+                bus->dma->chopping_completion_pending = completed;
+                bus->dma->chopping_dma_cycles_remaining = window_cycles;
+                bus->dma->chopping_control = control;
+                bus->dma->chopping_payload_before = payload_before;
+                bus->dma->chopping_headers_before = headers_before;
+                bus->dma->chopping_cpu_cycles_remaining = 0u;
+                return true;
+            }
+        } else {
+            transfer_ok = sync_mode == 0u && bus->spu &&
+                psx_dma_execute_spu_manual(bus->dma, bus->memory, bus->spu);
+        }
     } else if (channel == 3u) {
         transfer_ok = sync_mode == 0u &&
             psx_dma_execute_cdrom(bus->dma, bus->memory, bus->cdrom);
