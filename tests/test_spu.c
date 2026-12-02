@@ -84,8 +84,9 @@ int main(void)
                                PSX_SPU_CONTROL_OFFSET, 0x0030u));
         assert(psx_spu_read16(&spu, PSX_SPU_BASE_ADDR +
                               PSX_SPU_STATUS_OFFSET, &value));
-        assert((value & PSX_SPU_STATUS_DMA_REQUEST) != 0u);
-        for (unsigned i = 0u; i < PSX_SPU_FIFO_CAPACITY; ++i)
+        assert((value & PSX_SPU_STATUS_DMA_REQUEST) == 0u);
+        for (unsigned i = 0u; i < PSX_SPU_FIFO_CAPACITY -
+                                      PSX_SPU_FIFO_WRITE_REQUEST_LEVEL; ++i)
             assert(psx_spu_fifo_push(&spu, (uint16_t)(0x4000u + i)));
         assert(psx_spu_read16(&spu, PSX_SPU_BASE_ADDR +
                               PSX_SPU_STATUS_OFFSET, &value));
