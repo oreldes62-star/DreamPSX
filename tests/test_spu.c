@@ -524,6 +524,28 @@ int main(void)
     }
 
 
+    /* Main volume is applied after voice mixing, independently per channel. */
+    {
+        psx_spu_reset(&spu);
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x1fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
+        spu.active_voices = 1u;
+        spu.voices[0].volume_left = 0x3fffu;
+        spu.voices[0].volume_right = 0x3fffu;
+        spu.voices[0].pitch = 0x1000u;
+        spu.voices[0].envelope_level = PSX_SPU_ENVELOPE_MAX;
+        spu.voices[0].envelope_phase = PSX_SPU_ADSR_SUSTAIN;
+        spu.voices[0].block_valid = true;
+        spu.voices[0].decoded_samples[0] = 10000;
+        spu.voices[0].sample_index = 0u;
+        assert(psx_spu_mix_sample(&spu, &mixed_left, &mixed_right));
+        assert(mixed_right > 9000 && mixed_right < 11000);
+        assert(mixed_left > 4000 && mixed_left < 6000);
+        assert(mixed_left < mixed_right);
+    }
+
     /* Two full-scale voices must saturate the stereo accumulator rather
      * than wrap when their positive samples are summed. */
     {
