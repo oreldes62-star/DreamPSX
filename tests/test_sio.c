@@ -83,6 +83,31 @@ int main(void)
     assert(psx_bus_read32(&machine.bus, SIO0_SR, &status));
     assert((status & (1u << 1u)) == 0u);
 
+    /* DualShock analog polling returns ID 0x73, buttons, then four axes. */
+    psx_sio0_set_analog_state(&machine.sio, true, 0x11u, 0x22u, 0x33u, 0x44u);
+    assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x0001u));
+    assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x0003u));
+    assert(exchange(&machine, 0x01u) == 0xffu);
+    assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x0013u));
+    assert(exchange(&machine, 0x42u) == 0x73u);
+    assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x0013u));
+    assert(exchange(&machine, 0x00u) == 0x5au);
+    assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x0013u));
+    assert(exchange(&machine, 0x00u) == 0xefu);
+    assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x0013u));
+    assert(exchange(&machine, 0x00u) == 0xffu);
+    assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x0013u));
+    assert(exchange(&machine, 0x00u) == 0x11u);
+    assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x0013u));
+    assert(exchange(&machine, 0x00u) == 0x22u);
+    assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x0013u));
+    assert(exchange(&machine, 0x00u) == 0x33u);
+    assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x0013u));
+    assert(exchange(&machine, 0x00u) == 0x44u);
+    assert(!machine.sio.irq_pending);
+    psx_sio0_set_analog_state(&machine.sio, false, 0x80u, 0x80u,
+                              0x80u, 0x80u);
+
     /* Port 2 has no attached pad in this initial single-controller model. */
     assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x0001u));
     assert(psx_bus_write16(&machine.bus, SIO0_CR, 0x2003u));
