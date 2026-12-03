@@ -64,6 +64,10 @@ typedef enum {
 typedef struct {
     uint16_t *vram;
     size_t vram_pixels;
+    uint32_t gp0_fifo[16];
+    unsigned gp0_fifo_read;
+    unsigned gp0_fifo_write;
+    unsigned gp0_fifo_count;
     uint32_t status;
     unsigned dma_direction;
     uint32_t command;
@@ -106,6 +110,12 @@ typedef struct {
 bool psx_gpu_init(PsxGpu *gpu, uint16_t *vram, size_t vram_pixels);
 void psx_gpu_reset(PsxGpu *gpu);
 bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value);
+/* Bounded GP0 staging queue. Service consumes at most max_words in FIFO order.
+ * The legacy immediate write API remains available during integration.
+ */
+bool psx_gpu_gp0_enqueue(PsxGpu *gpu, uint32_t value);
+bool psx_gpu_gp0_service(PsxGpu *gpu, size_t max_words, size_t *serviced);
+size_t psx_gpu_gp0_pending(const PsxGpu *gpu);
 bool psx_gpu_gp1_write(PsxGpu *gpu, uint32_t value);
 bool psx_gpu_read_data(PsxGpu *gpu, uint32_t *value);
 bool psx_gpu_read_status(const PsxGpu *gpu, uint32_t *value);
