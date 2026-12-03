@@ -477,6 +477,34 @@ int main(void)
                                PSX_SPU_KEY_OFF_LOW_OFFSET, 0x0001u));
     }
 
+    /* Pitch modulation is applied by the real voice renderer, not
+     * merely by the effective-pitch helper: +0x4000 on voice 0 raises
+     * voice 1's 0x1000 step to 0x1800 for this output frame. */
+    {
+        uint8_t modulated_block[PSX_SPU_ADPCM_BLOCK_BYTES] = {0};
+        psx_spu_reset(&spu);
+        spu.voices[0].output_sample = 0x4000;
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x014u, 0x1000u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + 0x016u, 0x0040u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_PITCH_MOD_LOW_OFFSET, 0x0002u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0040u));
+        for (unsigned i = 0u; i < PSX_SPU_ADPCM_BLOCK_BYTES; i += 2u) {
+            const uint16_t word = (uint16_t)(modulated_block[i] |
+                                    ((uint16_t)modulated_block[i + 1u] << 8u));
+            assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                                   PSX_SPU_TRANSFER_DATA_OFFSET, word));
+        }
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_KEY_ON_LOW_OFFSET, 0x0002u));
+        assert(psx_spu_voice_effective_pitch(&spu, 1u) == 0x1800u);
+        assert(psx_spu_voice_render_sample(&spu, 1u, &rendered_sample));
+        assert(spu.voices[1].pitch_phase == 0x0800u);
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_KEY_OFF_LOW_OFFSET, 0x0002u));
+    }
+
     /* ADSR: fast linear attack reaches full scale; Key-Off enters
      * linear release and eventually clears the active voice. */
     {
