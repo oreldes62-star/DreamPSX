@@ -839,6 +839,30 @@ int main(void)
     assert((machine.dma.channel[4].chcr & (1u << 24u)) == 0u);
     assert((machine.dma.dicr & (1u << 28u)) != 0u);
 
+    /* A channel-4 manual RAM-to-SPU transfer crossing IRQA must pulse
+     * source 9 through the bus arbiter, not merely set an SPU-local flag. */
+    assert(psx_bus_write16(&machine.bus, PSX_IRQ_STAT_ADDR,
+                           (uint16_t)~(1u << 9u)));
+    assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_IRQ_ADDRESS_OFFSET, 0x0100u));
+    assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_CONTROL_OFFSET,
+                           PSX_SPU_IRQ_ENABLE | 0x0020u));
+    assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0100u));
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x40u,
+                           0x1400u));
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x44u, 2u));
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x48u,
+                           0x11000001u));
+    assert((psx_irq_read_stat(&machine.irq) & (1u << 9u)) != 0u);
+    assert((machine.irq.source_level & (1u << 9u)) == 0u);
+    assert(psx_bus_write16(&machine.bus, PSX_IRQ_STAT_ADDR,
+                           (uint16_t)~(1u << 9u)));
+    assert((psx_irq_read_stat(&machine.irq) & (1u << 9u)) == 0u);
+    assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_CONTROL_OFFSET, 0u));
+
     assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
                            PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0100u));
     assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
