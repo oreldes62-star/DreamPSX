@@ -722,6 +722,44 @@ int main(void)
         psx_bus_attach_dma(&bus, NULL);
     }
 
+    /* A queued RAM->GPU request resumes only when GP0(A0h) has all
+     * parameters and the CPU-to-VRAM upload stream is actually ready. */
+    {
+        PsxDmaController dma = {0};
+        uint16_t first = 0u, second = 0u;
+        PsxDmaTransferEvent event = {0};
+
+        assert(psx_dma_init(&dma));
+        psx_bus_attach_dma(&bus, &dma);
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        assert(psx_bus_write32(&bus, 0xa00u, 0x56781234u));
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 11u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0xa00u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u,
+                               (1u << 16u) | 1u));
+        /* Arm before A0h exists: the request must remain queued. */
+        assert(!psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
+                                (1u << 24u) | (1u << 9u) | 1u));
+        assert(psx_dma_request_words_transferred(&dma) == 0u);
+        assert((psx_dma_queued_mask(&dma) & (1u << 2u)) != 0u);
+
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0xa0000000u));
+        assert(psx_dma_request_words_transferred(&dma) == 0u);
+        assert(psx_bus_write32(&bus, 0x1f801810u, 300u | (90u << 16u)));
+        assert(psx_dma_request_words_transferred(&dma) == 0u);
+        /* The final WH parameter activates the upload stream and retries DMA2. */
+        assert(psx_bus_write32(&bus, 0x1f801810u, 2u | (1u << 16u)));
+        assert(psx_dma_request_words_transferred(&dma) == 1u);
+        assert(psx_gpu_vram_read(&gpu, 300u, 90u, &first));
+        assert(psx_gpu_vram_read(&gpu, 301u, 90u, &second));
+        assert(first == 0x1234u && second == 0x5678u);
+        assert(psx_dma_last_transfer_event(&dma, &event));
+        assert(event.channel == 2u && event.sync_mode == 1u);
+        assert(event.ram_to_device && event.completed);
+        psx_bus_attach_dma(&bus, NULL);
+    }
+
     /* A short GPUREAD stream aborts GPU DMA at the first uncommitted
      * destination word and must not signal normal DMA completion. */
     {
