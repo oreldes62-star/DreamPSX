@@ -83,6 +83,10 @@ typedef struct {
     unsigned parameter_expected;
     bool polyline_active;
     bool polyline_has_vertex;
+    bool polyline_gouraud;
+    bool polyline_expect_color;
+    uint32_t polyline_last_color;
+    uint32_t polyline_pending_color;
     uint32_t polyline_last_xy;
     unsigned polyline_vertex_count;
     PsxGpuTransferMode transfer_mode;
