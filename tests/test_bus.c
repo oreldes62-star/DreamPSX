@@ -226,6 +226,11 @@ int main(void)
         /* GP1(04h) now routes DMA writes to GP0; the queued request
          * must resume automatically without rewriting CHCR. */
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        {
+            size_t serviced = 0u;
+            assert(psx_gpu_gp0_service(&gpu, 16u, &serviced));
+            assert(serviced == 3u);
+        }
 
         assert(psx_gpu_vram_read(&gpu, 20u, 30u, &pixel));
         assert(pixel == 0x001fu);
