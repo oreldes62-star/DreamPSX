@@ -75,6 +75,8 @@ typedef struct {
     int draw_offset_x;
     int draw_offset_y;
     unsigned draw_mode;
+    bool force_mask_bit;
+    bool check_mask_bit;
     unsigned texture_window_mask_x;
     unsigned texture_window_mask_y;
     unsigned texture_window_offset_x;
