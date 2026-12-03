@@ -639,6 +639,9 @@ bool psx_dma_execute_gpu_request_window(PsxDmaController *dma,
         channel->madr = address;
         channel->bcr = (words_in_block & 0xffffu) |
                        ((blocks_remaining & 0xffffu) << 16u);
+        /* Persist the logical count too: BCR's zero encoding is ambiguous
+         * for a 65536-block count and cannot reconstruct partial progress. */
+        dma->gpu_request_blocks_remaining = blocks_remaining;
     }
 
     if (blocks_remaining == 0u) {
