@@ -20,7 +20,8 @@ typedef enum {
     PSX_CPU_STEP_OVERFLOW,
     PSX_CPU_STEP_COPROCESSOR_UNUSABLE,
     PSX_CPU_STEP_UNPREDICTABLE,
-    PSX_CPU_STEP_TRAP
+    PSX_CPU_STEP_TRAP,
+    PSX_CPU_STEP_BUS_WAIT
 } PsxCpuStepResult;
 
 /* Outstanding bus read, kept separate from the architectural load-delay
