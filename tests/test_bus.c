@@ -406,6 +406,13 @@ int main(void)
         assert((irq.source_level & (1u << 3u)) == 0u);
         assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
         assert((stat & (1u << 3u)) == 0u);
+        /* Linked-list DMA stages accepted payload in GP0 FIFO; execute
+         * its first word before inspecting the parser's partial command. */
+        {
+            size_t serviced = 0u;
+            assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
+            assert(serviced == 1u);
+        }
         assert(gpu.parameter_expected == 2u);
         assert(gpu.parameter_count == 0u);
         assert(psx_bus_read32(&bus, 0x1f801814u, &word));
@@ -424,6 +431,11 @@ int main(void)
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0x480u));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
                                (1u << 24u) | (2u << 9u) | 1u));
+        {
+            size_t serviced = 0u;
+            assert(psx_gpu_gp0_service(&gpu, 2u, &serviced));
+            assert(serviced == 2u);
+        }
         assert(gpu.parameter_expected == 0u);
         assert(gpu.parameter_count == 0u);
         assert(psx_bus_read32(&bus, 0x1f801814u, &word));
