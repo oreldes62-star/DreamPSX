@@ -204,18 +204,27 @@ int main(void)
         assert(psx_bus_write32(&bus, PSX_DMA_DICR_ADDR,
                                (1u << 23u) | (1u << 18u)));
 
-        /* GP1(04h): route DMA writes to GP0. The three GP0 words
-         * draw a 2x1 red rectangle at (20,30). */
-        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        /* Prepare a 2x1 red rectangle command packet in RAM. */
         assert(psx_bus_write32(&bus, 0x400u, 0x020000ffu));
         assert(psx_bus_write32(&bus, 0x404u, 20u | (30u << 16u)));
         assert(psx_bus_write32(&bus, 0x408u, 2u | (1u << 16u)));
 
-        /* Enable DMA2 (DPCR bit 11), then arm manual RAM-to-GPU DMA. */
+        /* Enable DMA2, then deliberately arm it before selecting GP0 as
+         * the GPU DMA endpoint. The failed attempt must release arbitration
+         * and preserve the request so software can retry after GP1(04h). */
         assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
                                dma.dpcr | (1u << 11u)));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0x400u));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u, 3u));
+        assert(!psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
+                                (1u << 24u) | (1u << 28u) | 1u));
+        assert(psx_dma_active_mask(&dma) == 0u);
+        assert((psx_dma_queued_mask(&dma) & (1u << 2u)) != 0u);
+        assert(psx_dma_data_words_transferred(&dma) == 0u);
+        assert((dma.channel[2].chcr & (1u << 24u)) != 0u);
+
+        /* GP1(04h) now routes DMA writes to GP0; retry the same request. */
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
                                (1u << 24u) | (1u << 28u) | 1u));
 
