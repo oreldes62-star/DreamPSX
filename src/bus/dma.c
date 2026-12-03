@@ -590,8 +590,12 @@ bool psx_dma_execute_gpu_request_window(PsxDmaController *dma,
         if (block_size == 0u) block_size = 0x10000u;
         dma->gpu_request_block_size = block_size;
     }
-    blocks_remaining = channel->bcr >> 16u;
-    if (blocks_remaining == 0u) blocks_remaining = 0x10000u;
+    blocks_remaining = dma->gpu_request_blocks_remaining;
+    if (blocks_remaining == 0u) {
+        blocks_remaining = channel->bcr >> 16u;
+        if (blocks_remaining == 0u) blocks_remaining = 0x10000u;
+        dma->gpu_request_blocks_remaining = blocks_remaining;
+    }
     if (block_size > 1048576u / blocks_remaining) return false;
     words_limit = block_size * blocks_remaining;
     if (words_limit > 1048576u) return false;
@@ -633,6 +637,7 @@ bool psx_dma_execute_gpu_request_window(PsxDmaController *dma,
     if (blocks_remaining == 0u) {
         *completed = true;
         dma->gpu_request_block_size = 0u;
+        dma->gpu_request_blocks_remaining = 0u;
         dma->gpu_request_delay_cycles_remaining = 0u;
         return psx_dma_complete_channel(dma, 2u);
     }
