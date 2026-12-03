@@ -1036,6 +1036,57 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 43u, 60u, &pixel));
     assert(pixel == 0x4444u);
 
+    /* Bounded GP0 queue: capacity, saturation, wrap-around and ordered drain. */
+    assert(psx_gpu_gp0_pending(&gpu) == 0u);
+    for (unsigned i = 0u; i < 16u; ++i)
+        assert(psx_gpu_gp0_enqueue(&gpu, 0x00000000u));
+    assert(psx_gpu_gp0_pending(&gpu) == 16u);
+    assert(!psx_gpu_gp0_enqueue(&gpu, 0x00000000u));
+    {
+        size_t serviced = 99u;
+        assert(psx_gpu_gp0_service(&gpu, 7u, &serviced));
+        assert(serviced == 7u);
+        assert(psx_gpu_gp0_pending(&gpu) == 9u);
+        for (unsigned i = 0u; i < 7u; ++i)
+            assert(psx_gpu_gp0_enqueue(&gpu, 0x00000000u));
+        assert(psx_gpu_gp0_pending(&gpu) == 16u);
+        assert(psx_gpu_gp0_service(&gpu, 32u, &serviced));
+        assert(serviced == 16u);
+        assert(psx_gpu_gp0_pending(&gpu) == 0u);
+    }
+
+    /* Queued A0 upload changes VRAM only when the GPU services its words. */
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0xa0000000u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 700u | (100u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 2u | (1u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x56781234u));
+    assert(psx_gpu_vram_read(&gpu, 700u, 100u, &pixel));
+    assert(pixel == 0u);
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 3u, &serviced));
+        assert(serviced == 3u);
+        assert(psx_gpu_vram_read(&gpu, 700u, 100u, &pixel));
+        assert(pixel == 0u);
+        assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
+        assert(serviced == 1u);
+    }
+    assert(psx_gpu_vram_read(&gpu, 700u, 100u, &pixel));
+    assert(pixel == 0x1234u);
+    assert(psx_gpu_vram_read(&gpu, 701u, 100u, &pixel));
+    assert(pixel == 0x5678u);
+
+    /* GP1 reset discards queued words without touching their destination. */
+    assert(psx_gpu_gp0_enqueue(&gpu, 0xa0000000u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 710u | (100u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x0000abcdu));
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    assert(psx_gpu_gp0_pending(&gpu) == 0u);
+    assert(psx_gpu_vram_read(&gpu, 710u, 100u, &pixel));
+    assert(pixel == 0u);
+
     puts("GPU tests passed");
     return 0;
 }
