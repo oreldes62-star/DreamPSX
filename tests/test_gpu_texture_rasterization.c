@@ -29,10 +29,10 @@ static void test_blend_modes(void)
     PsxGpu gpu;
     static uint16_t vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
     static const uint16_t expected[4] = {
-        0x01efu, /* average */
-        0x03ffu, /* add, saturated */
-        0x03e0u, /* subtract */
-        0x03e7u  /* add quarter */
+        0x81efu, /* average, source STP retained */
+        0x83ffu, /* add, saturated, source STP retained */
+        0x83e0u, /* subtract, source STP retained */
+        0x83e7u  /* add quarter, source STP retained */
     };
 
     assert(psx_gpu_init(&gpu, vram,
