@@ -49,7 +49,7 @@ int main(void)
      * is full, then return as soon as one slot is released. */
     assert(psx_gpu_gp1_write(&gpu, 0x04000001u));
     for (unsigned i = 0u; i < PSX_GPU_GP0_FIFO_CAPACITY; ++i)
-        assert(psx_gpu_gp0_enqueue(&gpu, 0u));
+        assert(psx_gpu_gp0_enqueue(&gpu, 0xe6000000u));
     assert(psx_gpu_read_status(&gpu, &status));
     assert((status & (1u << 25u)) == 0u);
     assert((status & (1u << 26u)) == 0u);
