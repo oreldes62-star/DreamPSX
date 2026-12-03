@@ -536,8 +536,13 @@ bool psx_bus_write32(PsxBus *bus, uint32_t address, uint32_t value)
     }
     if (address == PSX_GPU_GP0_ADDR) {
         const bool ok = psx_gpu_gp0_write(bus->gpu, value);
-        if (ok) psx_irq_set_line(bus->irq, 1u,
-                                 psx_gpu_irq_output(bus->gpu));
+        if (ok) {
+            psx_irq_set_line(bus->irq, 1u,
+                             psx_gpu_irq_output(bus->gpu));
+            /* GP0 can make a stalled request-mode DMA endpoint ready:
+             * notably the final parameters of VRAM->CPU (C0h) readback. */
+            if (bus->dma) (void)bus_try_dma(bus);
+        }
         return ok;
     }
     if (address == PSX_GPU_GP1_ADDR) {
