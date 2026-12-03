@@ -197,6 +197,30 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 724u, 120u, &pixel));
     assert(pixel == 0x7c00u);
 
+    /* GP0(E6h): force the destination mask bit on drawn line pixels. */
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000001u));
+    assert(psx_gpu_gp0_write(&gpu, 0x4000ff00u));
+    assert(psx_gpu_gp0_write(&gpu, 780u | (150u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 782u | (150u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 781u, 150u, &pixel));
+    assert(pixel == 0x83e0u);
+
+    /* With check-mask enabled, an existing masked pixel is preserved. */
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000002u));
+    assert(psx_gpu_gp0_write(&gpu, 0x400000ffu));
+    assert(psx_gpu_gp0_write(&gpu, 780u | (150u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 782u | (150u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 781u, 150u, &pixel));
+    assert(pixel == 0x83e0u);
+
+    /* Clearing both E6h controls restores ordinary unmasked drawing. */
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0x400000ffu));
+    assert(psx_gpu_gp0_write(&gpu, 780u | (150u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 782u | (150u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 781u, 150u, &pixel));
+    assert(pixel == 0x001fu);
+
     /* GP0(48h) draws a variable-length flat polyline until its end marker. */
     assert(psx_gpu_gp0_write(&gpu, 0x4800ff00u)); /* Green polyline. */
     assert(psx_gpu_gp0_write(&gpu, 730u | (130u << 16u)));
