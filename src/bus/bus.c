@@ -357,7 +357,7 @@ static bool bus_try_dma(PsxBus *bus)
                                                  bus->gpu);
     } else if (sync_mode == 1u) {
         bool completed = false;
-        transfer_ok = psx_dma_execute_gpu_request_window(
+        transfer_ok = psx_dma_execute_gpu_request_window_fifo(
             bus->dma, bus->memory, bus->gpu,
             PSX_DMA_GPU_REQUEST_WINDOW_WORDS, &completed);
         if (transfer_ok && !completed &&
