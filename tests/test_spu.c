@@ -50,6 +50,38 @@ int main(void)
         adpcm_block[0] = 0u;
     }
 
+    /* Predictor history must carry across consecutive ADPCM blocks.
+     * A zero-nibble filter-1 block therefore starts with a non-zero
+     * predicted sample after a filter-0 block containing +1 nibbles. */
+    {
+        uint8_t first_block[PSX_SPU_ADPCM_BLOCK_BYTES] = {0};
+        uint8_t second_block[PSX_SPU_ADPCM_BLOCK_BYTES] = {0};
+        int16_t first_samples[PSX_SPU_ADPCM_BLOCK_SAMPLES];
+        int16_t second_samples[PSX_SPU_ADPCM_BLOCK_SAMPLES];
+        int16_t reset_samples[PSX_SPU_ADPCM_BLOCK_SAMPLES];
+        PsxSpuAdpcmState continued_state;
+        PsxSpuAdpcmState reset_state;
+
+        first_block[0] = 0x00u; /* filter 0, shift 0 */
+        for (unsigned i = 2u; i < PSX_SPU_ADPCM_BLOCK_BYTES; ++i)
+            first_block[i] = 0x11u;
+        second_block[0] = 0x10u; /* filter 1, shift 0; all residuals zero */
+        psx_spu_adpcm_reset(&continued_state);
+        psx_spu_adpcm_reset(&reset_state);
+        assert(psx_spu_adpcm_decode_block(&continued_state, first_block,
+                                          first_samples, NULL));
+        assert(first_samples[PSX_SPU_ADPCM_BLOCK_SAMPLES - 1u] == 4096);
+        assert(continued_state.history_1 == 4096);
+        assert(continued_state.history_2 == 4096);
+        assert(psx_spu_adpcm_decode_block(&continued_state, second_block,
+                                          second_samples, NULL));
+        assert(psx_spu_adpcm_decode_block(&reset_state, second_block,
+                                          reset_samples, NULL));
+        assert(second_samples[0] == 3840);
+        assert(reset_samples[0] == 0);
+        assert(second_samples[0] != reset_samples[0]);
+    }
+
     assert(psx_spu_init(&spu));
 
     /* Four-tap Gaussian interpolation uses the 8-bit fractional phase,
