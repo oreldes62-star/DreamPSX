@@ -678,6 +678,11 @@ int main(void)
 
         /* GP1(04h)=2 changes the endpoint direction and kicks arbitration. */
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        {
+            size_t serviced = 0u;
+            assert(psx_gpu_gp0_service(&gpu, 16u, &serviced));
+            assert(serviced == 1u);
+        }
         assert(psx_dma_request_words_transferred(&dma) == 1u);
         assert(psx_dma_last_transfer_event(&dma, &event));
         assert(event.channel == 2u && event.sync_mode == 1u);
