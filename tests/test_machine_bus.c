@@ -61,6 +61,32 @@ int main(void)
     assert(psx_bus_read16(&machine.bus, PSX_IRQ_STAT_ADDR, &half));
     assert((half & (1u << 2)) == 0u);
 
+    /* SPU IRQA is routed through the machine bus to interrupt source 9.
+     * The source is pulsed, I_STAT latches it, and a later hit can relatch
+     * after software acknowledges the previous event. */
+    assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_IRQ_ADDRESS_OFFSET, 0x0020u));
+    assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_CONTROL_OFFSET, PSX_SPU_IRQ_ENABLE));
+    assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0020u));
+    assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_TRANSFER_DATA_OFFSET, 0x1357u));
+    assert((psx_irq_read_stat(&machine.irq) & (1u << 9u)) != 0u);
+    assert((machine.irq.source_level & (1u << 9u)) == 0u);
+    assert(psx_bus_write16(&machine.bus, PSX_IRQ_STAT_ADDR,
+                           (uint16_t)~(1u << 9u)));
+    assert((psx_irq_read_stat(&machine.irq) & (1u << 9u)) == 0u);
+    assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0020u));
+    assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_TRANSFER_DATA_OFFSET, 0x2468u));
+    assert((psx_irq_read_stat(&machine.irq) & (1u << 9u)) != 0u);
+    assert(psx_bus_write16(&machine.bus, PSX_IRQ_STAT_ADDR,
+                           (uint16_t)~(1u << 9u)));
+    assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_CONTROL_OFFSET, 0u));
+
     /* CD-ROM byte registers use the bank selector and route INT3 to IRQ2. */
     assert(psx_bus_write16(&machine.bus, PSX_IRQ_MASK_ADDR,
                            (uint16_t)(1u << 2u)));
