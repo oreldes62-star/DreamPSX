@@ -82,6 +82,7 @@ int main(void)
     assert(pixel == 0u);
 
     /* A0 uploads an odd number of pixels, low halfword first. */
+    assert(psx_gpu_gp1_write(&gpu, 0x04000002u));
     assert(psx_gpu_gp0_write(&gpu, 0xa0000000u));
     assert(psx_gpu_gp0_write(&gpu, 10u | (20u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 3u | (1u << 16u)));
@@ -94,6 +95,10 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 10u, 20u, &pixel) && pixel == 0x1111u);
     assert(psx_gpu_vram_read(&gpu, 11u, 20u, &pixel) && pixel == 0x2222u);
     assert(psx_gpu_vram_read(&gpu, 12u, 20u, &pixel) && pixel == 0x3333u);
+    assert(psx_gpu_read_status(&gpu, &status));
+    assert((status & (1u << 25u)) == 0u); /* upload finished: no DMA request */
+    assert((status & (1u << 26u)) != 0u); /* GP0 command port is available */
+    assert((status & (1u << 28u)) != 0u); /* another DMA block may be accepted */
 
     /* E6 force/check mask controls also apply to CPU-to-VRAM uploads. */
     vram[21u * PSX_GPU_VRAM_WIDTH + 13u] = 0x8123u;
