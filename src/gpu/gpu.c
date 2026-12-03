@@ -147,7 +147,7 @@ static void execute_rectangle(PsxGpu *gpu, unsigned width,
     }
 }
 
-static void write_line_pixel(PsxGpu *gpu, int x, int y, uint16_t color);
+static void write_line_pixel(PsxGpu *gpu, int x, int y, uint32_t color);
 
 static void execute_flat_line(PsxGpu *gpu)
 {
