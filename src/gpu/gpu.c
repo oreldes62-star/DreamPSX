@@ -1044,6 +1044,11 @@ bool psx_gpu_gp1_write(PsxGpu *gpu, uint32_t value)
         gpu->command = 0u;
         gpu->parameter_count = 0u;
         gpu->parameter_expected = 0u;
+        gpu->polyline_active = false;
+        gpu->polyline_has_vertex = false;
+        gpu->polyline_gouraud = false;
+        gpu->polyline_expect_color = false;
+        gpu->polyline_vertex_count = 0u;
         gpu->transfer_mode = PSX_GPU_TRANSFER_IDLE;
         gpu->transfer_pixel_index = 0u;
         gpu->transfer_pixel_count = 0u;
