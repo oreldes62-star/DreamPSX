@@ -316,9 +316,16 @@ bool psx_dma_write32(PsxDmaController *dma, uint32_t address,
         reg = (offset & 0x0fu) / 4u;
         if (channel >= PSX_DMA_CHANNEL_COUNT) return false;
         if (reg == 0u) dma->channel[channel].madr = value & 0x00fffffcu;
-        else if (reg == 1u) dma->channel[channel].bcr = value;
-        else if (reg == 2u) dma->channel[channel].chcr = value;
-        else return false;
+        else if (reg == 1u) {
+            dma->channel[channel].bcr = value;
+            if (channel == 2u) dma->gpu_request_block_size = 0u;
+        } else if (reg == 2u) {
+            if (channel == 2u &&
+                (dma->channel[channel].chcr & (1u << 24u)) == 0u &&
+                (value & (1u << 24u)) != 0u)
+                dma->gpu_request_block_size = 0u;
+            dma->channel[channel].chcr = value;
+        } else return false;
         return true;
     }
     if (address == PSX_DMA_DPCR_ADDR) {
