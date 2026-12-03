@@ -672,6 +672,50 @@ int main(void)
         psx_bus_attach_dma(&bus, NULL);
     }
 
+    /* A queued GPU->RAM request resumes when GP0(C0h) finishes setting
+     * up a VRAM readback stream; no GP1 direction rewrite is required. */
+    {
+        PsxDmaController dma = {0};
+        uint32_t value = 0u;
+        uint32_t status = 0u;
+        PsxDmaTransferEvent event = {0};
+
+        assert(psx_dma_init(&dma));
+        psx_bus_attach_dma(&bus, &dma);
+
+        /* Seed one pixel using a normal CPU-to-VRAM upload. */
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0xa0000000u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 40u | (30u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 1u | (1u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0x00005a3cu));
+
+        /* Select device-to-RAM and arm DMA before a C0h stream exists. */
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000003u));
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 11u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0x880u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u, 1u));
+        assert(!psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
+                                (1u << 24u) | (1u << 9u)));
+        assert(psx_dma_request_words_transferred(&dma) == 0u);
+        assert((psx_dma_queued_mask(&dma) & (1u << 2u)) != 0u);
+
+        /* The final C0h parameter creates GPUREAD data and kicks DMA2. */
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0xc0000000u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 40u | (30u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 1u | (1u << 16u)));
+        assert(psx_bus_read32(&bus, 0x880u, &value));
+        assert(value == 0x00005a3cu);
+        assert(psx_dma_request_words_transferred(&dma) == 1u);
+        assert(psx_dma_last_transfer_event(&dma, &event));
+        assert(event.channel == 2u && event.sync_mode == 1u);
+        assert(!event.ram_to_device && event.completed);
+        assert(psx_bus_read32(&bus, 0x1f801814u, &status));
+        assert((status & (1u << 27u)) == 0u);
+        psx_bus_attach_dma(&bus, NULL);
+    }
+
     /* A short GPUREAD stream aborts GPU DMA at the first uncommitted
      * destination word and must not signal normal DMA completion. */
     {
