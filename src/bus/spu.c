@@ -18,6 +18,24 @@ static uint16_t load_le16(const uint8_t *bytes)
                       ((uint16_t)bytes[1] << 8u));
 }
 
+static void spu_check_irq_address(PsxSpu *spu, uint32_t address)
+{
+    const uint32_t irq_address = ((uint32_t)load_le16(&spu->registers[
+        PSX_SPU_IRQ_ADDRESS_OFFSET]) * 8u) & (PSX_SPU_RAM_BYTES - 1u);
+    if ((spu->control & PSX_SPU_IRQ_ENABLE) != 0u &&
+        (address & (PSX_SPU_RAM_BYTES - 1u)) == irq_address)
+        spu->irq_event_pending = true;
+}
+
+bool psx_spu_take_irq_event(PsxSpu *spu)
+{
+    bool pending;
+    if (!spu || !spu->initialized) return false;
+    pending = spu->irq_event_pending;
+    spu->irq_event_pending = false;
+    return pending;
+}
+
 static void store_le16(uint8_t *bytes, uint16_t value)
 {
     bytes[0] = (uint8_t)value;
@@ -56,6 +74,7 @@ void psx_spu_reset(PsxSpu *spu)
     spu->reverb_input_history_index = 0u;
     spu->reverb_output_history_index = 0u;
     spu->control = 0u;
+    spu->irq_event_pending = false;
     memset(spu->fifo, 0, sizeof(spu->fifo));
     spu->fifo_read_index = 0u;
     spu->fifo_write_index = 0u;
@@ -117,8 +136,10 @@ bool psx_spu_fifo_service(PsxSpu *spu, size_t max_words,
             uint16_t value;
             if (!psx_spu_fifo_pop(spu, &value))
                 break;
+            spu_check_irq_address(spu, ram_address);
             store_le16(&spu->ram[ram_address], value);
         } else {
+            spu_check_irq_address(spu, ram_address);
             const uint16_t value = load_le16(&spu->ram[ram_address]);
             if (!psx_spu_fifo_push(spu, value))
                 break;
@@ -184,6 +205,7 @@ bool psx_spu_read16(PsxSpu *spu, uint32_t address, uint16_t *value)
         }
         const uint32_t ram_address = spu->transfer_address &
                                      (PSX_SPU_RAM_BYTES - 1u);
+        spu_check_irq_address(spu, ram_address);
         *value = load_le16(&spu->ram[ram_address]);
         spu->transfer_address = (ram_address + 2u) &
                                 (PSX_SPU_RAM_BYTES - 1u);
@@ -307,6 +329,7 @@ bool psx_spu_write16(PsxSpu *spu, uint32_t address, uint16_t value)
             return true;
         const uint32_t ram_address = spu->transfer_address &
                                      (PSX_SPU_RAM_BYTES - 1u);
+        spu_check_irq_address(spu, ram_address);
         store_le16(&spu->ram[ram_address], value);
         spu->transfer_address = (ram_address + 2u) &
                                 (PSX_SPU_RAM_BYTES - 1u);
@@ -340,9 +363,13 @@ bool psx_spu_voice_next_sample(PsxSpu *spu, unsigned voice_index,
     if (!voice->block_valid ||
         voice->sample_index >= PSX_SPU_ADPCM_BLOCK_SAMPLES) {
         const uint32_t block_address = voice->playback_address;
-        for (unsigned i = 0u; i < PSX_SPU_ADPCM_BLOCK_BYTES; ++i)
+        for (unsigned i = 0u; i < PSX_SPU_ADPCM_BLOCK_BYTES; ++i) {
+            const uint32_t byte_address = (block_address + i) &
+                                          (PSX_SPU_RAM_BYTES - 1u);
+            spu_check_irq_address(spu, byte_address);
             block[i] = spu->ram[(block_address + i) &
                                 (PSX_SPU_RAM_BYTES - 1u)];
+        }
         if (!psx_spu_adpcm_decode_block(&voice->adpcm_state, block,
                                         voice->decoded_samples,
                                         &voice->block_flags)) {
@@ -1176,6 +1203,7 @@ bool psx_spu_reverb_read16(const PsxSpu *spu, uint16_t relative_address,
     if (!spu || !spu->initialized || !value)
         return false;
     address = psx_spu_reverb_resolve_address(spu, relative_address);
+    spu_check_irq_address((PsxSpu *)spu, address);
     *value = (int16_t)load_le16(&spu->ram[address]);
     return true;
 }
@@ -1187,6 +1215,7 @@ bool psx_spu_reverb_write16(PsxSpu *spu, uint16_t relative_address,
     if (!spu || !spu->initialized)
         return false;
     address = psx_spu_reverb_resolve_address(spu, relative_address);
+    spu_check_irq_address(spu, address);
     store_le16(&spu->ram[address], (uint16_t)value);
     return true;
 }
