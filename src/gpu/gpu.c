@@ -743,7 +743,15 @@ static void write_transfer_pixel(PsxGpu *gpu, uint16_t pixel)
                         (unsigned)(index / gpu->transfer_width)) %
                        PSX_GPU_VRAM_HEIGHT;
 
-    gpu->vram[y * PSX_GPU_VRAM_WIDTH + x] = pixel;
+    {
+        const size_t destination = (size_t)y * PSX_GPU_VRAM_WIDTH + x;
+        const uint16_t background = gpu->vram[destination];
+        if (!gpu->check_mask_bit || (background & 0x8000u) == 0u) {
+            if (gpu->force_mask_bit)
+                pixel |= 0x8000u;
+            gpu->vram[destination] = pixel;
+        }
+    }
     if (gpu->transfer_pixel_index >= gpu->transfer_pixel_count)
         gpu->transfer_mode = PSX_GPU_TRANSFER_IDLE;
 }
