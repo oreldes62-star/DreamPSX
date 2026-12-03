@@ -781,6 +781,8 @@ int main(void)
         uint32_t value = 0u;
         uint32_t gpu_status = 0u;
         uint32_t dicr = 0u;
+        uint16_t readback_low = 0u;
+        uint16_t readback_high = 0u;
 
         assert(psx_dma_init(&dma));
         psx_bus_attach_dma(&bus, &dma);
@@ -822,12 +824,15 @@ int main(void)
 
         /* A fresh C0h readback stream resumes the queued DMA at MADR=0x804.
          * The already committed first word must not be replayed. */
+        assert(psx_gpu_vram_read(&gpu, 122u, 70u, &readback_low));
+        assert(psx_gpu_vram_read(&gpu, 123u, 70u, &readback_high));
         assert(psx_bus_write32(&bus, 0x1f801810u, 0xc0000000u));
         assert(psx_bus_write32(&bus, 0x1f801810u, 122u | (70u << 16u)));
         assert(psx_bus_write32(&bus, 0x1f801810u, 1u | (1u << 16u)));
         assert(psx_dma_request_words_transferred(&dma) == 2u);
         assert(psx_bus_read32(&bus, 0x804u, &value));
-        assert(value == 0u);
+        assert(value == ((uint32_t)readback_low |
+                         ((uint32_t)readback_high << 16u)));
         assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x20u, &value));
         assert(value == 0x808u);
         assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x24u, &value));
