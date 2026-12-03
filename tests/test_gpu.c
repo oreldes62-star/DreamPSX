@@ -931,6 +931,24 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 620u, 46u, &pixel));
     assert(pixel == 0x2222u);
 
+    /* Wrapped source/destination rectangles can overlap across VRAM edges. */
+    vram[511u * PSX_GPU_VRAM_WIDTH + 1023u] = 0x1357u;
+    vram[511u * PSX_GPU_VRAM_WIDTH] = 0x2468u;
+    vram[0u * PSX_GPU_VRAM_WIDTH + 1023u] = 0x369au;
+    vram[0u * PSX_GPU_VRAM_WIDTH] = 0x48bcu;
+    assert(psx_gpu_gp0_write(&gpu, 0x80000000u));
+    assert(psx_gpu_gp0_write(&gpu, 1023u | (511u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0u));
+    assert(psx_gpu_gp0_write(&gpu, 2u | (2u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 0u, 0u, &pixel));
+    assert(pixel == 0x1357u);
+    assert(psx_gpu_vram_read(&gpu, 1u, 0u, &pixel));
+    assert(pixel == 0x2468u);
+    assert(psx_gpu_vram_read(&gpu, 0u, 1u, &pixel));
+    assert(pixel == 0x369au);
+    assert(psx_gpu_vram_read(&gpu, 1u, 1u, &pixel));
+    assert(pixel == 0x48bcu);
+
     assert(psx_gpu_gp0_write(&gpu, 0xe6000000u));
 
     /* GPU reset clears texture-window state. */
