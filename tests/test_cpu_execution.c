@@ -1481,6 +1481,32 @@ int main(void)
            machine.cpu.memory_transaction.remaining_cycles == 6u);
     assert(psx_cpu_read_gpr(&machine.cpu, 9u) == 0x33333333u);
 
+    /* CPU SW to GP0 must stall (not raise a bus exception) while the
+     * staging FIFO is full, then retry the same instruction after GPU drain. */
+    psx_cpu_reset(&machine.cpu);
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0x1f801810u);
+    psx_cpu_write_gpr(&machine.cpu, 9u, 0xe6000000u);
+    put_word(ram, 0x7a0u, (0x2bu << 26) | (8u << 21) | (9u << 16));
+    machine.cpu.pc = 0x7a0u;
+    machine.cpu.next_pc = 0x7a4u;
+    for (unsigned fifo_i = 0u; fifo_i < PSX_GPU_GP0_FIFO_CAPACITY; ++fifo_i)
+        assert(psx_gpu_gp0_enqueue(&machine.gpu, 0xe6000000u));
+    {
+        const uint32_t cause_before = machine.cop0_cause;
+        assert(psx_machine_step(&machine));
+        assert(machine.cpu.pc == 0x7a0u);
+        assert(machine.cop0_cause == cause_before);
+        assert(psx_gpu_gp0_pending(&machine.gpu) ==
+               PSX_GPU_GP0_FIFO_CAPACITY);
+        for (unsigned retry = 0u; retry < 64u &&
+             machine.cpu.pc == 0x7a0u; ++retry)
+            assert(psx_machine_step(&machine));
+        assert(machine.cpu.pc == 0x7a4u);
+        assert(machine.cop0_cause == cause_before);
+        assert(psx_gpu_gp0_pending(&machine.gpu) ==
+               PSX_GPU_GP0_FIFO_CAPACITY);
+    }
+
     free(bios); free(ram);
     puts("DreamPSX R3000A execution tests: OK");
     return 0;
