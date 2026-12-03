@@ -1013,12 +1013,14 @@ static uint32_t reverb_previous_sample_address(const PsxSpu *spu,
 
 static int16_t reverb_read_absolute(const PsxSpu *spu, uint32_t address)
 {
+    spu_check_irq_address((PsxSpu *)spu, address);
     return (int16_t)load_le16(&spu->ram[address]);
 }
 
 static void reverb_write_absolute(PsxSpu *spu, uint32_t address,
                                   int32_t value)
 {
+    spu_check_irq_address(spu, address);
     store_le16(&spu->ram[address],
                (uint16_t)psx_spu_reverb_saturate(value));
 }
