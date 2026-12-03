@@ -603,13 +603,17 @@ bool psx_dma_execute_gpu_request_window(PsxDmaController *dma,
         if (blocks_remaining == 0u) blocks_remaining = 0x10000u;
         dma->gpu_request_blocks_remaining = blocks_remaining;
     }
-    if (block_size > 1048576u / blocks_remaining) return false;
-    words_limit = block_size * blocks_remaining;
-    if (words_limit > 1048576u) return false;
-    if (words_limit > max_words) words_limit = max_words;
-
     words_in_block = channel->bcr & 0xffffu;
     if (words_in_block == 0u) words_in_block = block_size;
+    if (blocks_remaining == 0u ||
+        block_size > 1048576u / blocks_remaining)
+        return false;
+    /* BCR low16 is the remainder of the current block, not its original
+     * size. Count only that remainder plus the untouched following blocks. */
+    words_limit = words_in_block +
+                  block_size * (blocks_remaining - 1u);
+    if (words_limit > 1048576u) return false;
+    if (words_limit > max_words) words_limit = max_words;
     address = channel->madr;
     step = (control & 2u) != 0u ? -4 : 4;
     for (uint32_t i = 0u; i < words_limit; ++i) {
