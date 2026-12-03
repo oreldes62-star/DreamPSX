@@ -572,7 +572,9 @@ bool psx_dma_execute_gpu_request_window(PsxDmaController *dma,
 
     ram_to_gpu = (control & 1u) != 0u;
     if (ram_to_gpu) {
-        if (gpu->dma_direction != 2u) return false;
+        if (gpu->dma_direction != 2u ||
+            gpu->transfer_mode != PSX_GPU_TRANSFER_CPU_TO_VRAM)
+            return false;
     } else if (gpu->dma_direction != 3u ||
                gpu->transfer_mode != PSX_GPU_TRANSFER_VRAM_TO_CPU) {
         return false;
