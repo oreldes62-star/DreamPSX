@@ -965,6 +965,13 @@ int main(void)
          * endpoint's timed re-request interval. */
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
         assert(psx_dma_request_words_transferred(&dma) == 16u);
+        /* Drain the first accepted GP0 window while the DMA endpoint's
+         * re-request timer is still active. */
+        {
+            size_t serviced = 0u;
+            assert(psx_gpu_gp0_service(&gpu, 16u, &serviced));
+            assert(serviced == 16u);
+        }
 
         assert(psx_bus_advance_dma_cycles(&bus,
                                           PSX_DMA_GPU_REQUEST_RETRY_CYCLES - 1u));
