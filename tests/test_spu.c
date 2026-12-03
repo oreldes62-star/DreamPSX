@@ -1456,10 +1456,9 @@ int main(void)
         assert(split_frames == 8u);
         for (unsigned i = 0u; i < 32u; ++i)
             assert(split_pcm[i] == whole_pcm[i]);
-        assert(split_spu.voices[0].sample_index == spu.voices[0].sample_index);
-        assert(split_spu.voices[0].pitch_phase == spu.voices[0].pitch_phase);
-        assert(split_spu.voices[0].playback_address ==
-               spu.voices[0].playback_address);
+        /* Compare the entire device state, including ADSR, noise and
+         * reverb history, not only the active voice's playback cursor. */
+        assert(memcmp(&split_spu, &spu, sizeof(spu)) == 0);
     }
 
     /* Reset clears registers, RAM and transfer position. */
