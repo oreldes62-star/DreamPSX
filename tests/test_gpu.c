@@ -102,9 +102,9 @@ int main(void)
     assert(psx_gpu_gp0_write(&gpu, 12u | (21u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 2u | (1u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 0x22221111u));
-    assert(psx_gpu_vram_read(&gpu, 12u, 20u, &pixel));
+    assert(psx_gpu_vram_read(&gpu, 12u, 21u, &pixel));
     assert(pixel == 0x9111u);
-    assert(psx_gpu_vram_read(&gpu, 13u, 20u, &pixel));
+    assert(psx_gpu_vram_read(&gpu, 13u, 21u, &pixel));
     assert(pixel == 0x8123u);
 
     /* With force off, the uploaded source STP bit is retained. */
@@ -115,9 +115,9 @@ int main(void)
     assert(psx_gpu_gp0_write(&gpu, 14u | (21u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 2u | (1u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 0x80018002u));
-    assert(psx_gpu_vram_read(&gpu, 14u, 20u, &pixel));
+    assert(psx_gpu_vram_read(&gpu, 14u, 21u, &pixel));
     assert(pixel == 0x8002u);
-    assert(psx_gpu_vram_read(&gpu, 15u, 20u, &pixel));
+    assert(psx_gpu_vram_read(&gpu, 15u, 21u, &pixel));
     assert(pixel == 0x8123u);
     assert(psx_gpu_gp0_write(&gpu, 0xe6000000u));
 
