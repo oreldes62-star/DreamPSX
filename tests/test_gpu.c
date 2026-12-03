@@ -215,6 +215,30 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 740u, 130u, &pixel));
     assert(pixel == 0x001fu);
 
+    /* GP0(58h) interpolates colors across each segment of a Gouraud polyline. */
+    assert(psx_gpu_gp0_write(&gpu, 0x580000ffu)); /* Red first vertex. */
+    assert(psx_gpu_gp0_write(&gpu, 760u | (140u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x00ff0000u)); /* Blue second vertex. */
+    assert(psx_gpu_gp0_write(&gpu, 764u | (140u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x0000ff00u)); /* Green third vertex. */
+    assert(psx_gpu_gp0_write(&gpu, 764u | (144u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x50005000u));
+    assert(psx_gpu_vram_read(&gpu, 760u, 140u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(psx_gpu_vram_read(&gpu, 762u, 140u, &pixel));
+    assert(pixel == 0x3c0fu);
+    assert(psx_gpu_vram_read(&gpu, 764u, 140u, &pixel));
+    assert(pixel == 0x7c00u);
+    assert(psx_gpu_vram_read(&gpu, 764u, 142u, &pixel));
+    assert(pixel == 0x3de0u);
+    assert(psx_gpu_vram_read(&gpu, 764u, 144u, &pixel));
+    assert(pixel == 0x03e0u);
+    /* Normal GP0 commands are accepted after the Gouraud terminator. */
+    assert(psx_gpu_gp0_write(&gpu, 0x680000ffu));
+    assert(psx_gpu_gp0_write(&gpu, 770u | (140u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 770u, 140u, &pixel));
+    assert(pixel == 0x001fu);
+
     /* GP0 30h interpolates the three vertex colors across a triangle. */
     assert(psx_gpu_gp0_write(&gpu, 0x300000ffu)); /* Vertex 0 red. */
     assert(psx_gpu_gp0_write(&gpu, 400u | (400u << 16u)));
