@@ -345,6 +345,9 @@ int main(void)
     assert(psx_dma_linked_list_headers_read(&machine.dma) == 2u);
 
     /* Request/block DMA: two three-word blocks carry two GP0 fills. */
+    assert(psx_gpu_gp0_pending(&machine.gpu) == 0u);
+    assert(machine.gpu.transfer_mode == PSX_GPU_TRANSFER_IDLE);
+    assert(machine.gpu.parameter_expected == 0u);
     assert(psx_bus_write32(&machine.bus, 0x1f8010f4u, 1u << 26u));
     assert(psx_bus_write32(&machine.bus, 0x1f801814u, 0x04000002u));
     assert(psx_bus_write32(&machine.bus, 0x00000700u, 0x0200ff00u));
