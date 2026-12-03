@@ -72,6 +72,7 @@ static void test_modulated_texture_dithering(void)
                              1u | (1u << 8u) | (0x100u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 200u | (204u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    fprintf(stderr, "Dithered modulated pixel: %04x\\n", pixel(&gpu, 202u, 201u));
     assert(pixel(&gpu, 202u, 201u) == 0x7fffu);
 
     /* With DTD disabled, the same modulated texel truncates to 30/31. */
