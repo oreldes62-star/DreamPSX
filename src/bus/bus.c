@@ -388,8 +388,20 @@ static bool bus_try_dma(PsxBus *bus)
             return true;
         }
     } else if (sync_mode == 2u) {
-        transfer_ok = psx_dma_execute_gpu_linked_list(bus->dma, bus->memory,
-                                                      bus->gpu);
+        bool completed = false;
+        transfer_ok = psx_dma_execute_gpu_linked_list_fifo_window(
+            bus->dma, bus->memory, bus->gpu,
+            PSX_DMA_GPU_REQUEST_WINDOW_WORDS, &completed);
+        if (transfer_ok && !completed &&
+            (bus->dma->channel[2].chcr & (1u << 24u)) != 0u) {
+            bus->dma->gpu_linked_fifo_waiting = true;
+            psx_dma_abort_channel(bus->dma, channel);
+            psx_dma_record_transfer_event(bus->dma, channel, control,
+                                          payload_before, headers_before,
+                                          false);
+            psx_dma_refresh_queue(bus->dma);
+            return true;
+        }
     } else {
         transfer_ok = false;
     }
@@ -441,10 +453,12 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
             if (!bus_try_dma(bus)) return false;
             psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(dma));
         }
-        if (dma->gpu_manual_fifo_waiting &&
+        if ((dma->gpu_manual_fifo_waiting ||
+             dma->gpu_linked_fifo_waiting) &&
             (dma->channel[2].chcr & (1u << 24u)) != 0u &&
             psx_gpu_gp0_pending(bus->gpu) < 16u) {
             dma->gpu_manual_fifo_waiting = false;
+            dma->gpu_linked_fifo_waiting = false;
             if (!bus_try_dma(bus)) return false;
             psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(dma));
         }
