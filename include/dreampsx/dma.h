@@ -12,8 +12,10 @@
 #define PSX_DMA_DPCR_ADDR 0x1f8010f0u
 #define PSX_DMA_DICR_ADDR 0x1f8010f4u
 #define PSX_DMA_CHANNEL_COUNT 7u
-/* Provisional SPU buffer re-request latency in PS1 system cycles. */
+/* Provisional endpoint re-request delays in PS1 system cycles. */
 #define PSX_DMA_SPU_REQUEST_RETRY_CYCLES 1000u
+#define PSX_DMA_GPU_REQUEST_RETRY_CYCLES 8u
+#define PSX_DMA_GPU_REQUEST_WINDOW_WORDS 16u
 
 typedef struct {
     uint32_t madr;
@@ -44,6 +46,7 @@ typedef struct {
     uint64_t cdrom_words_transferred;
     uint32_t spu_request_block_words_remaining;
     uint32_t spu_request_delay_cycles_remaining;
+    uint32_t gpu_request_delay_cycles_remaining;
     uint64_t linked_list_headers_read;
     uint64_t chopping_payload_before;
     uint64_t chopping_headers_before;
