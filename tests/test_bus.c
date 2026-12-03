@@ -1004,15 +1004,19 @@ int main(void)
         uint32_t value = 0u;
         uint16_t pixel0 = 0u;
         uint16_t pixel1 = 0u;
+        uint16_t pixel2 = 0u;
+        uint16_t pixel3 = 0u;
 
         assert(psx_dma_init(&dma));
         psx_bus_attach_dma(&bus, &dma);
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
         assert(psx_bus_write32(&bus, 0x1f801810u, 0xa0000000u));
         assert(psx_bus_write32(&bus, 0x1f801810u, 80u | (120u << 16u)));
-        assert(psx_bus_write32(&bus, 0x1f801810u, 4u | (1u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 8u | (1u << 16u)));
         assert(psx_bus_write32(&bus, 0x1000u, 0x22221111u));
         assert(psx_bus_write32(&bus, 0x1004u, 0x44443333u));
+        assert(psx_bus_write32(&bus, 0x1008u, 0x66665555u));
+        assert(psx_bus_write32(&bus, 0x100cu, 0x88887777u));
         assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
                                dma.dpcr | (1u << 11u)));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0x1000u));
@@ -1027,18 +1031,29 @@ int main(void)
         assert(value == 0x1008u);
         assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x24u, &value));
         assert(value == 2u);
+        /* Two words in the first burst already contain four 16-bit pixels. */
         assert(psx_gpu_vram_read(&gpu, 80u, 120u, &pixel0));
-        assert(pixel0 == 0u);
+        assert(psx_gpu_vram_read(&gpu, 81u, 120u, &pixel1));
+        assert(psx_gpu_vram_read(&gpu, 82u, 120u, &pixel2));
+        assert(psx_gpu_vram_read(&gpu, 83u, 120u, &pixel3));
+        assert(pixel0 == 0x1111u);
+        assert(pixel1 == 0x2222u);
+        assert(pixel2 == 0x3333u);
+        assert(pixel3 == 0x4444u);
 
         /* Enough shared-clock cycles to pass the CPU window and finish. */
         assert(psx_bus_advance_dma_cycles(&bus, 1000u));
         assert(!dma.chopping_in_progress);
         assert(psx_dma_data_words_transferred(&dma) == 4u);
         assert(psx_dma_manual_words_transferred(&dma) == 4u);
-        assert(psx_gpu_vram_read(&gpu, 80u, 120u, &pixel0));
-        assert(psx_gpu_vram_read(&gpu, 81u, 120u, &pixel1));
-        assert(pixel0 == 0x1111u);
-        assert(pixel1 == 0x2222u);
+        assert(psx_gpu_vram_read(&gpu, 84u, 120u, &pixel0));
+        assert(psx_gpu_vram_read(&gpu, 85u, 120u, &pixel1));
+        assert(psx_gpu_vram_read(&gpu, 86u, 120u, &pixel2));
+        assert(psx_gpu_vram_read(&gpu, 87u, 120u, &pixel3));
+        assert(pixel0 == 0x5555u);
+        assert(pixel1 == 0x6666u);
+        assert(pixel2 == 0x7777u);
+        assert(pixel3 == 0x8888u);
         assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x28u, &value));
         assert((value & ((1u << 24u) | (1u << 28u))) == 0u);
         psx_bus_attach_dma(&bus, NULL);
