@@ -49,6 +49,11 @@ typedef struct {
     uint32_t gpu_request_delay_cycles_remaining;
     uint32_t gpu_request_block_size;
     uint32_t gpu_request_blocks_remaining;
+    uint32_t gpu_manual_start_address;
+    uint32_t gpu_manual_next_address;
+    uint32_t gpu_manual_words_remaining;
+    bool gpu_manual_fifo_active;
+    bool gpu_manual_fifo_waiting;
     uint64_t linked_list_headers_read;
     uint64_t chopping_payload_before;
     uint64_t chopping_headers_before;
