@@ -895,7 +895,7 @@ bool psx_gpu_irq_output(const PsxGpu *gpu)
            (gpu->status & (1u << 24u)) != 0u;
 }
 
-bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value)
+static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
 {
     if (!gpu || !gpu->initialized) return false;
 
@@ -1151,6 +1151,13 @@ bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value)
         break;
     }
     return true;
+}
+
+bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value)
+{
+    /* Keep the public write path behavior unchanged while isolating the
+     * parser/consumer for the upcoming bounded GP0 FIFO. */
+    return gpu_consume_gp0_word(gpu, value);
 }
 
 bool psx_gpu_gp1_write(PsxGpu *gpu, uint32_t value)
