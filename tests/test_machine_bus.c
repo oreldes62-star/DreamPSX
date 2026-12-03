@@ -857,11 +857,22 @@ int main(void)
                            0x11000001u));
     assert((psx_irq_read_stat(&machine.irq) & (1u << 9u)) != 0u);
     assert((machine.irq.source_level & (1u << 9u)) == 0u);
+    assert((machine.dma.channel[4].chcr & (1u << 24u)) == 0u);
     assert(psx_bus_write16(&machine.bus, PSX_IRQ_STAT_ADDR,
                            (uint16_t)~(1u << 9u)));
     assert((psx_irq_read_stat(&machine.irq) & (1u << 9u)) == 0u);
+    {
+        size_t serviced = 0u;
+        assert(psx_spu_fifo_service_block(&machine.spu, &serviced));
+        assert(serviced == PSX_SPU_FIFO_CAPACITY);
+    }
     assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
                            PSX_SPU_CONTROL_OFFSET, 0u));
+    /* Discard the partial FIFO payload from the preceding manual DMA case. */
+    {
+        uint16_t discarded;
+        while (psx_spu_fifo_pop(&machine.spu, &discarded)) { }
+    }
 
     /* Request-mode RAM-to-SPU: servicing a full FIFO block crosses IRQA.
      * The IRQ must be routed even though the DMA yields between FIFO slices. */
