@@ -106,6 +106,7 @@ void psx_machine_reset(PsxMachine *machine)
     psx_audio_buffer_reset(&machine->audio_output);
     machine->timer2_div8_phase = 0u;
     machine->gpu_dot_divider_phase = 0u;
+    machine->gpu_gp0_service_phase = 0u;
     machine->gpu_dot_divisor = 0u;
     machine->gpu_line_clock_count = 0u;
     machine->gpu_hblank_fired = false;
@@ -319,6 +320,25 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
                 (uint32_t)(gpu_accumulated / line_period);
             machine->gpu_clock_phase =
                 (uint32_t)(gpu_accumulated % line_period);
+
+            /* Initial GP0 FIFO service model: one accepted word per two GPU
+             * clocks. This is a deterministic ingress cadence, not a claim
+             * that rasterization itself completes in two clocks. Keep the
+             * fractional phase across CPU-sized scheduler slices.
+             */
+            {
+                const uint32_t service_clocks =
+                    (uint32_t)machine->gpu_gp0_service_phase + gpu_ticks;
+                const size_t service_words = (size_t)(service_clocks / 2u);
+                machine->gpu_gp0_service_phase =
+                    (uint8_t)(service_clocks % 2u);
+                if (service_words != 0u) {
+                    size_t serviced = 0u;
+                    if (!psx_gpu_gp0_service(&machine->gpu, service_words,
+                                             &serviced))
+                        return false;
+                }
+            }
             const uint64_t dot_accumulated =
                 (uint64_t)machine->gpu_dot_divider_phase + gpu_ticks;
             const uint32_t dot_ticks =
