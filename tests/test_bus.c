@@ -912,7 +912,8 @@ int main(void)
         assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
                                dma.dpcr | (1u << 11u)));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0xc00u));
-        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u, 20u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u,
+                                20u | (1u << 16u)));
         assert(!psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
                                 (1u << 24u) | (1u << 9u) | 1u));
         assert(psx_dma_request_words_transferred(&dma) == 0u);
