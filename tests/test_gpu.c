@@ -96,10 +96,10 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 12u, 20u, &pixel) && pixel == 0x3333u);
 
     /* E6 force/check mask controls also apply to CPU-to-VRAM uploads. */
-    vram[20u * PSX_GPU_VRAM_WIDTH + 13u] = 0x8123u;
+    vram[21u * PSX_GPU_VRAM_WIDTH + 13u] = 0x8123u;
     assert(psx_gpu_gp0_write(&gpu, 0xe6000003u));
     assert(psx_gpu_gp0_write(&gpu, 0xa0000000u));
-    assert(psx_gpu_gp0_write(&gpu, 12u | (20u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 12u | (21u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 2u | (1u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 0x22221111u));
     assert(psx_gpu_vram_read(&gpu, 12u, 20u, &pixel));
@@ -108,11 +108,11 @@ int main(void)
     assert(pixel == 0x8123u);
 
     /* With force off, the uploaded source STP bit is retained. */
-    vram[20u * PSX_GPU_VRAM_WIDTH + 14u] = 0u;
-    vram[20u * PSX_GPU_VRAM_WIDTH + 15u] = 0x8123u;
+    vram[21u * PSX_GPU_VRAM_WIDTH + 14u] = 0u;
+    vram[21u * PSX_GPU_VRAM_WIDTH + 15u] = 0x8123u;
     assert(psx_gpu_gp0_write(&gpu, 0xe6000002u));
     assert(psx_gpu_gp0_write(&gpu, 0xa0000000u));
-    assert(psx_gpu_gp0_write(&gpu, 14u | (20u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 14u | (21u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 2u | (1u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 0x80018002u));
     assert(psx_gpu_vram_read(&gpu, 14u, 20u, &pixel));
