@@ -75,6 +75,8 @@ static void execute_rectangle(PsxGpu *gpu, unsigned width,
     }
 }
 
+static void write_line_pixel(PsxGpu *gpu, int x, int y, uint16_t color);
+
 static void execute_flat_line(PsxGpu *gpu)
 {
     const uint32_t first = gpu->parameters[0];
@@ -99,8 +101,7 @@ static void execute_flat_line(PsxGpu *gpu)
             y0 <= (int)gpu->draw_area_bottom &&
             x0 >= 0 && x0 < (int)PSX_GPU_VRAM_WIDTH &&
             y0 >= 0 && y0 < (int)PSX_GPU_VRAM_HEIGHT) {
-            gpu->vram[(unsigned)y0 * PSX_GPU_VRAM_WIDTH +
-                      (unsigned)x0] = color;
+            write_line_pixel(gpu, x0, y0, color);
         }
         if (x0 == x1 && y0 == y1) break;
         {
@@ -158,8 +159,7 @@ static void execute_gouraud_line(PsxGpu *gpu)
             y0 <= (int)gpu->draw_area_bottom &&
             x0 >= 0 && x0 < (int)PSX_GPU_VRAM_WIDTH &&
             y0 >= 0 && y0 < (int)PSX_GPU_VRAM_HEIGHT) {
-            gpu->vram[(unsigned)y0 * PSX_GPU_VRAM_WIDTH +
-                      (unsigned)x0] = rgb24_to_rgb15(color);
+            write_line_pixel(gpu, x0, y0, rgb24_to_rgb15(color));
         }
         if (x0 == x1 && y0 == y1) break;
         {
@@ -374,6 +374,17 @@ static uint16_t blend_semitransparent(uint16_t background,
         result |= (uint16_t)((unsigned)channel << shift);
     }
     return result;
+}
+
+static void write_line_pixel(PsxGpu *gpu, int x, int y, uint16_t color)
+{
+    const size_t destination =
+        (size_t)(unsigned)y * PSX_GPU_VRAM_WIDTH + (unsigned)x;
+    if ((gpu->command & (1u << 25u)) != 0u) {
+        color = blend_semitransparent(gpu->vram[destination], color,
+                                      (gpu->draw_mode >> 5u) & 3u);
+    }
+    gpu->vram[destination] = color;
 }
 
 static void execute_textured_triangle(PsxGpu *gpu, bool modulate,
@@ -767,7 +778,7 @@ bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value)
     if (gpu->polyline_active) {
         if (gpu->polyline_gouraud) {
             if (gpu->polyline_expect_color) {
-                if (value == 0x50005000u) {
+                if ((value & 0xf000f000u) == 0x50005000u) {
                     gpu->polyline_active = false;
                     gpu->polyline_has_vertex = false;
                     gpu->polyline_expect_color = false;
@@ -943,11 +954,13 @@ bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value)
         gpu->parameter_expected = 3u;
         gpu->parameter_count = 0u;
         break;
-    case 0x48u: /* Flat-shaded polyline */
-    case 0x58u: /* Gouraud-shaded polyline */
+    case 0x48u: case 0x49u: case 0x4au: case 0x4bu:
+    case 0x4cu: case 0x4du: case 0x4eu: case 0x4fu:
+    case 0x58u: case 0x59u: case 0x5au: case 0x5bu:
+    case 0x5cu: case 0x5du: case 0x5eu: case 0x5fu:
         gpu->polyline_active = true;
         gpu->polyline_has_vertex = false;
-        gpu->polyline_gouraud = (value >> 24u) == 0x58u;
+        gpu->polyline_gouraud = (value & (1u << 28u)) != 0u;
         gpu->polyline_expect_color = false;
         gpu->polyline_last_color = value;
         gpu->polyline_pending_color = 0u;
