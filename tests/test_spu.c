@@ -63,6 +63,19 @@ int main(void)
         assert(psx_spu_gaussian_interpolate(impulse, 0x0800u) == 423);
         assert(psx_spu_gaussian_interpolate(constant, 0u) == 11951);
         assert(psx_spu_gaussian_interpolate(loud, 0u) == 32637);
+
+        /* The 12-bit pitch accumulator exposes exactly 256 Gaussian phases:
+         * bits 4..11 select the table phase and bits 0..3 are sub-phase
+         * precision that must not alter this four-point lookup. */
+        for (unsigned phase = 0u; phase < 256u; ++phase) {
+            const uint16_t pitch = (uint16_t)(phase << 4u);
+            const int16_t expected =
+                psx_spu_gaussian_interpolate(constant, pitch);
+            for (unsigned sub_phase = 1u; sub_phase < 16u; ++sub_phase) {
+                assert(psx_spu_gaussian_interpolate(
+                    constant, (uint16_t)(pitch | sub_phase)) == expected);
+            }
+        }
     }
 
     /* One shared LFSR advances once per output frame. The fastest
