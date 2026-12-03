@@ -633,6 +633,10 @@ bool psx_machine_step(PsxMachine *machine)
             return false;
 
         if (result == PSX_CPU_STEP_OK) return true;
+        /* A full GP0 FIFO stalls the store in place. The instruction PC and
+         * architectural state remain unchanged; shared clocks above let the
+         * GPU drain a slot before the CPU retries this same instruction. */
+        if (result == PSX_CPU_STEP_BUS_WAIT) return true;
 
         /* Synchronous faults also suspend normal execution. Complete any
          * preceding outstanding data read before the exception handler runs.
