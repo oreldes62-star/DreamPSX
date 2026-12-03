@@ -1011,9 +1011,9 @@ static uint32_t reverb_previous_sample_address(const PsxSpu *spu,
     return address >= base + 2u ? address - 2u : base;
 }
 
-static int16_t reverb_read_absolute(const PsxSpu *spu, uint32_t address)
+static int16_t reverb_read_absolute(PsxSpu *spu, uint32_t address)
 {
-    spu_check_irq_address((PsxSpu *)spu, address);
+    spu_check_irq_address(spu, address);
     return (int16_t)load_le16(&spu->ram[address]);
 }
 
@@ -1198,14 +1198,14 @@ bool psx_spu_reverb_process(PsxSpu *spu, int16_t left_input,
     return true;
 }
 
-bool psx_spu_reverb_read16(const PsxSpu *spu, uint16_t relative_address,
+bool psx_spu_reverb_read16(PsxSpu *spu, uint16_t relative_address,
                            int16_t *value)
 {
     uint32_t address;
     if (!spu || !spu->initialized || !value)
         return false;
     address = psx_spu_reverb_resolve_address(spu, relative_address);
-    spu_check_irq_address((PsxSpu *)spu, address);
+    spu_check_irq_address(spu, address);
     *value = (int16_t)load_le16(&spu->ram[address]);
     return true;
 }
