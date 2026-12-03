@@ -117,6 +117,66 @@ static void execute_flat_line(PsxGpu *gpu)
     }
 }
 
+static void execute_gouraud_line(PsxGpu *gpu)
+{
+    const uint32_t first = gpu->parameters[0];
+    const uint32_t color1 = gpu->parameters[1];
+    const uint32_t second = gpu->parameters[2];
+    int x0 = sign_extend_11(first) + gpu->draw_offset_x;
+    int y0 = sign_extend_11(first >> 16u) + gpu->draw_offset_y;
+    const int x1 = sign_extend_11(second) + gpu->draw_offset_x;
+    const int y1 = sign_extend_11(second >> 16u) + gpu->draw_offset_y;
+    const int dx = x1 >= x0 ? x1 - x0 : x0 - x1;
+    const int sx = x0 < x1 ? 1 : -1;
+    const int dy_abs = y1 >= y0 ? y1 - y0 : y0 - y1;
+    const int dy = -dy_abs;
+    const int sy = y0 < y1 ? 1 : -1;
+    const uint32_t color0 = gpu->command;
+    const int steps = dx > dy_abs ? dx : dy_abs;
+    int error = dx + dy;
+    int step = 0;
+
+    /* Interpolate RGB along the same inclusive Bresenham path as GP0(40h). */
+    for (;;) {
+        uint32_t color = color0;
+        if (steps != 0) {
+            unsigned channels[3];
+            for (unsigned channel = 0u; channel < 3u; ++channel) {
+                const unsigned shift = channel * 8u;
+                const unsigned c0 = (color0 >> shift) & 0xffu;
+                const unsigned c1 = (color1 >> shift) & 0xffu;
+                channels[channel] =
+                    (c0 * (unsigned)(steps - step) +
+                     c1 * (unsigned)step) / (unsigned)steps;
+            }
+            color = channels[0] | (channels[1] << 8u) |
+                    (channels[2] << 16u);
+        }
+        if (x0 >= (int)gpu->draw_area_left &&
+            x0 <= (int)gpu->draw_area_right &&
+            y0 >= (int)gpu->draw_area_top &&
+            y0 <= (int)gpu->draw_area_bottom &&
+            x0 >= 0 && x0 < (int)PSX_GPU_VRAM_WIDTH &&
+            y0 >= 0 && y0 < (int)PSX_GPU_VRAM_HEIGHT) {
+            gpu->vram[(unsigned)y0 * PSX_GPU_VRAM_WIDTH +
+                      (unsigned)x0] = rgb24_to_rgb15(color);
+        }
+        if (x0 == x1 && y0 == y1) break;
+        {
+            const int twice_error = 2 * error;
+            if (twice_error >= dy) {
+                error += dy;
+                x0 += sx;
+            }
+            if (twice_error <= dx) {
+                error += dx;
+                y0 += sy;
+            }
+        }
+        ++step;
+    }
+}
+
 static void execute_variable_rectangle(PsxGpu *gpu)
 {
     const uint32_t wh = gpu->parameters[1];
@@ -726,6 +786,8 @@ bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value)
                 execute_flat_triangle(gpu);
             else if (opcode == 0x40u)
                 execute_flat_line(gpu);
+            else if (opcode == 0x50u)
+                execute_gouraud_line(gpu);
             else if (opcode == 0x30u)
                 execute_gouraud_triangle(gpu);
             else if (opcode == 0x24u)
@@ -813,6 +875,10 @@ bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value)
         break;
     case 0x40u: /* Flat-shaded line segment */
         gpu->parameter_expected = 2u;
+        gpu->parameter_count = 0u;
+        break;
+    case 0x50u: /* Gouraud-shaded line segment */
+        gpu->parameter_expected = 3u;
         gpu->parameter_count = 0u;
         break;
     case 0x30u: /* Gouraud-shaded triangle */
