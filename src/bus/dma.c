@@ -20,6 +20,17 @@ void psx_dma_reset(PsxDmaController *dma)
     dma->spu_request_block_words_remaining = 0u;
     dma->spu_request_delay_cycles_remaining = 0u;
     dma->linked_list_headers_read = 0u;
+    dma->gpu_linked_header_address = 0u;
+    dma->gpu_linked_payload_address = 0u;
+    dma->gpu_linked_next_header = 0u;
+    dma->gpu_linked_payload_remaining = 0u;
+    dma->gpu_linked_packet_count = 0u;
+    dma->gpu_linked_total_words = 0u;
+    for (unsigned i = 0u; i < 8u; ++i)
+        dma->gpu_linked_recent_headers[i] = 0xffffffffu;
+    dma->gpu_linked_recent_index = 0u;
+    dma->gpu_linked_fifo_active = false;
+    dma->gpu_linked_fifo_waiting = false;
     dma->chopping_payload_before = 0u;
     dma->chopping_headers_before = 0u;
     dma->chopping_control = 0u;
@@ -321,6 +332,8 @@ bool psx_dma_write32(PsxDmaController *dma, uint32_t address,
             if (channel == 2u) {
                 dma->gpu_manual_fifo_active = false;
                 dma->gpu_manual_fifo_waiting = false;
+                dma->gpu_linked_fifo_active = false;
+                dma->gpu_linked_fifo_waiting = false;
                 dma->gpu_request_block_size = 0u;
                 dma->gpu_request_blocks_remaining = 0u;
     dma->gpu_manual_start_address = 0u;
@@ -335,6 +348,8 @@ bool psx_dma_write32(PsxDmaController *dma, uint32_t address,
                 (value & (1u << 24u)) != 0u) {
                 dma->gpu_manual_fifo_active = false;
                 dma->gpu_manual_fifo_waiting = false;
+                dma->gpu_linked_fifo_active = false;
+                dma->gpu_linked_fifo_waiting = false;
                 dma->gpu_request_block_size = 0u;
             }
             if (channel == 2u &&
@@ -635,6 +650,118 @@ bool psx_dma_execute_gpu_linked_list(PsxDmaController *dma,
     }
 }
 
+
+/* Bounded linked-list service. Traversal state lives in the DMA controller
+ * so FIFO backpressure never loses a packet header or payload cursor. */
+bool psx_dma_execute_gpu_linked_list_fifo_window(PsxDmaController *dma,
+                                                  PsxMemory *memory,
+                                                  PsxGpu *gpu,
+                                                  uint32_t max_words,
+                                                  bool *completed)
+{
+    PsxDmaChannel *channel;
+    uint32_t accepted = 0u;
+
+    if (completed) *completed = false;
+    if (!dma || !dma->initialized || !memory || !memory->initialized ||
+        !gpu || !gpu->initialized || !completed || max_words == 0u)
+        return false;
+    channel = &dma->channel[2];
+    if ((channel->chcr & (1u << 24u)) == 0u ||
+        (channel->chcr & 1u) == 0u ||
+        ((channel->chcr >> 9u) & 3u) != 2u ||
+        !psx_dma_channel_enabled(dma, 2u))
+        return true;
+    if (gpu->dma_direction != 2u) return false;
+
+    if (!dma->gpu_linked_fifo_active) {
+        dma->gpu_linked_fifo_active = true;
+        dma->gpu_linked_header_address = channel->madr & 0x00fffffcu;
+        dma->gpu_linked_payload_address = 0u;
+        dma->gpu_linked_next_header = 0u;
+        dma->gpu_linked_payload_remaining = 0u;
+        dma->gpu_linked_packet_count = 0u;
+        dma->gpu_linked_total_words = 0u;
+        dma->gpu_linked_recent_index = 0u;
+        for (uint32_t i = 0u; i < 8u; ++i)
+            dma->gpu_linked_recent_headers[i] = 0xffffffffu;
+    }
+
+    while (accepted < max_words) {
+        if (dma->gpu_linked_payload_remaining == 0u) {
+            uint32_t header;
+            const uint32_t address = dma->gpu_linked_header_address;
+            if (address == 0x00ffffffu) {
+                channel->madr = address;
+                dma->gpu_linked_fifo_active = false;
+                dma->gpu_linked_fifo_waiting = false;
+                *completed = true;
+                return psx_dma_complete_channel(dma, 2u);
+            }
+            if ((address & 3u) != 0u ||
+                ++dma->gpu_linked_packet_count > 65536u)
+                return false;
+            for (uint32_t i = 0u; i < 8u; ++i)
+                if (dma->gpu_linked_recent_headers[i] == address)
+                    return false;
+            dma->gpu_linked_recent_headers[dma->gpu_linked_recent_index] =
+                address;
+            dma->gpu_linked_recent_index =
+                (uint8_t)((dma->gpu_linked_recent_index + 1u) & 7u);
+            if (!psx_memory_read32(memory, address, &header)) return false;
+            ++dma->linked_list_headers_read;
+            dma->gpu_linked_payload_remaining = header >> 24u;
+            dma->gpu_linked_next_header = header & 0x00ffffffu;
+            dma->gpu_linked_payload_address =
+                (address + 4u) & 0x00fffffcu;
+            if (dma->gpu_linked_total_words >
+                1048576u - dma->gpu_linked_payload_remaining)
+                return false;
+            dma->gpu_linked_total_words +=
+                dma->gpu_linked_payload_remaining;
+            channel->madr = dma->gpu_linked_payload_address;
+            if (dma->gpu_linked_next_header != 0x00ffffffu &&
+                (dma->gpu_linked_next_header & 3u) != 0u)
+                return false;
+            if (dma->gpu_linked_payload_remaining == 0u) {
+                dma->gpu_linked_header_address =
+                    dma->gpu_linked_next_header;
+                continue;
+            }
+        }
+
+        {
+            uint32_t data;
+            if (!psx_memory_read32(memory,
+                                   dma->gpu_linked_payload_address, &data))
+                return false;
+            if (!psx_gpu_gp0_enqueue(gpu, data)) {
+                dma->gpu_linked_fifo_waiting = true;
+                channel->madr = dma->gpu_linked_payload_address;
+                return true;
+            }
+        }
+        dma->gpu_linked_payload_address =
+            (dma->gpu_linked_payload_address + 4u) & 0x00fffffcu;
+        --dma->gpu_linked_payload_remaining;
+        ++accepted;
+        ++dma->data_words_transferred;
+        ++dma->linked_list_words_transferred;
+        channel->madr = dma->gpu_linked_payload_address;
+        if (dma->gpu_linked_payload_remaining == 0u)
+            dma->gpu_linked_header_address = dma->gpu_linked_next_header;
+    }
+
+    if (dma->gpu_linked_payload_remaining == 0u &&
+        dma->gpu_linked_header_address == 0x00ffffffu) {
+        channel->madr = 0x00ffffffu;
+        dma->gpu_linked_fifo_active = false;
+        dma->gpu_linked_fifo_waiting = false;
+        *completed = true;
+        return psx_dma_complete_channel(dma, 2u);
+    }
+    return true;
+}
 
 /* Channel 2 request mode transfers block_size * block_count words.
  * The windowed entry point preserves block geometry across bus yields;
