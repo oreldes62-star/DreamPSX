@@ -597,7 +597,8 @@ bool psx_dma_execute_gpu_request_window(PsxDmaController *dma,
     if (words_limit > 1048576u) return false;
     if (words_limit > max_words) words_limit = max_words;
 
-    words_in_block = block_size;
+    words_in_block = channel->bcr & 0xffffu;
+    if (words_in_block == 0u) words_in_block = block_size;
     address = channel->madr;
     step = (control & 2u) != 0u ? -4 : 4;
     for (uint32_t i = 0u; i < words_limit; ++i) {
