@@ -152,6 +152,30 @@ int main(void)
       assert((status & 0x14000000u) == 0x14000000u); }
     assert(psx_gpu_gp1_write(&gpu, 0x04000000u));
 
+    /* GP0(C0h) wraps both VRAM axes and packs an odd final pixel safely. */
+    vram[511u * PSX_GPU_VRAM_WIDTH + 1023u] = 0x1357u;
+    vram[511u * PSX_GPU_VRAM_WIDTH] = 0x2468u;
+    vram[0u * PSX_GPU_VRAM_WIDTH + 1023u] = 0x369au;
+    assert(psx_gpu_gp0_write(&gpu, 0xc0000000u));
+    assert(psx_gpu_gp0_write(&gpu, 1023u | (511u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 2u | (2u << 16u)));
+    { uint32_t data = 0u;
+      assert(psx_gpu_read_data(&gpu, &data));
+      assert(data == 0x24681357u);
+      assert(psx_gpu_read_data(&gpu, &data));
+      assert(data == 0x0000369au);
+      assert(psx_gpu_read_status(&gpu, &status));
+      assert((status & (1u << 27u)) == 0u); }
+
+    /* GP1(01h) aborts an unfinished VRAM-to-CPU read transfer. */
+    assert(psx_gpu_gp0_write(&gpu, 0xc0000000u));
+    assert(psx_gpu_gp0_write(&gpu, 1023u | (511u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 2u | (2u << 16u)));
+    assert(psx_gpu_gp1_write(&gpu, 0x01000000u));
+    assert(psx_gpu_read_status(&gpu, &status));
+    assert((status & (1u << 27u)) == 0u);
+    assert((status & (1u << 26u)) != 0u);
+
     /* GP0 20h rasterizes a flat-shaded triangle at pixel centers. */
     assert(psx_gpu_gp0_write(&gpu, 0x2000ff00u)); /* Green */
     assert(psx_gpu_gp0_write(&gpu, 100u | (100u << 16u)));
