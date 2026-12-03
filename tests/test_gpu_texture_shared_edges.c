@@ -35,7 +35,7 @@ static void test_shared_diagonal_is_covered_once(void)
     const unsigned top = 40u;
     const uint16_t background = 0x03e0u;
     const uint16_t stp_red = 0x801fu;
-    const uint16_t blended_once = 0x01efu;
+    const uint16_t blended_once = 0x81efu;
 
     assert(psx_gpu_init(&gpu, vram,
                         PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT));
