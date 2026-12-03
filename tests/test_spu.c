@@ -1449,7 +1449,8 @@ int main(void)
         /* Exercise the decimated reverb path while comparing host block
          * boundaries: EON routes voice 0 and the DSP cursor must advance
          * identically regardless of how the host requests PCM frames. */
-        spu.control |= PSX_SPU_REVERB_MASTER_ENABLE;
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_CONTROL_OFFSET, PSX_SPU_REVERB_MASTER_ENABLE));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
             PSX_SPU_REVERB_ENABLE_LOW_OFFSET, 0x0001u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
@@ -1468,6 +1469,9 @@ int main(void)
         /* Compare the entire device state, including ADSR, noise and
          * reverb history, not only the active voice's playback cursor. */
         assert(memcmp(&split_spu, &spu, sizeof(spu)) == 0);
+        /* Eight 22.05 kHz DSP steps must advance the work-area cursor
+         * by two bytes each: this proves the reverb engine actually ran. */
+        assert(spu.reverb_buffer_address == 0x110u);
     }
 
     /* Reset clears registers, RAM and transfer position. */
