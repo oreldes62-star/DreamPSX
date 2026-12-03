@@ -121,6 +121,16 @@ int main(void)
     assert(pixel == 0x8123u);
     assert(psx_gpu_gp0_write(&gpu, 0xe6000000u));
 
+    /* GP0(02h) fill explicitly ignores both E6 mask controls. */
+    vram[22u * PSX_GPU_VRAM_WIDTH + 32u] = 0x8123u;
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000003u));
+    assert(psx_gpu_gp0_write(&gpu, 0x020000ffu));
+    assert(psx_gpu_gp0_write(&gpu, 32u | (22u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 32u, 22u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000000u));
+
     /* GPUSTAT readiness follows the active GP0 transfer state. */
     assert(psx_gpu_gp0_write(&gpu, 0xc0000000u));
     assert(psx_gpu_gp0_write(&gpu, 10u | (20u << 16u)));
