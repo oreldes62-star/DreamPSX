@@ -547,20 +547,20 @@ bool psx_dma_execute_gpu_linked_list(PsxDmaController *dma,
  * This first implementation is synchronous and models the programmed
  * block geometry; FIFO arbitration and per-block GPU request stalls are
  * intentionally deferred. */
-bool psx_dma_execute_gpu_request(PsxDmaController *dma,
-                                  PsxMemory *memory, PsxGpu *gpu)
+bool psx_dma_execute_gpu_request_window(PsxDmaController *dma,
+                                         PsxMemory *memory, PsxGpu *gpu,
+                                         uint32_t max_words,
+                                         bool *completed)
 {
     PsxDmaChannel *channel;
-    uint32_t control;
-    uint32_t block_size;
-    uint32_t block_count;
-    uint32_t words;
-    uint32_t address;
+    uint32_t control, block_size, blocks_remaining, words_in_block;
+    uint32_t words_limit, address;
     int32_t step;
     bool ram_to_gpu;
 
+    if (completed) *completed = false;
     if (!dma || !dma->initialized || !memory || !memory->initialized ||
-        !gpu || !gpu->initialized)
+        !gpu || !gpu->initialized || !completed || max_words == 0u)
         return false;
 
     channel = &dma->channel[2];
@@ -579,55 +579,62 @@ bool psx_dma_execute_gpu_request(PsxDmaController *dma,
     }
 
     block_size = channel->bcr & 0xffffu;
-    block_count = channel->bcr >> 16u;
+    blocks_remaining = channel->bcr >> 16u;
     if (block_size == 0u) block_size = 0x10000u;
-    if (block_count == 0u) block_count = 0x10000u;
-    if (block_size > 1048576u / block_count) return false;
-    words = block_size * block_count;
-    if (words > 1048576u) return false;
+    if (blocks_remaining == 0u) blocks_remaining = 0x10000u;
+    if (block_size > 1048576u / blocks_remaining) return false;
+    words_limit = block_size * blocks_remaining;
+    if (words_limit > 1048576u) return false;
+    if (words_limit > max_words) words_limit = max_words;
 
-    /* Keep BCR synchronized with partial progress. If GP0 or GPUREAD
-     * stalls midway through a programmed block, the queued DMA retry must
-     * resume at the first uncommitted word rather than replaying the
-     * original block geometry from the advanced MADR. */
-    {
-        uint32_t blocks_remaining = block_count;
-        uint32_t words_in_block = block_size;
-        address = channel->madr;
-        step = (control & 2u) != 0u ? -4 : 4;
-        for (uint32_t i = 0u; i < words; ++i) {
-            uint32_t data;
-            if (ram_to_gpu) {
-                if (!psx_memory_read32(memory, address, &data) ||
-                    !psx_gpu_gp0_write(gpu, data)) {
-                    channel->madr = address;
-                    return false;
-                }
-            } else {
-                if (gpu->transfer_mode != PSX_GPU_TRANSFER_VRAM_TO_CPU ||
-                    !psx_gpu_read_data(gpu, &data) ||
-                    !psx_memory_write32(memory, address, data)) {
-                    channel->madr = address;
-                    return false;
-                }
+    words_in_block = block_size;
+    address = channel->madr;
+    step = (control & 2u) != 0u ? -4 : 4;
+    for (uint32_t i = 0u; i < words_limit; ++i) {
+        uint32_t data;
+        if (ram_to_gpu) {
+            if (!psx_memory_read32(memory, address, &data) ||
+                !psx_gpu_gp0_write(gpu, data)) {
+                channel->madr = address;
+                return false;
             }
-            ++dma->data_words_transferred;
-            ++dma->request_words_transferred;
-            address = (uint32_t)(address + step) & 0x00fffffcu;
-
-            --words_in_block;
-            if (words_in_block == 0u) {
-                --blocks_remaining;
-                words_in_block = blocks_remaining != 0u ? block_size : 0u;
+        } else {
+            if (gpu->transfer_mode != PSX_GPU_TRANSFER_VRAM_TO_CPU ||
+                !psx_gpu_read_data(gpu, &data) ||
+                !psx_memory_write32(memory, address, data)) {
+                channel->madr = address;
+                return false;
             }
-            channel->bcr = (words_in_block & 0xffffu) |
-                           ((blocks_remaining & 0xffffu) << 16u);
         }
+        ++dma->data_words_transferred;
+        ++dma->request_words_transferred;
+        address = (uint32_t)(address + step) & 0x00fffffcu;
+        --words_in_block;
+        if (words_in_block == 0u) {
+            --blocks_remaining;
+            words_in_block = blocks_remaining != 0u ? block_size : 0u;
+        }
+        channel->madr = address;
+        channel->bcr = (words_in_block & 0xffffu) |
+                       ((blocks_remaining & 0xffffu) << 16u);
     }
 
-    channel->madr = address;
-    channel->bcr = 0u;
-    return psx_dma_complete_channel(dma, 2u);
+    if (blocks_remaining == 0u) {
+        *completed = true;
+        return psx_dma_complete_channel(dma, 2u);
+    }
+    return true;
+}
+
+bool psx_dma_execute_gpu_request(PsxDmaController *dma,
+                                  PsxMemory *memory, PsxGpu *gpu)
+{
+    bool completed = false;
+    if (!psx_dma_execute_gpu_request_window(dma, memory, gpu,
+                                             1048576u, &completed))
+        return false;
+    return completed || (dma && dma->initialized &&
+                         (dma->channel[2].chcr & (1u << 24u)) == 0u);
 }
 
 
