@@ -215,25 +215,6 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 740u, 130u, &pixel));
     assert(pixel == 0x001fu);
 
-    /* Semi-transparent flat polyline uses the selected ABR blend mode. */
-    vram[160u * PSX_GPU_VRAM_WIDTH + 791u] = 0x7c00u;
-    assert(psx_gpu_gp0_write(&gpu, 0x4a0000ffu));
-    assert(psx_gpu_gp0_write(&gpu, 790u | (160u << 16u)));
-    assert(psx_gpu_gp0_write(&gpu, 792u | (160u << 16u)));
-    assert(psx_gpu_gp0_write(&gpu, 0x55555555u));
-    assert(psx_gpu_vram_read(&gpu, 791u, 160u, &pixel));
-    assert(pixel == 0x3c0fu);
-
-    /* Semi-transparent Gouraud polyline blends interpolated line colors. */
-    vram[161u * PSX_GPU_VRAM_WIDTH + 801u] = 0x7c00u;
-    assert(psx_gpu_gp0_write(&gpu, 0x5a0000ffu));
-    assert(psx_gpu_gp0_write(&gpu, 800u | (161u << 16u)));
-    assert(psx_gpu_gp0_write(&gpu, 0x000000ffu));
-    assert(psx_gpu_gp0_write(&gpu, 802u | (161u << 16u)));
-    assert(psx_gpu_gp0_write(&gpu, 0x55555555u));
-    assert(psx_gpu_vram_read(&gpu, 801u, 161u, &pixel));
-    assert(pixel == 0x3c0fu);
-
     /* GP0(58h) interpolates colors across each segment of a Gouraud polyline. */
     assert(psx_gpu_gp0_write(&gpu, 0x580000ffu)); /* Red first vertex. */
     assert(psx_gpu_gp0_write(&gpu, 760u | (140u << 16u)));
@@ -257,6 +238,25 @@ int main(void)
     assert(psx_gpu_gp0_write(&gpu, 770u | (140u << 16u)));
     assert(psx_gpu_vram_read(&gpu, 770u, 140u, &pixel));
     assert(pixel == 0x001fu);
+
+    /* Semi-transparent flat polyline uses the selected ABR blend mode. */
+    vram[160u * PSX_GPU_VRAM_WIDTH + 791u] = 0x7c00u;
+    assert(psx_gpu_gp0_write(&gpu, 0x4a0000ffu));
+    assert(psx_gpu_gp0_write(&gpu, 790u | (160u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 792u | (160u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x55555555u));
+    assert(psx_gpu_vram_read(&gpu, 791u, 160u, &pixel));
+    assert(pixel == 0x3c0fu);
+
+    /* Semi-transparent Gouraud polyline blends interpolated line colors. */
+    vram[161u * PSX_GPU_VRAM_WIDTH + 801u] = 0x7c00u;
+    assert(psx_gpu_gp0_write(&gpu, 0x5a0000ffu));
+    assert(psx_gpu_gp0_write(&gpu, 800u | (161u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x000000ffu));
+    assert(psx_gpu_gp0_write(&gpu, 802u | (161u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x55555555u));
+    assert(psx_gpu_vram_read(&gpu, 801u, 161u, &pixel));
+    assert(pixel == 0x3c0fu);
 
     /* GP1 command-buffer reset aborts an unfinished Gouraud polyline. */
     assert(psx_gpu_gp0_write(&gpu, 0x580000ffu));
