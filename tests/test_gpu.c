@@ -221,6 +221,57 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 781u, 150u, &pixel));
     assert(pixel == 0x001fu);
 
+    /* E6 mask controls also apply to textured rectangles. */
+    vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x7fffu;
+    assert(psx_gpu_gp0_write(&gpu, 0xe1000100u)); /* Direct 15-bit page. */
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000001u));
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 870u | (170u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 870u, 170u, &pixel));
+    assert(pixel == 0xffffu);
+
+    /* A masked destination blocks a textured rectangle write. */
+    vram[170u * PSX_GPU_VRAM_WIDTH + 870u] = 0x8123u;
+    vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x03e0u;
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000002u));
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 870u | (170u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 870u, 170u, &pixel));
+    assert(pixel == 0x8123u);
+
+    /* The same force/check behavior is shared by textured triangles. */
+    vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x7fffu;
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000001u));
+    assert(psx_gpu_gp0_write(&gpu, 0x25000000u));
+    assert(psx_gpu_gp0_write(&gpu, 880u | (170u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 884u | (170u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x01000000u | 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 880u | (174u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_vram_read(&gpu, 881u, 171u, &pixel));
+    assert(pixel == 0xffffu);
+
+    vram[171u * PSX_GPU_VRAM_WIDTH + 881u] = 0x8456u;
+    vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x03e0u;
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000002u));
+    assert(psx_gpu_gp0_write(&gpu, 0x25000000u));
+    assert(psx_gpu_gp0_write(&gpu, 880u | (170u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 884u | (170u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x01000000u | 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 880u | (174u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_vram_read(&gpu, 881u, 171u, &pixel));
+    assert(pixel == 0x8456u);
+
+    /* Restore ordinary drawing before the following primitive tests. */
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000000u));
+
     /* GP0(48h) draws a variable-length flat polyline until its end marker. */
     assert(psx_gpu_gp0_write(&gpu, 0x4800ff00u)); /* Green polyline. */
     assert(psx_gpu_gp0_write(&gpu, 730u | (130u << 16u)));
