@@ -279,7 +279,16 @@ int main(void)
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
     assert(psx_gpu_vram_read(&gpu, 890u, 180u, &pixel));
-    assert(pixel == 0x3c0fu); /* Average of blue and red in ABR mode 0. */
+    assert(pixel == 0xbc0fu); /* Blended RGB retains the source STP mask bit. */
+
+    /* Opaque textured drawing also copies STP into the destination mask bit. */
+    vram[184u * PSX_GPU_VRAM_WIDTH + 890u] = 0u;
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u)); /* Raw, opaque. */
+    assert(psx_gpu_gp0_write(&gpu, 890u | (184u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 890u, 184u, &pixel));
+    assert(pixel == 0x801fu);
 
     /* The same command must not blend when the sampled texel has no STP. */
     vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x001fu;
