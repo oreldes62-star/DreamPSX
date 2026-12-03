@@ -714,6 +714,10 @@ void psx_gpu_reset(PsxGpu *gpu)
     gpu->texture_window_offset_y = 0u;
     gpu->parameter_count = 0u;
     gpu->parameter_expected = 0u;
+    gpu->polyline_active = false;
+    gpu->polyline_has_vertex = false;
+    gpu->polyline_last_xy = 0u;
+    gpu->polyline_vertex_count = 0u;
     gpu->transfer_mode = PSX_GPU_TRANSFER_IDLE;
     gpu->transfer_x = 0u;
     gpu->transfer_y = 0u;
@@ -750,6 +754,33 @@ bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value)
         write_transfer_pixel(gpu, (uint16_t)value);
         if (gpu->transfer_mode == PSX_GPU_TRANSFER_CPU_TO_VRAM)
             write_transfer_pixel(gpu, (uint16_t)(value >> 16u));
+        return true;
+    }
+
+    /* GP0(48h) is a variable-length flat polyline terminated by the
+     * PS1 end marker. Keep parsing it as a stream rather than treating
+     * each coordinate as a new GP0 command.
+     */
+    if (gpu->polyline_active) {
+        if (value == 0x50005000u) {
+            gpu->polyline_active = false;
+            gpu->polyline_has_vertex = false;
+            gpu->polyline_vertex_count = 0u;
+            return true;
+        }
+        if (!gpu->polyline_has_vertex) {
+            gpu->polyline_last_xy = value;
+            gpu->polyline_has_vertex = true;
+            gpu->polyline_vertex_count = 1u;
+            return true;
+        }
+        if (gpu->polyline_vertex_count < 4096u) {
+            gpu->parameters[0] = gpu->polyline_last_xy;
+            gpu->parameters[1] = value;
+            execute_flat_line(gpu);
+            ++gpu->polyline_vertex_count;
+        }
+        gpu->polyline_last_xy = value;
         return true;
     }
 
@@ -872,6 +903,13 @@ bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value)
     case 0x20u: /* Flat-shaded triangle */
         gpu->parameter_expected = 3u;
         gpu->parameter_count = 0u;
+        break;
+    case 0x48u: /* Flat-shaded polyline */
+        gpu->polyline_active = true;
+        gpu->polyline_has_vertex = false;
+        gpu->polyline_vertex_count = 0u;
+        gpu->parameter_count = 0u;
+        gpu->parameter_expected = 0u;
         break;
     case 0x40u: /* Flat-shaded line segment */
         gpu->parameter_expected = 2u;
