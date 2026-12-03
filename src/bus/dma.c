@@ -619,10 +619,16 @@ bool psx_dma_execute_gpu_request_window(PsxDmaController *dma,
     for (uint32_t i = 0u; i < words_limit; ++i) {
         uint32_t data;
         if (ram_to_gpu) {
-            if (!psx_memory_read32(memory, address, &data) ||
-                !psx_gpu_gp0_write(gpu, data)) {
+            if (!psx_memory_read32(memory, address, &data)) {
                 channel->madr = address;
                 return false;
+            }
+            /* A full GP0 FIFO is ordinary backpressure, not a DMA fault.
+             * Leave MADR/BCR at the first unaccepted word and yield this
+             * request window so the GPU clock can make room. */
+            if (!psx_gpu_gp0_enqueue(gpu, data)) {
+                channel->madr = address;
+                break;
             }
         } else {
             if (gpu->transfer_mode != PSX_GPU_TRANSFER_VRAM_TO_CPU ||
