@@ -266,10 +266,20 @@ int main(void)
     assert(psx_bus_write32(&machine.bus, 0x1f8010a8u, 0x11000001u));
     {
         size_t serviced = 0u;
+        assert(machine.gpu.gp0_fifo[machine.gpu.gp0_fifo_read] ==
+               0x0200ff00u);
+        assert(machine.gpu.gp0_fifo[(machine.gpu.gp0_fifo_read + 1u) & 15u] ==
+               0x00000014u);
+        assert(machine.gpu.gp0_fifo[(machine.gpu.gp0_fifo_read + 2u) & 15u] ==
+               0x00010002u);
         assert(psx_gpu_gp0_service(&machine.gpu, 16u, &serviced));
         assert(serviced == 3u);
     }
+    assert(machine.gpu.parameter_expected == 0u);
     assert(psx_gpu_vram_read(&machine.gpu, 20u, 0u, &half));
+    fprintf(stderr, "manual DMA pixel at 20,0 = %04x; transfer=%u params=%u\\n",
+            (unsigned)half, (unsigned)machine.gpu.transfer_mode,
+            machine.gpu.parameter_expected);
     assert(half == 0x03e0u);
     assert(psx_bus_read32(&machine.bus, 0x1f8010a0u, &word));
     assert(word == 0x00000400u); /* SyncMode 0 retains the programmed MADR. */
