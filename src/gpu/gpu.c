@@ -1320,13 +1320,15 @@ bool psx_gpu_read_status(const PsxGpu *gpu, uint32_t *value)
     status = gpu->status & ~((1u << 25u) | (7u << 26u) |
                              (3u << 29u));
     can_receive_command =
+        psx_gpu_gp0_pending(gpu) < PSX_GPU_GP0_FIFO_CAPACITY &&
         gpu->parameter_expected == 0u &&
         gpu->transfer_mode == PSX_GPU_TRANSFER_IDLE;
     /* During A0h image upload, GP0 is occupied by pixel data rather than
      * commands, but DMA is explicitly allowed to feed the image stream. */
     can_receive_dma_block =
-        can_receive_command ||
-        gpu->transfer_mode == PSX_GPU_TRANSFER_CPU_TO_VRAM;
+        psx_gpu_gp0_pending(gpu) < PSX_GPU_GP0_FIFO_CAPACITY &&
+        (can_receive_command ||
+         gpu->transfer_mode == PSX_GPU_TRANSFER_CPU_TO_VRAM);
     can_send_vram =
         gpu->transfer_mode == PSX_GPU_TRANSFER_VRAM_TO_CPU &&
         gpu->transfer_pixel_index < gpu->transfer_pixel_count;
@@ -1337,10 +1339,11 @@ bool psx_gpu_read_status(const PsxGpu *gpu, uint32_t *value)
     status |= (gpu->dma_direction & 3u) << 29u;
 
     switch (gpu->dma_direction & 3u) {
-    case 1u: /* FIFO: no bounded GP0 FIFO is modeled yet. */
-        dma_request = true;
+    case 1u: /* FIFO: request while GP0 has room. */
+        dma_request =
+            psx_gpu_gp0_pending(gpu) < PSX_GPU_GP0_FIFO_CAPACITY;
         break;
-    case 2u: /* CPU to GP0: request while write FIFO is empty. */
+    case 2u: /* CPU to GP0: request while GP0 can accept a DMA block. */
         dma_request = can_receive_dma_block;
         break;
     case 3u: /* GPUREAD to CPU: request while read data is available. */
