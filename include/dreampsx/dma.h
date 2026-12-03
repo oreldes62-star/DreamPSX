@@ -126,6 +126,12 @@ bool psx_dma_execute_gpu_request_window(PsxDmaController *dma,
                                          PsxMemory *memory, PsxGpu *gpu,
                                          uint32_t max_words,
                                          bool *completed);
+/* Bus-facing request window: stage RAM-to-GP0 words in the bounded FIFO.
+ * The legacy endpoint API above retains immediate-consumption semantics. */
+bool psx_dma_execute_gpu_request_window_fifo(PsxDmaController *dma,
+                                              PsxMemory *memory, PsxGpu *gpu,
+                                              uint32_t max_words,
+                                              bool *completed);
 /* Execute the complete channel-2 request/block transfer synchronously. */
 bool psx_dma_execute_gpu_request(PsxDmaController *dma,
                                   PsxMemory *memory, PsxGpu *gpu);
