@@ -53,6 +53,40 @@ static void test_blend_modes(void)
     assert(pixel(&gpu, 151u, 151u) == 0x001fu);
 }
 
+static void test_modulated_texture_dithering(void)
+{
+    PsxGpu gpu;
+    static uint16_t vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
+
+    assert(psx_gpu_init(&gpu, vram,
+                        PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT));
+    /* A white 15-bit texel modulated by 127 should cross the 5-bit
+     * quantization boundary only at matrix positions with a positive offset. */
+    vram[1u * PSX_GPU_VRAM_WIDTH + 65u] = 0x7fffu;
+    assert(psx_gpu_gp0_write(&gpu, 0xe1000200u));
+    assert(psx_gpu_gp0_write(&gpu, 0x247f7f7fu));
+    assert(psx_gpu_gp0_write(&gpu, 200u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 204u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu,
+                             1u | (1u << 8u) | (0x100u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 200u | (204u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(pixel(&gpu, 202u, 201u) == 0x7fffu);
+
+    /* With DTD disabled, the same modulated texel truncates to 30/31. */
+    assert(psx_gpu_gp0_write(&gpu, 0xe1000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0x247f7f7fu));
+    assert(psx_gpu_gp0_write(&gpu, 210u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 214u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu,
+                             1u | (1u << 8u) | (0x100u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 210u | (204u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(pixel(&gpu, 212u, 201u) == 0x7bdeu);
+}
+
 static void test_uv_interpolation(void)
 {
     PsxGpu gpu;
@@ -81,6 +115,7 @@ static void test_uv_interpolation(void)
 int main(void)
 {
     test_blend_modes();
+    test_modulated_texture_dithering();
     test_uv_interpolation();
     puts("GPU texture rasterization tests passed");
     return 0;
