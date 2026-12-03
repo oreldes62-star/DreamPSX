@@ -81,6 +81,10 @@ typedef struct {
     unsigned texture_window_offset_y;
     unsigned parameter_count;
     unsigned parameter_expected;
+    bool polyline_active;
+    bool polyline_has_vertex;
+    uint32_t polyline_last_xy;
+    unsigned polyline_vertex_count;
     PsxGpuTransferMode transfer_mode;
     unsigned transfer_x;
     unsigned transfer_y;
