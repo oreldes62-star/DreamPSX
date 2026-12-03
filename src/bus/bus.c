@@ -19,6 +19,17 @@ void psx_bus_attach_sio(PsxBus *bus, PsxSio0 *sio)
     if (bus && bus->initialized) bus->sio = sio;
 }
 
+static void bus_spu_raise_irq_if_needed(PsxBus *bus)
+{
+    if (bus && bus->spu && bus->irq &&
+        psx_spu_take_irq_event(bus->spu)) {
+        /* SPU IRQ is an event pulse. The controller latches its rising edge;
+         * lowering the source lets a later IRQA hit generate a fresh edge. */
+        psx_irq_set_line(bus->irq, 9u, true);
+        psx_irq_set_line(bus->irq, 9u, false);
+    }
+}
+
 static void bus_sio_raise_irq_if_needed(PsxBus *bus)
 {
     if (bus && bus->sio && psx_sio0_take_irq_event(bus->sio)) {
@@ -167,7 +178,10 @@ bool psx_bus_read16(const PsxBus *bus, uint32_t address, uint16_t *value)
     if (!bus || !bus->initialized || !value) return false;
     address = physical_address(address);
     if (bus->sio && psx_sio0_read16(bus->sio, address, value)) return true;
-    if (bus->spu && psx_spu_read16(bus->spu, address, value)) return true;
+    if (bus->spu && psx_spu_read16(bus->spu, address, value)) {
+        bus_spu_raise_irq_if_needed((PsxBus *)bus);
+        return true;
+    }
     if (psx_irq_mmio_read16(bus->irq, address, value)) return true;
     if (psx_timers_read16(bus->timers, address, value)) return true;
     return psx_memory_read16(bus->memory, address, value);
@@ -193,6 +207,7 @@ bool psx_bus_read32(const PsxBus *bus, uint32_t address, uint32_t *value)
             return false;
         }
         *value = (uint32_t)low | ((uint32_t)high << 16u);
+        bus_spu_raise_irq_if_needed((PsxBus *)bus);
         return true;
     }
     if (psx_irq_mmio_read32(bus->irq, address, value)) return true;
@@ -233,7 +248,10 @@ bool psx_bus_write16(PsxBus *bus, uint32_t address, uint16_t value)
         bus->dma->chopping_dma_cycles_remaining != 0u &&
         address < PSX_RAM_MIRROR_END)
         return psx_bus_queue_main_ram_write(bus, address, value, 2u);
-    if (bus->spu && psx_spu_write16(bus->spu, address, value)) return true;
+    if (bus->spu && psx_spu_write16(bus->spu, address, value)) {
+        bus_spu_raise_irq_if_needed(bus);
+        return true;
+    }
     if (psx_irq_mmio_write16(bus->irq, address, value)) return true;
     if (psx_timers_write16(bus->timers, address, value)) return true;
     return psx_memory_write16(bus->memory, address, value);
