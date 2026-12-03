@@ -14,7 +14,9 @@
 #define PSX_SPU_KEY_ON_HIGH_OFFSET 0x18au
 #define PSX_SPU_KEY_OFF_LOW_OFFSET 0x18cu
 #define PSX_SPU_KEY_OFF_HIGH_OFFSET 0x18eu
+#define PSX_SPU_IRQ_ADDRESS_OFFSET 0x1a4u
 #define PSX_SPU_CONTROL_OFFSET 0x1aau
+#define PSX_SPU_IRQ_ENABLE 0x0040u
 #define PSX_SPU_VOICE_COUNT 24u
 #define PSX_SPU_VOICE_REGISTER_BYTES 0x10u
 #define PSX_SPU_VOICE_CURRENT_VOLUME_OFFSET 0x0cu
@@ -133,6 +135,7 @@ typedef struct {
     int32_t noise_timer;
     uint16_t noise_level;
     bool reverb_sample_phase;
+    bool irq_event_pending;
     int16_t reverb_input_history_left[PSX_SPU_REVERB_FIR_TAPS];
     int16_t reverb_input_history_right[PSX_SPU_REVERB_FIR_TAPS];
     int16_t reverb_output_history_left[PSX_SPU_REVERB_FIR_TAPS];
@@ -159,6 +162,7 @@ bool psx_spu_init(PsxSpu *spu);
 void psx_spu_reset(PsxSpu *spu);
 bool psx_spu_read16(PsxSpu *spu, uint32_t address, uint16_t *value);
 bool psx_spu_write16(PsxSpu *spu, uint32_t address, uint16_t value);
+bool psx_spu_take_irq_event(PsxSpu *spu);
 bool psx_spu_fifo_push(PsxSpu *spu, uint16_t value);
 bool psx_spu_fifo_pop(PsxSpu *spu, uint16_t *value);
 uint8_t psx_spu_fifo_count(const PsxSpu *spu);
