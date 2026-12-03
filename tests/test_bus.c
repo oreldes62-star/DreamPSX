@@ -840,6 +840,54 @@ int main(void)
         psx_bus_attach_dma(&bus, NULL);
     }
 
+    /* GPU request DMA can be serviced in bounded windows without losing
+     * BCR block geometry or completing the channel prematurely. */
+    {
+        PsxDmaController dma = {0};
+        bool completed = false;
+        uint32_t value = 0u;
+
+        assert(psx_dma_init(&dma));
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0xa0000000u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 500u | (100u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 4u | (1u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0x22221111u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0x44443333u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0x66665555u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0x88887777u));
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000003u));
+
+        dma.dpcr |= 1u << 11u;
+        assert(psx_dma_write32(&dma, PSX_DMA_BASE_ADDR + 0x20u, 0xb00u));
+        assert(psx_dma_write32(&dma, PSX_DMA_BASE_ADDR + 0x24u,
+                               (2u << 16u) | 2u));
+        assert(psx_dma_write32(&dma, PSX_DMA_BASE_ADDR + 0x28u,
+                               (1u << 24u) | (1u << 9u)));
+
+        assert(psx_dma_execute_gpu_request_window(
+            &dma, &memory, &gpu, 1u, &completed));
+        assert(!completed);
+        assert(psx_dma_request_words_transferred(&dma) == 1u);
+        assert(psx_dma_read32(&dma, PSX_DMA_BASE_ADDR + 0x20u, &value));
+        assert(value == 0xb04u);
+        assert(psx_dma_read32(&dma, PSX_DMA_BASE_ADDR + 0x24u, &value));
+        assert(value == 0x00020001u);
+
+        assert(psx_dma_execute_gpu_request_window(
+            &dma, &memory, &gpu, 2u, &completed));
+        assert(completed);
+        assert(psx_dma_request_words_transferred(&dma) == 3u);
+        assert(psx_bus_read32(&bus, 0xb00u, &value));
+        assert(value == 0x22221111u);
+        assert(psx_bus_read32(&bus, 0xb04u, &value));
+        assert(value == 0x44443333u);
+        assert(psx_bus_read32(&bus, 0xb08u, &value));
+        assert(value == 0x66665555u);
+        assert(psx_dma_read32(&dma, PSX_DMA_BASE_ADDR + 0x24u, &value));
+        assert(value == 0u);
+    }
+
     puts("bus tests passed");
     return 0;
 }
