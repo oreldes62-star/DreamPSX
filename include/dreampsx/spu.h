@@ -198,7 +198,7 @@ bool psx_spu_reverb_process(PsxSpu *spu, int16_t left_input,
 uint32_t psx_spu_reverb_resolve_address(const PsxSpu *spu,
                                         uint16_t relative_address);
 void psx_spu_reverb_advance(PsxSpu *spu);
-bool psx_spu_reverb_read16(const PsxSpu *spu, uint16_t relative_address,
+bool psx_spu_reverb_read16(PsxSpu *spu, uint16_t relative_address,
                            int16_t *value);
 bool psx_spu_reverb_write16(PsxSpu *spu, uint16_t relative_address,
                             int16_t value);
