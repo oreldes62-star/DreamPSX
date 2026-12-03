@@ -197,6 +197,34 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 724u, 120u, &pixel));
     assert(pixel == 0x7c00u);
 
+    /* GP0(E1h).9 enables the documented 4x4 ordered dither matrix. */
+    assert(psx_gpu_gp0_write(&gpu, 0xe1000200u));
+    assert(psx_gpu_gp0_write(&gpu, 0x407f7f7fu));
+    assert(psx_gpu_gp0_write(&gpu, 732u | (128u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 735u | (128u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 735u, 128u, &pixel));
+    assert(pixel == 0x4210u); /* Matrix offset +1 lifts 127 to 128. */
+
+    /* Gouraud polygons use the same matrix when dithering is enabled. */
+    assert(psx_gpu_gp0_write(&gpu, 0x307f7f7fu));
+    assert(psx_gpu_gp0_write(&gpu, 740u | (128u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x007f7f7fu));
+    assert(psx_gpu_gp0_write(&gpu, 748u | (128u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x007f7f7fu));
+    assert(psx_gpu_gp0_write(&gpu, 740u | (136u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 742u, 129u, &pixel));
+    assert(pixel == 0x4210u); /* Matrix offset +3 lifts 127 to 130. */
+
+    /* Rectangles remain undithered even while E1h.9 is set. */
+    assert(psx_gpu_gp0_write(&gpu, 0x607f7f7fu));
+    assert(psx_gpu_gp0_write(&gpu, 750u | (128u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 750u, 128u, &pixel));
+    assert(pixel == 0x3defu);
+
+    /* Restore dithering off for following baseline primitive checks. */
+    assert(psx_gpu_gp0_write(&gpu, 0xe1000000u));
+
     /* GP0(E6h): force the destination mask bit on drawn line pixels. */
     assert(psx_gpu_gp0_write(&gpu, 0xe6000001u));
     assert(psx_gpu_gp0_write(&gpu, 0x4000ff00u));
