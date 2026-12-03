@@ -239,6 +239,15 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 770u, 140u, &pixel));
     assert(pixel == 0x001fu);
 
+    /* GP1 command-buffer reset aborts an unfinished Gouraud polyline. */
+    assert(psx_gpu_gp0_write(&gpu, 0x580000ffu));
+    assert(psx_gpu_gp0_write(&gpu, 780u | (150u << 16u)));
+    assert(psx_gpu_gp1_write(&gpu, 0x01000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0x680000ffu));
+    assert(psx_gpu_gp0_write(&gpu, 782u | (150u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 782u, 150u, &pixel));
+    assert(pixel == 0x001fu);
+
     /* GP0 30h interpolates the three vertex colors across a triangle. */
     assert(psx_gpu_gp0_write(&gpu, 0x300000ffu)); /* Vertex 0 red. */
     assert(psx_gpu_gp0_write(&gpu, 400u | (400u << 16u)));
