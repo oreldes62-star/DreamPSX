@@ -855,11 +855,14 @@ int main(void)
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
         assert(psx_bus_write32(&bus, 0x1f801810u, 0xa0000000u));
         assert(psx_bus_write32(&bus, 0x1f801810u, 500u | (100u << 16u)));
-        assert(psx_bus_write32(&bus, 0x1f801810u, 4u | (1u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 8u | (1u << 16u)));
         assert(psx_bus_write32(&bus, 0x1f801810u, 0x22221111u));
         assert(psx_bus_write32(&bus, 0x1f801810u, 0x44443333u));
         assert(psx_bus_write32(&bus, 0x1f801810u, 0x66665555u));
         assert(psx_bus_write32(&bus, 0x1f801810u, 0x88887777u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0xc0000000u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 500u | (100u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 8u | (1u << 16u)));
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000003u));
 
         dma.dpcr |= 1u << 11u;
