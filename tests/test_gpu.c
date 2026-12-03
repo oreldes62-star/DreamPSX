@@ -873,6 +873,66 @@ int main(void)
         }
     }
 
+    /* GP0(80h) copies VRAM rectangles without draw-area clipping. */
+    vram[40u * PSX_GPU_VRAM_WIDTH + 400u] = 0x1234u;
+    vram[40u * PSX_GPU_VRAM_WIDTH + 401u] = 0x8002u;
+    assert(psx_gpu_gp0_write(&gpu, 0x80000000u));
+    assert(psx_gpu_gp0_write(&gpu, 400u | (40u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 500u | (41u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 2u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 500u, 41u, &pixel));
+    assert(pixel == 0x1234u);
+    assert(psx_gpu_vram_read(&gpu, 501u, 41u, &pixel));
+    assert(pixel == 0x8002u);
+
+    /* E6 force/check controls apply independently to copied halfwords. */
+    vram[40u * PSX_GPU_VRAM_WIDTH + 410u] = 0x3456u;
+    vram[40u * PSX_GPU_VRAM_WIDTH + 411u] = 0x4567u;
+    vram[41u * PSX_GPU_VRAM_WIDTH + 510u] = 0x8123u;
+    vram[41u * PSX_GPU_VRAM_WIDTH + 511u] = 0u;
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000003u));
+    assert(psx_gpu_gp0_write(&gpu, 0x80000000u));
+    assert(psx_gpu_gp0_write(&gpu, 410u | (40u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 510u | (41u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 2u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 510u, 41u, &pixel));
+    assert(pixel == 0x8123u);
+    assert(psx_gpu_vram_read(&gpu, 511u, 41u, &pixel));
+    assert(pixel == 0xc567u);
+
+    /* A horizontal overlap uses the original source row, not smeared data. */
+    vram[42u * PSX_GPU_VRAM_WIDTH + 600u] = 0x1111u;
+    vram[42u * PSX_GPU_VRAM_WIDTH + 601u] = 0x2222u;
+    vram[42u * PSX_GPU_VRAM_WIDTH + 602u] = 0x3333u;
+    vram[42u * PSX_GPU_VRAM_WIDTH + 603u] = 0x4444u;
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0x80000000u));
+    assert(psx_gpu_gp0_write(&gpu, 600u | (42u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 601u | (42u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 4u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 601u, 42u, &pixel));
+    assert(pixel == 0x1111u);
+    assert(psx_gpu_vram_read(&gpu, 602u, 42u, &pixel));
+    assert(pixel == 0x2222u);
+    assert(psx_gpu_vram_read(&gpu, 603u, 42u, &pixel));
+    assert(pixel == 0x3333u);
+    assert(psx_gpu_vram_read(&gpu, 604u, 42u, &pixel));
+    assert(pixel == 0x4444u);
+
+    /* Vertical overlap is traversed bottom-up to preserve source rows. */
+    vram[44u * PSX_GPU_VRAM_WIDTH + 620u] = 0x1111u;
+    vram[45u * PSX_GPU_VRAM_WIDTH + 620u] = 0x2222u;
+    assert(psx_gpu_gp0_write(&gpu, 0x80000000u));
+    assert(psx_gpu_gp0_write(&gpu, 620u | (44u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 620u | (45u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (2u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 620u, 45u, &pixel));
+    assert(pixel == 0x1111u);
+    assert(psx_gpu_vram_read(&gpu, 620u, 46u, &pixel));
+    assert(pixel == 0x2222u);
+
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000000u));
+
     /* GPU reset clears texture-window state. */
     assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
     assert(gpu.texture_window_mask_x == 0u);
