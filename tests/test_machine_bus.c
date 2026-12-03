@@ -863,6 +863,37 @@ int main(void)
     assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
                            PSX_SPU_CONTROL_OFFSET, 0u));
 
+    /* Request-mode RAM-to-SPU: servicing a full FIFO block crosses IRQA.
+     * The IRQ must be routed even though the DMA yields between FIFO slices. */
+    assert(psx_bus_write16(&machine.bus, PSX_IRQ_STAT_ADDR,
+                           (uint16_t)~(1u << 9u)));
+    assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_IRQ_ADDRESS_OFFSET, 0x0040u));
+    assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0200u));
+    assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_CONTROL_OFFSET,
+                           PSX_SPU_IRQ_ENABLE | 0x0020u));
+    for (uint32_t i = 0u; i < 32u; ++i)
+        assert(psx_bus_write32(&machine.bus, 0x1600u + i * 4u,
+                               0x5a000000u + i));
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x40u,
+                           0x1600u));
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x44u,
+                           0x00010020u));
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x48u,
+                           0x11000201u));
+    assert(psx_spu_fifo_count(&machine.spu) == PSX_SPU_FIFO_CAPACITY);
+    assert(psx_bus_advance_dma_cycles(
+        &machine.bus, PSX_DMA_SPU_REQUEST_RETRY_CYCLES));
+    assert((psx_irq_read_stat(&machine.irq) & (1u << 9u)) != 0u);
+    assert((machine.irq.source_level & (1u << 9u)) == 0u);
+    assert(psx_bus_write16(&machine.bus, PSX_IRQ_STAT_ADDR,
+                           (uint16_t)~(1u << 9u)));
+    assert((psx_irq_read_stat(&machine.irq) & (1u << 9u)) == 0u);
+    assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
+                           PSX_SPU_CONTROL_OFFSET, 0u));
+
     assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
                            PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0100u));
     assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
