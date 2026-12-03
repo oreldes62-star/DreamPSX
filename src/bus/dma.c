@@ -544,9 +544,8 @@ bool psx_dma_execute_gpu_linked_list(PsxDmaController *dma,
 
 
 /* Channel 2 request mode transfers block_size * block_count words.
- * This first implementation is synchronous and models the programmed
- * block geometry; FIFO arbitration and per-block GPU request stalls are
- * intentionally deferred. */
+ * The windowed entry point preserves block geometry across bus yields;
+ * the synchronous wrapper remains available to focused endpoint tests. */
 bool psx_dma_execute_gpu_request_window(PsxDmaController *dma,
                                          PsxMemory *memory, PsxGpu *gpu,
                                          uint32_t max_words,
