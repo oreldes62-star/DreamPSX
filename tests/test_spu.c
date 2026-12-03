@@ -1380,6 +1380,48 @@ int main(void)
                            PSX_SPU_TRANSFER_DATA_OFFSET, 0x55aau));
     assert(spu.transfer_address == PSX_SPU_RAM_BYTES - 6u);
 
+    /* Block PCM output must preserve hard left/right panning across voices. */
+    {
+        int16_t stereo_block[16] = {0};
+        size_t stereo_frames = 0u;
+        psx_spu_reset(&spu);
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
+        spu.active_voices = 0x00000003u;
+        for (unsigned i = 0u; i < 2u; ++i) {
+            PsxSpuVoice *voice = &spu.voices[i];
+            voice->pitch = 0x1000u;
+            voice->envelope_level = PSX_SPU_ENVELOPE_MAX;
+            voice->envelope_phase = PSX_SPU_ADSR_SUSTAIN;
+            voice->block_valid = true;
+            voice->volume_left = (i == 0u) ? 0x3fffu : 0u;
+            voice->volume_right = (i == 1u) ? 0x3fffu : 0u;
+            voice->volume_sweep_left.level = (i == 0u) ? 0x7ffe : 0;
+            voice->volume_sweep_right.level = (i == 1u) ? 0x7ffe : 0;
+            for (unsigned sample = 0u; sample < 8u; ++sample)
+                voice->decoded_samples[sample] = 12000;
+        }
+        assert(psx_spu_mix_block(&spu, stereo_block, 8u, &stereo_frames));
+        assert(stereo_frames == 8u);
+        {
+            bool heard_left = false;
+            bool heard_right = false;
+            for (unsigned frame = 0u; frame < stereo_frames; ++frame) {
+                const int16_t left = stereo_block[frame * 2u];
+                const int16_t right = stereo_block[frame * 2u + 1u];
+                assert(left >= 0);
+                assert(right >= 0);
+                heard_left = heard_left || left > 0;
+                heard_right = heard_right || right > 0;
+            }
+            assert(heard_left);
+            assert(heard_right);
+        }
+        assert(spu.voices[0].sample_index == spu.voices[1].sample_index);
+    }
+
     /* Reset clears registers, RAM and transfer position. */
     psx_spu_reset(&spu);
     assert(spu.transfer_address == 0u);
