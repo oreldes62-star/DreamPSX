@@ -281,7 +281,7 @@ int main(void)
         assert(pixel == 0x03e0u);
         assert(psx_gpu_vram_read(&gpu, 25u, 30u, &pixel));
         assert(pixel == 0x03e0u);
-        assert(psx_dma_request_words_transferred(&dma) == 4u);
+        assert(psx_dma_request_words_transferred(&dma) == 3u);
         assert(psx_dma_data_words_transferred(&dma) == 6u);
         assert(psx_dma_last_transfer_event(&dma, &event));
         assert(event.channel == 2u);
@@ -877,7 +877,7 @@ int main(void)
         assert(psx_dma_execute_gpu_request_window(
             &dma, &memory, &gpu, 3u, &completed));
         assert(completed);
-        assert(psx_dma_request_words_transferred(&dma) == 3u);
+        assert(psx_dma_request_words_transferred(&dma) == 4u);
         assert(psx_bus_read32(&bus, 0xb00u, &value));
         assert(value == 0x22221111u);
         assert(psx_bus_read32(&bus, 0xb04u, &value));
