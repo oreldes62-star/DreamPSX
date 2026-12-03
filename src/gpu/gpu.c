@@ -75,6 +75,48 @@ static void execute_rectangle(PsxGpu *gpu, unsigned width,
     }
 }
 
+static void execute_flat_line(PsxGpu *gpu)
+{
+    const uint32_t first = gpu->parameters[0];
+    const uint32_t second = gpu->parameters[1];
+    int x0 = sign_extend_11(first) + gpu->draw_offset_x;
+    int y0 = sign_extend_11(first >> 16u) + gpu->draw_offset_y;
+    const int x1 = sign_extend_11(second) + gpu->draw_offset_x;
+    const int y1 = sign_extend_11(second >> 16u) + gpu->draw_offset_y;
+    const int dx = x1 >= x0 ? x1 - x0 : x0 - x1;
+    const int sx = x0 < x1 ? 1 : -1;
+    const int dy_abs = y1 >= y0 ? y1 - y0 : y0 - y1;
+    const int dy = -dy_abs;
+    const int sy = y0 < y1 ? 1 : -1;
+    const uint16_t color = rgb24_to_rgb15(gpu->command);
+    int error = dx + dy;
+
+    /* GP0 flat lines include both endpoints and obey the drawing area. */
+    for (;;) {
+        if (x0 >= (int)gpu->draw_area_left &&
+            x0 <= (int)gpu->draw_area_right &&
+            y0 >= (int)gpu->draw_area_top &&
+            y0 <= (int)gpu->draw_area_bottom &&
+            x0 >= 0 && x0 < (int)PSX_GPU_VRAM_WIDTH &&
+            y0 >= 0 && y0 < (int)PSX_GPU_VRAM_HEIGHT) {
+            gpu->vram[(unsigned)y0 * PSX_GPU_VRAM_WIDTH +
+                      (unsigned)x0] = color;
+        }
+        if (x0 == x1 && y0 == y1) break;
+        {
+            const int twice_error = 2 * error;
+            if (twice_error >= dy) {
+                error += dy;
+                x0 += sx;
+            }
+            if (twice_error <= dx) {
+                error += dx;
+                y0 += sy;
+            }
+        }
+    }
+}
+
 static void execute_variable_rectangle(PsxGpu *gpu)
 {
     const uint32_t wh = gpu->parameters[1];
@@ -682,6 +724,8 @@ bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value)
                 begin_image_transfer(gpu, PSX_GPU_TRANSFER_VRAM_TO_CPU);
             else if (opcode == 0x20u)
                 execute_flat_triangle(gpu);
+            else if (opcode == 0x40u)
+                execute_flat_line(gpu);
             else if (opcode == 0x30u)
                 execute_gouraud_triangle(gpu);
             else if (opcode == 0x24u)
@@ -765,6 +809,10 @@ bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value)
         break;
     case 0x20u: /* Flat-shaded triangle */
         gpu->parameter_expected = 3u;
+        gpu->parameter_count = 0u;
+        break;
+    case 0x40u: /* Flat-shaded line segment */
+        gpu->parameter_expected = 2u;
         gpu->parameter_count = 0u;
         break;
     case 0x30u: /* Gouraud-shaded triangle */
