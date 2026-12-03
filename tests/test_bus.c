@@ -815,6 +815,28 @@ int main(void)
         assert(event.channel == 2u && event.sync_mode == 1u);
         assert(!event.ram_to_device && !event.completed);
         assert(event.payload_words == 1u);
+
+        /* A fresh C0h readback stream resumes the queued DMA at MADR=0x804.
+         * The already committed first word must not be replayed. */
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0xc0000000u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 122u | (70u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 1u | (1u << 16u)));
+        assert(psx_dma_request_words_transferred(&dma) == 2u);
+        assert(psx_bus_read32(&bus, 0x804u, &value));
+        assert(value == 0u);
+        assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x20u, &value));
+        assert(value == 0x808u);
+        assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x24u, &value));
+        assert(value == 0u);
+        assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x28u, &value));
+        assert((value & (1u << 24u)) == 0u);
+        assert(psx_dma_last_transfer_event(&dma, &event));
+        assert(event.channel == 2u && event.sync_mode == 1u);
+        assert(!event.ram_to_device && event.completed);
+        assert(event.payload_words == 1u);
+        assert(psx_bus_read32(&bus, PSX_DMA_DICR_ADDR, &dicr));
+        assert((dicr & (1u << 26u)) != 0u);
+        assert((dicr & (1u << 31u)) != 0u);
         psx_bus_attach_dma(&bus, NULL);
     }
 
