@@ -59,5 +59,7 @@ bool psx_bus_read32(const PsxBus *bus, uint32_t address, uint32_t *value);
 bool psx_bus_write8(PsxBus *bus, uint32_t address, uint8_t value);
 bool psx_bus_write16(PsxBus *bus, uint32_t address, uint16_t value);
 bool psx_bus_write32(PsxBus *bus, uint32_t address, uint32_t value);
+/* CPU-originated word stores use GP0's bounded FIFO and may be retried. */
+bool psx_bus_cpu_write32(PsxBus *bus, uint32_t address, uint32_t value);
 
 #endif
