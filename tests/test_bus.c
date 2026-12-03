@@ -603,7 +603,7 @@ int main(void)
         assert(psx_bus_write32(&bus, 0x700u, 0x22221111u));
         assert(psx_bus_write32(&bus, 0x704u, 0xdead3333u));
         assert(psx_gpu_gp0_pending(&gpu) == 0u);
-        assert(gpu.transfer_mode == PSX_GPU_TRANSFER_IDLE);
+        assert(gpu.transfer_mode == PSX_GPU_TRANSFER_CPU_TO_VRAM);
         assert(gpu.parameter_expected == 0u);
         assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
                                dma.dpcr | (1u << 11u)));
@@ -614,8 +614,12 @@ int main(void)
                                (1u << 24u) | (1u << 9u) | 1u));
         {
             size_t serviced = 0u;
+            assert(gpu.gp0_fifo[gpu.gp0_fifo_read] == 0x22221111u);
+            assert(gpu.gp0_fifo[(gpu.gp0_fifo_read + 1u) & 15u] ==
+                   0xdead3333u);
             assert(psx_gpu_gp0_service(&gpu, 16u, &serviced));
             assert(serviced == 2u);
+            assert(gpu.transfer_mode == PSX_GPU_TRANSFER_IDLE);
         }
         assert(psx_gpu_vram_read(&gpu, 1023u, 60u, &p0));
         assert(psx_gpu_vram_read(&gpu, 0u, 60u, &p1));
