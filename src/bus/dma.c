@@ -586,29 +586,43 @@ bool psx_dma_execute_gpu_request(PsxDmaController *dma,
     words = block_size * block_count;
     if (words > 1048576u) return false;
 
-    address = channel->madr;
-    step = (control & 2u) != 0u ? -4 : 4;
-    for (uint32_t i = 0u; i < words; ++i) {
-        uint32_t data;
-        if (ram_to_gpu) {
-            if (!psx_memory_read32(memory, address, &data) ||
-                !psx_gpu_gp0_write(gpu, data)) {
-                /* Preserve the first RAM word not accepted by GP0. */
-                channel->madr = address;
-                return false;
+    /* Keep BCR synchronized with partial progress. If GP0 or GPUREAD
+     * stalls midway through a programmed block, the queued DMA retry must
+     * resume at the first uncommitted word rather than replaying the
+     * original block geometry from the advanced MADR. */
+    {
+        uint32_t blocks_remaining = block_count;
+        uint32_t words_in_block = block_size;
+        address = channel->madr;
+        step = (control & 2u) != 0u ? -4 : 4;
+        for (uint32_t i = 0u; i < words; ++i) {
+            uint32_t data;
+            if (ram_to_gpu) {
+                if (!psx_memory_read32(memory, address, &data) ||
+                    !psx_gpu_gp0_write(gpu, data)) {
+                    channel->madr = address;
+                    return false;
+                }
+            } else {
+                if (gpu->transfer_mode != PSX_GPU_TRANSFER_VRAM_TO_CPU ||
+                    !psx_gpu_read_data(gpu, &data) ||
+                    !psx_memory_write32(memory, address, data)) {
+                    channel->madr = address;
+                    return false;
+                }
             }
-        } else {
-            if (gpu->transfer_mode != PSX_GPU_TRANSFER_VRAM_TO_CPU ||
-                !psx_gpu_read_data(gpu, &data) ||
-                !psx_memory_write32(memory, address, data)) {
-                /* A short GPUREAD stream or failed RAM write aborts here. */
-                channel->madr = address;
-                return false;
+            ++dma->data_words_transferred;
+            ++dma->request_words_transferred;
+            address = (uint32_t)(address + step) & 0x00fffffcu;
+
+            --words_in_block;
+            if (words_in_block == 0u) {
+                --blocks_remaining;
+                words_in_block = blocks_remaining != 0u ? block_size : 0u;
             }
+            channel->bcr = (words_in_block & 0xffffu) |
+                           ((blocks_remaining & 0xffffu) << 16u);
         }
-        ++dma->data_words_transferred;
-        ++dma->request_words_transferred;
-        address = (uint32_t)(address + step) & 0x00fffffcu;
     }
 
     channel->madr = address;
