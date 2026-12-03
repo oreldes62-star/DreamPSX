@@ -633,8 +633,7 @@ bool psx_dma_execute_gpu_request(PsxDmaController *dma,
     if (!psx_dma_execute_gpu_request_window(dma, memory, gpu,
                                              1048576u, &completed))
         return false;
-    return completed || (dma && dma->initialized &&
-                         (dma->channel[2].chcr & (1u << 24u)) == 0u);
+    return completed;
 }
 
 
