@@ -925,6 +925,10 @@ int main(void)
         assert(value == 0xc40u);
         assert(psx_dma_read32(&dma, PSX_DMA_BASE_ADDR + 0x24u, &value));
         assert(value == 0x00010004u);
+        /* A GP1 direction write may re-arbitrate, but cannot skip the
+         * endpoint's timed re-request interval. */
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        assert(psx_dma_request_words_transferred(&dma) == 16u);
 
         assert(psx_bus_advance_dma_cycles(&bus,
                                           PSX_DMA_GPU_REQUEST_RETRY_CYCLES - 1u));
