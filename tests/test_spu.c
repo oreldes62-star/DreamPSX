@@ -1041,6 +1041,24 @@ int main(void)
         psx_spu_reset(&spu);
     }
 
+    /* Exercise IRQ detection through the real reverb reflection path,
+     * not only through the public RAM-read helper. */
+    {
+        psx_spu_reset(&spu);
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_WORK_AREA_START_OFFSET, 0x0040u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_IRQ_ADDRESS_OFFSET, 0x0040u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_CONTROL_OFFSET, PSX_SPU_IRQ_ENABLE));
+        spu.reverb_buffer_address = 0x0200u;
+        assert(!psx_spu_take_irq_event(&spu));
+        assert(psx_spu_reverb_process_reflections(&spu, 0, 0));
+        assert(psx_spu_take_irq_event(&spu));
+        assert(!psx_spu_take_irq_event(&spu));
+        psx_spu_reset(&spu);
+    }
+
     /* Complete reverb network: four parallel comb taps feed two serial
      * all-pass stages, then independent EVOL outputs. */
     {
