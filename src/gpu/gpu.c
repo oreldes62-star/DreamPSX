@@ -22,19 +22,26 @@ static uint16_t blend_semitransparent(uint16_t background,
                                          uint16_t foreground,
                                          unsigned mode);
 
-static void write_draw_pixel(PsxGpu *gpu, unsigned x, unsigned y,
-                             uint16_t color, bool semi_transparent)
+static void write_draw_pixel_mode(PsxGpu *gpu, unsigned x, unsigned y,
+                                  uint16_t color, bool semi_transparent,
+                                  unsigned blend_mode)
 {
     const size_t destination = (size_t)y * PSX_GPU_VRAM_WIDTH + x;
     const uint16_t background = gpu->vram[destination];
     if (gpu->check_mask_bit && (background & 0x8000u) != 0u)
         return;
     if (semi_transparent)
-        color = blend_semitransparent(background, color,
-                                      (gpu->draw_mode >> 5u) & 3u);
+        color = blend_semitransparent(background, color, blend_mode);
     if (gpu->force_mask_bit)
         color |= 0x8000u;
     gpu->vram[destination] = color;
+}
+
+static void write_draw_pixel(PsxGpu *gpu, unsigned x, unsigned y,
+                             uint16_t color, bool semi_transparent)
+{
+    write_draw_pixel_mode(gpu, x, y, color, semi_transparent,
+                          (gpu->draw_mode >> 5u) & 3u);
 }
 
 static void execute_fill_rectangle(PsxGpu *gpu)
@@ -514,16 +521,10 @@ static void execute_textured_triangle(PsxGpu *gpu, bool modulate,
                         output = (uint16_t)(r | (g << 5u) | (b << 10u) |
                                             (texel & 0x8000u));
                     }
-                    if (semi_transparent && (texel & 0x8000u) != 0u) {
-                        const size_t destination =
-                            (size_t)(unsigned)y * PSX_GPU_VRAM_WIDTH +
-                            (unsigned)x;
-                        output = blend_semitransparent(
-                            gpu->vram[destination], output,
-                            (tpage >> 5u) & 3u);
-                    }
-                    gpu->vram[(unsigned)y * PSX_GPU_VRAM_WIDTH +
-                              (unsigned)x] = output;
+                    write_draw_pixel_mode(
+                        gpu, (unsigned)x, (unsigned)y, output,
+                        semi_transparent && (texel & 0x8000u) != 0u,
+                        (tpage >> 5u) & 3u);
                 }
             }
         }
@@ -586,16 +587,10 @@ static void execute_textured_rectangle(PsxGpu *gpu, unsigned width,
                     output = (uint16_t)(r | (g << 5u) | (b << 10u) |
                                         (texel & 0x8000u));
                 }
-                if (semi_transparent && (texel & 0x8000u) != 0u) {
-                    const size_t destination =
-                        (size_t)(unsigned)py * PSX_GPU_VRAM_WIDTH +
-                        (unsigned)px;
-                    output = blend_semitransparent(
-                        gpu->vram[destination], output,
-                        (gpu->draw_mode >> 5u) & 3u);
-                }
-                gpu->vram[(unsigned)py * PSX_GPU_VRAM_WIDTH +
-                          (unsigned)px] = output;
+                write_draw_pixel_mode(
+                    gpu, (unsigned)px, (unsigned)py, output,
+                    semi_transparent && (texel & 0x8000u) != 0u,
+                    (gpu->draw_mode >> 5u) & 3u);
             }
         }
     }
