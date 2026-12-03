@@ -949,6 +949,18 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 1u, 1u, &pixel));
     assert(pixel == 0x48bcu);
 
+    /* A zero GP0(80h) width encodes the full 1024-pixel VRAM row. */
+    vram[50u * PSX_GPU_VRAM_WIDTH] = 0x5a5au;
+    vram[50u * PSX_GPU_VRAM_WIDTH + 1023u] = 0x6b6bu;
+    assert(psx_gpu_gp0_write(&gpu, 0x80000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0u | (50u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 100u | (51u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u << 16u));
+    assert(psx_gpu_vram_read(&gpu, 100u, 51u, &pixel));
+    assert(pixel == 0x5a5au);
+    assert(psx_gpu_vram_read(&gpu, 99u, 51u, &pixel));
+    assert(pixel == 0x6b6bu);
+
     assert(psx_gpu_gp0_write(&gpu, 0xe6000000u));
 
     /* GPU reset clears texture-window state. */
