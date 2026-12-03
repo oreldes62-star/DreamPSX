@@ -273,6 +273,13 @@ static bool bus_try_dma(PsxBus *bus)
     /* Only endpoints implemented in this build may claim the DMA bus. */
     if (selected != 2 && selected != 3 && selected != 4 && selected != 6) return true;
     channel = (unsigned)selected;
+    control = bus->dma->channel[channel].chcr;
+    sync_mode = (control >> 9u) & 3u;
+    /* Endpoint writes may trigger arbitration, but must not bypass the
+     * timed GPU request re-assertion interval after a partial service. */
+    if (channel == 2u && sync_mode == 1u &&
+        bus->dma->gpu_request_delay_cycles_remaining != 0u)
+        return true;
     if (psx_dma_begin_channel(bus->dma) != selected) return true;
 
     control = bus->dma->channel[channel].chcr;
