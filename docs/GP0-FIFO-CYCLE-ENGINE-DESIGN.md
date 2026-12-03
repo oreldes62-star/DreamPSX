@@ -2,7 +2,7 @@
 
 ## Status
 
-The fixed 16-word GP0 staging FIFO is implemented and directly tested. The machine-driven GPU DMA request/block path now submits RAM-to-GP0 words through a FIFO-backed entry point and yields cleanly when the queue is full. CPU MMIO, manual DMA, chopped DMA, and linked-list DMA still use the legacy immediate path.
+The fixed 16-word GP0 staging FIFO is implemented and directly tested. The machine-driven request/block path and unchopped manual RAM-to-GP0 DMA now submit words through FIFO-backed entry points. Both yield when the queue is full; manual mode retains a persistent source cursor and resumes when GPU service frees capacity. CPU MMIO, chopped RAM-to-GP0 DMA, and linked-list DMA remain on the immediate path.
 
 The machine scheduler now services queued words from accumulated GPU clocks using an initial development quantum of one word per two GPU clocks. This is a deterministic integration model, **not a hardware-calibrated GP0 throughput claim**. Primitive rasterization cost and command-specific execution latency are not modeled by this quantum. The rate must be validated and calibrated before it is treated as cycle-accurate.
 
@@ -12,7 +12,8 @@ The machine scheduler now services queued words from accumulated GPU clocks usin
 - `psx_gpu_gp0_enqueue()` accepts words into a fixed 16-word FIFO; `psx_gpu_gp0_service()` consumes them in order with an explicit word budget.
 - `psx_bus_write32()` still forwards CPU GP0 MMIO writes to the immediate API and retries a waiting DMA request after the write.
 - The bus-arbitrated GPU request/block DMA path uses `psx_dma_execute_gpu_request_window_fifo()` and preserves MADR/BCR at the first unaccepted word when the FIFO is full. Its legacy endpoint API remains immediate for focused unit tests.
-- Manual RAM-to-GP0, chopped DMA, and linked-list DMA still call `psx_gpu_gp0_write()` directly; their progress and linked-list cursors need persistent pause/resume state before they can safely use the FIFO.
+- Unchopped manual RAM-to-GP0 DMA uses `psx_dma_execute_gpu_manual_fifo_window()`. A persistent cursor tracks the next unaccepted word; partial progress is exposed in MADR/BCR and the programmed MADR is restored when the full burst is accepted. The bus retries the waiting channel after FIFO service opens a slot.
+- Manual GPUREAD-to-RAM, chopped DMA, and linked-list DMA still use the immediate parser path. Chopped mode needs a FIFO-aware burst/CPU-gap model; linked-list mode needs persistent packet-header and payload cursors.
 - `psx_machine_advance_system_cycles()` now converts elapsed master cycles to GPU clocks and services the FIFO using the development quantum documented above. A fractional phase is retained across scheduler chunks and reset.
 - `psx_gpu_read_status()` currently reports GP0 readiness from parser/transfer state. DMA direction 1 still reports a request unconditionally because there is no bounded FIFO.
 
@@ -63,7 +64,7 @@ CPU GP0 MMIO writes need a defined not-ready behavior too. The bus must not sile
 1. Extract the current GP0 parser body into a private consume routine without changing behavior; add characterization tests.
 2. Add the fixed-size FIFO and explicit enqueue/dequeue operations, initially tested directly.
 3. Add a cycle-service API and integrate it into the shared machine clock. **Done as a first deterministic development model; throughput calibration remains open.**
-4. **Partial**: route bus-arbitrated request/block DMA through the FIFO-backed acceptance path. Next, add CPU MMIO pending-write/stall semantics, then manual/chopped DMA and persistent linked-list pause/resume state.
+4. **Partial**: request/block and unchopped manual RAM-to-GP0 DMA use FIFO-backed acceptance and resume after service. Next, add CPU MMIO pending-write/stall semantics, then chopped DMA and persistent linked-list pause/resume state.
 5. Derive GPUSTAT from FIFO occupancy and transfer state; add pause/resume and chunking regressions.
 6. Calibrate service throughput only after correctness is established; do not invent a throughput value to make tests pass.
 
