@@ -529,6 +529,55 @@ int main(void)
         psx_bus_attach_dma(&bus, NULL);
     }
 
+    /* Manual RAM->GP0 DMA yields on a full FIFO and resumes its cursor
+     * after GPU clock service frees slots, without replaying accepted words. */
+    {
+        PsxDmaController dma = {0};
+        size_t serviced = 0u;
+        uint32_t value = 0u;
+
+        assert(psx_dma_init(&dma));
+        psx_bus_attach_dma(&bus, &dma);
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        for (uint32_t i = 0u; i < 20u; ++i)
+            assert(psx_bus_write32(&bus, 0xa00u + i * 4u,
+                                   0xe1000000u + i));
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 11u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0xa00u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u, 20u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
+                               (1u << 24u) | (1u << 28u) | 1u));
+        assert(psx_gpu_gp0_pending(&gpu) == 16u);
+        assert(dma.gpu_manual_fifo_waiting);
+        assert(psx_dma_manual_words_transferred(&dma) == 16u);
+        assert(dma.channel[2].madr == 0xa40u);
+        assert((dma.channel[2].bcr & 0xffffu) == 4u);
+        assert((dma.channel[2].chcr & (1u << 24u)) != 0u);
+
+        assert(psx_gpu_gp0_service(&gpu, 8u, &serviced));
+        assert(serviced == 8u);
+        assert(psx_bus_advance_dma_cycles(&bus, 1u));
+        assert(psx_gpu_gp0_pending(&gpu) == 12u);
+        assert(!dma.gpu_manual_fifo_waiting);
+        assert(psx_dma_manual_words_transferred(&dma) == 20u);
+        assert((dma.channel[2].chcr & (1u << 24u)) == 0u);
+        assert((dma.dicr & (1u << 26u)) != 0u);
+        assert(dma.channel[2].madr == 0xa00u);
+        assert((dma.channel[2].bcr & 0xffffu) == 0u);
+
+        for (uint32_t i = 0u; i < 12u; ++i) {
+            const unsigned slot = (gpu.gp0_fifo_read + i) & 15u;
+            const uint32_t expected = 0xe1000000u + i + 8u;
+            assert(gpu.gp0_fifo[slot] == expected);
+        }
+        assert(psx_bus_read32(&bus, 0xa4cu, &value));
+        assert(value == 0xe1000013u);
+        assert(psx_gpu_gp0_service(&gpu, 16u, &serviced));
+        assert(serviced == 12u);
+        psx_bus_attach_dma(&bus, NULL);
+    }
+
     /* GPU DMA2 request mode: GPUREAD -> RAM for a four-pixel VRAM row. */
     {
         PsxDmaController dma = {0};
