@@ -1070,7 +1070,10 @@ int main(void)
             PSX_SPU_REVERB_WORK_AREA_START_OFFSET, 0u));
         spu.reverb_buffer_address = base;
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
-            PSX_SPU_CONTROL_OFFSET, PSX_SPU_REVERB_MASTER_ENABLE));
+            PSX_SPU_IRQ_ADDRESS_OFFSET, 0x0022u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_CONTROL_OFFSET,
+            PSX_SPU_REVERB_MASTER_ENABLE | PSX_SPU_IRQ_ENABLE));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
             PSX_SPU_REVERB_CONFIG_VCOMB1_OFFSET, 0x4000u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
@@ -1115,8 +1118,14 @@ int main(void)
         assert(psx_spu_reverb_write16(&spu, 12u, 222));
         assert(psx_spu_reverb_write16(&spu, 14u, 111));
         assert(psx_spu_reverb_write16(&spu, 16u, 222));
+        /* The seed write to relative address 2 already crossed IRQA.
+         * Drain it, then prove the complete comb/all-pass network raises it. */
+        assert(psx_spu_take_irq_event(&spu));
+        assert(!psx_spu_take_irq_event(&spu));
         assert(psx_spu_reverb_process(&spu, 0, 0,
                                       &wet_left, &wet_right));
+        assert(psx_spu_take_irq_event(&spu));
+        assert(!psx_spu_take_irq_event(&spu));
         assert(wet_left == 221);
         assert(wet_right == 110);
         wet_left = (int16_t)((uint16_t)spu.ram[base + 10u * 8u] |
