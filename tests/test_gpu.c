@@ -96,7 +96,7 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 11u, 20u, &pixel) && pixel == 0x2222u);
     assert(psx_gpu_vram_read(&gpu, 12u, 20u, &pixel) && pixel == 0x3333u);
     assert(psx_gpu_read_status(&gpu, &status));
-    assert((status & (1u << 25u)) == 0u); /* upload finished: no DMA request */
+    assert((status & (1u << 25u)) != 0u); /* direction 2 can accept the next DMA block */
     assert((status & (1u << 26u)) != 0u); /* GP0 command port is available */
     assert((status & (1u << 28u)) != 0u); /* another DMA block may be accepted */
 
