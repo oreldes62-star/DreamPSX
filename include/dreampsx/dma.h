@@ -118,6 +118,12 @@ bool psx_dma_complete_channel(PsxDmaController *dma, unsigned channel);
 bool psx_dma_execute_gpu_manual_window(PsxDmaController *dma,
                                        PsxMemory *memory, PsxGpu *gpu,
                                        bool *completed);
+/* Bus-facing manual RAM-to-GP0 window. Accepted words advance a
+ * persistent cursor; a full FIFO yields without losing the next source word. */
+bool psx_dma_execute_gpu_manual_fifo_window(PsxDmaController *dma,
+                                             PsxMemory *memory, PsxGpu *gpu,
+                                             uint32_t max_words,
+                                             bool *completed);
 /* Execute a triggered channel-2 manual RAM-to-GP0 transfer. */
 bool psx_dma_execute_gpu_manual(PsxDmaController *dma,
                                  PsxMemory *memory, PsxGpu *gpu);
