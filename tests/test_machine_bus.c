@@ -870,7 +870,7 @@ int main(void)
     assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
                            PSX_SPU_IRQ_ADDRESS_OFFSET, 0x0040u));
     assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
-                           PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0200u));
+                           PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0040u));
     assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
                            PSX_SPU_CONTROL_OFFSET,
                            PSX_SPU_IRQ_ENABLE | 0x0020u));
