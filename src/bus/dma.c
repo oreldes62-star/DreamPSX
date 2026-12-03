@@ -720,10 +720,10 @@ bool psx_dma_execute_gpu_linked_list_fifo_window(PsxDmaController *dma,
             dma->gpu_linked_total_words +=
                 dma->gpu_linked_payload_remaining;
             channel->madr = dma->gpu_linked_payload_address;
-            if (dma->gpu_linked_next_header != 0x00ffffffu &&
-                (dma->gpu_linked_next_header & 3u) != 0u)
-                return false;
             if (dma->gpu_linked_payload_remaining == 0u) {
+                if (dma->gpu_linked_next_header != 0x00ffffffu &&
+                    (dma->gpu_linked_next_header & 3u) != 0u)
+                    return false;
                 dma->gpu_linked_header_address =
                     dma->gpu_linked_next_header;
                 continue;
@@ -748,8 +748,12 @@ bool psx_dma_execute_gpu_linked_list_fifo_window(PsxDmaController *dma,
         ++dma->data_words_transferred;
         ++dma->linked_list_words_transferred;
         channel->madr = dma->gpu_linked_payload_address;
-        if (dma->gpu_linked_payload_remaining == 0u)
+        if (dma->gpu_linked_payload_remaining == 0u) {
+            if (dma->gpu_linked_next_header != 0x00ffffffu &&
+                (dma->gpu_linked_next_header & 3u) != 0u)
+                return false;
             dma->gpu_linked_header_address = dma->gpu_linked_next_header;
+        }
     }
 
     if (dma->gpu_linked_payload_remaining == 0u &&
