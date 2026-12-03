@@ -699,6 +699,13 @@ bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
             return false;
         queued += psx_audio_buffer_write(&machine->audio_output, block,
                                          rendered);
+        if (psx_spu_take_irq_event(&machine->spu)) {
+            /* Voice playback can cross IRQA while fetching ADPCM blocks.
+             * Pulse IRQ9 so the interrupt controller latches each event. */
+            psx_irq_set_line(&machine->irq, 9u, true);
+            psx_irq_set_line(&machine->irq, 9u, false);
+            psx_machine_refresh_interrupts(machine);
+        }
         frame_count -= rendered;
     }
     *frames_queued = queued;
