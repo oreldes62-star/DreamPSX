@@ -18,6 +18,25 @@ static unsigned transfer_extent(uint32_t encoded, unsigned mask,
     return extent == 0u ? maximum : extent;
 }
 
+static uint16_t blend_semitransparent(uint16_t background,
+                                         uint16_t foreground,
+                                         unsigned mode);
+
+static void write_draw_pixel(PsxGpu *gpu, unsigned x, unsigned y,
+                             uint16_t color, bool semi_transparent)
+{
+    const size_t destination = (size_t)y * PSX_GPU_VRAM_WIDTH + x;
+    const uint16_t background = gpu->vram[destination];
+    if (gpu->check_mask_bit && (background & 0x8000u) != 0u)
+        return;
+    if (semi_transparent)
+        color = blend_semitransparent(background, color,
+                                      (gpu->draw_mode >> 5u) & 3u);
+    if (gpu->force_mask_bit)
+        color |= 0x8000u;
+    gpu->vram[destination] = color;
+}
+
 static void execute_fill_rectangle(PsxGpu *gpu)
 {
     const uint32_t xy = gpu->parameters[0];
@@ -69,8 +88,8 @@ static void execute_rectangle(PsxGpu *gpu, unsigned width,
 
     for (int py = start_y; py <= end_y; ++py) {
         for (int px = start_x; px <= end_x; ++px) {
-            gpu->vram[(unsigned)py * PSX_GPU_VRAM_WIDTH + (unsigned)px] =
-                color;
+            write_draw_pixel(gpu, (unsigned)px, (unsigned)py, color,
+                              (gpu->command & (1u << 25u)) != 0u);
         }
     }
 }
@@ -378,13 +397,8 @@ static uint16_t blend_semitransparent(uint16_t background,
 
 static void write_line_pixel(PsxGpu *gpu, int x, int y, uint16_t color)
 {
-    const size_t destination =
-        (size_t)(unsigned)y * PSX_GPU_VRAM_WIDTH + (unsigned)x;
-    if ((gpu->command & (1u << 25u)) != 0u) {
-        color = blend_semitransparent(gpu->vram[destination], color,
-                                      (gpu->draw_mode >> 5u) & 3u);
-    }
-    gpu->vram[destination] = color;
+    write_draw_pixel(gpu, (unsigned)x, (unsigned)y, color,
+                     (gpu->command & (1u << 25u)) != 0u);
 }
 
 static void execute_textured_triangle(PsxGpu *gpu, bool modulate,
@@ -719,6 +733,8 @@ void psx_gpu_reset(PsxGpu *gpu)
     gpu->draw_offset_x = 0;
     gpu->draw_offset_y = 0;
     gpu->draw_mode = 0u;
+    gpu->force_mask_bit = false;
+    gpu->check_mask_bit = false;
     gpu->texture_window_mask_x = 0u;
     gpu->texture_window_mask_y = 0u;
     gpu->texture_window_offset_x = 0u;
@@ -918,6 +934,10 @@ bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value)
     case 0xe5u: /* Drawing offset, signed 11-bit coordinates. */
         gpu->draw_offset_x = sign_extend_11(value);
         gpu->draw_offset_y = sign_extend_11(value >> 11u);
+        break;
+    case 0xe6u: /* Set/check destination mask bit. */
+        gpu->force_mask_bit = (value & 1u) != 0u;
+        gpu->check_mask_bit = (value & 2u) != 0u;
         break;
     case 0x64u: /* Variable-size textured rectangle family */
     case 0x65u:
