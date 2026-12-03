@@ -297,6 +297,7 @@ static bool bus_try_dma(PsxBus *bus)
                                               payload_before, headers_before,
                                               false);
                 psx_dma_refresh_queue(bus->dma);
+                bus_spu_raise_irq_if_needed(bus);
                 return true;
             }
         } else if (sync_mode == 0u && bus->spu &&
@@ -314,6 +315,7 @@ static bool bus_try_dma(PsxBus *bus)
                 bus->dma->chopping_payload_before = payload_before;
                 bus->dma->chopping_headers_before = headers_before;
                 bus->dma->chopping_cpu_cycles_remaining = 0u;
+                bus_spu_raise_irq_if_needed(bus);
                 return true;
             }
         } else {
@@ -361,6 +363,7 @@ static bool bus_try_dma(PsxBus *bus)
                                   payload_before, headers_before,
                                   transfer_ok);
     psx_dma_refresh_queue(bus->dma);
+    if (channel == 4u) bus_spu_raise_irq_if_needed(bus);
     return transfer_ok;
 }
 
@@ -521,11 +524,15 @@ bool psx_bus_write32(PsxBus *bus, uint32_t address, uint32_t value)
         address <= PSX_SPU_BASE_ADDR + PSX_SPU_REGISTER_BYTES - 4u) {
         if (!psx_spu_write16(bus->spu, address, (uint16_t)value))
             return false;
-        if (address == PSX_SPU_BASE_ADDR + PSX_SPU_TRANSFER_DATA_OFFSET)
-            return psx_spu_write16(bus->spu, address,
-                                   (uint16_t)(value >> 16u));
-        return psx_spu_write16(bus->spu, address + 2u,
-                               (uint16_t)(value >> 16u));
+        if (address == PSX_SPU_BASE_ADDR + PSX_SPU_TRANSFER_DATA_OFFSET) {
+            if (!psx_spu_write16(bus->spu, address,
+                                 (uint16_t)(value >> 16u))) return false;
+        } else if (!psx_spu_write16(bus->spu, address + 2u,
+                                   (uint16_t)(value >> 16u))) {
+            return false;
+        }
+        bus_spu_raise_irq_if_needed(bus);
+        return true;
     }
     if (address == PSX_GPU_GP0_ADDR) {
         const bool ok = psx_gpu_gp0_write(bus->gpu, value);
