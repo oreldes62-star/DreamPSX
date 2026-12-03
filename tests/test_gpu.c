@@ -269,6 +269,48 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 881u, 171u, &pixel));
     assert(pixel == 0x8456u);
 
+    /* STP enables semi-transparency only for textured pixels that carry it. */
+    assert(psx_gpu_gp0_write(&gpu, 0xe1000100u)); /* 16-bit texture page, ABR 0. */
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000000u));
+    vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x801fu; /* Red texel, STP set. */
+    vram[180u * PSX_GPU_VRAM_WIDTH + 890u] = 0x7c00u; /* Blue background. */
+    assert(psx_gpu_gp0_write(&gpu, 0x67000000u)); /* Raw, semi-transparent. */
+    assert(psx_gpu_gp0_write(&gpu, 890u | (180u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 890u, 180u, &pixel));
+    assert(pixel == 0x3c0fu); /* Average of blue and red in ABR mode 0. */
+
+    /* The same command must not blend when the sampled texel has no STP. */
+    vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x001fu;
+    vram[891u * PSX_GPU_VRAM_WIDTH + 890u] = 0x7c00u;
+    assert(psx_gpu_gp0_write(&gpu, 0x67000000u));
+    assert(psx_gpu_gp0_write(&gpu, 890u | (181u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 890u, 181u, &pixel));
+    assert(pixel == 0x001fu);
+
+    /* E6 force-mask is applied after texture blending; check-mask blocks it. */
+    vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x801fu;
+    vram[182u * PSX_GPU_VRAM_WIDTH + 890u] = 0x7c00u;
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000001u));
+    assert(psx_gpu_gp0_write(&gpu, 0x67000000u));
+    assert(psx_gpu_gp0_write(&gpu, 890u | (182u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 890u, 182u, &pixel));
+    assert(pixel == 0xbc0fu);
+
+    vram[183u * PSX_GPU_VRAM_WIDTH + 890u] = 0xfc00u;
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000002u));
+    assert(psx_gpu_gp0_write(&gpu, 0x67000000u));
+    assert(psx_gpu_gp0_write(&gpu, 890u | (183u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 890u, 183u, &pixel));
+    assert(pixel == 0xfc00u);
+
     /* Restore ordinary drawing before the following primitive tests. */
     assert(psx_gpu_gp0_write(&gpu, 0xe6000000u));
 
