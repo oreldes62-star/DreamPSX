@@ -923,6 +923,65 @@ int main(void)
         assert((spu_dma.dicr & (1u << 28u)) != 0u);
     }
 
+    /* FIFO-backed linked-list DMA resumes in the middle of a large
+     * packet, then follows the next header exactly once. */
+    {
+        PsxDmaController linked_dma = {0};
+        PsxMemory linked_memory = {0};
+        PsxGpu linked_gpu = {0};
+        static uint8_t linked_ram[PSX_RAM_SIZE];
+        static uint8_t linked_bios[PSX_BIOS_SIZE];
+        static uint16_t linked_vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
+        bool completed = false;
+        size_t serviced = 0u;
+
+        assert(psx_dma_init(&linked_dma));
+        assert(psx_memory_init(&linked_memory, linked_ram, sizeof(linked_ram),
+                               linked_bios, sizeof(linked_bios)));
+        assert(psx_gpu_init(&linked_gpu, linked_vram,
+                            PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT));
+        assert(psx_gpu_gp1_write(&linked_gpu, 0x04000002u));
+        assert(psx_memory_write32(&linked_memory, 0x100u,
+                                  (20u << 24u) | 0x200u));
+        for (uint32_t i = 0u; i < 20u; ++i)
+            assert(psx_memory_write32(&linked_memory, 0x104u + i * 4u, 0u));
+        assert(psx_memory_write32(&linked_memory, 0x200u,
+                                  (1u << 24u) | 0x00ffffffu));
+        assert(psx_memory_write32(&linked_memory, 0x204u, 0u));
+        assert(psx_dma_write32(&linked_dma, PSX_DMA_DPCR_ADDR,
+                               linked_dma.dpcr | (1u << 11u)));
+        assert(psx_dma_write32(&linked_dma, PSX_DMA_BASE_ADDR + 0x20u,
+                               0x100u));
+        assert(psx_dma_write32(&linked_dma, PSX_DMA_BASE_ADDR + 0x28u,
+                               (1u << 24u) | (2u << 9u) | 1u));
+
+        assert(psx_dma_execute_gpu_linked_list_fifo_window(
+            &linked_dma, &linked_memory, &linked_gpu, 16u, &completed));
+        assert(!completed);
+        assert(psx_gpu_gp0_pending(&linked_gpu) == 16u);
+        assert(psx_dma_linked_list_words_transferred(&linked_dma) == 16u);
+        assert(psx_dma_linked_list_headers_read(&linked_dma) == 1u);
+
+        assert(psx_dma_execute_gpu_linked_list_fifo_window(
+            &linked_dma, &linked_memory, &linked_gpu, 16u, &completed));
+        assert(!completed);
+        assert(linked_dma.gpu_linked_fifo_waiting);
+        assert(linked_dma.gpu_linked_payload_address == 0x144u);
+        assert(psx_dma_linked_list_headers_read(&linked_dma) == 1u);
+        assert(psx_gpu_gp0_service(&linked_gpu, 16u, &serviced));
+        assert(serviced == 16u);
+
+        linked_dma.gpu_linked_fifo_waiting = false;
+        assert(psx_dma_execute_gpu_linked_list_fifo_window(
+            &linked_dma, &linked_memory, &linked_gpu, 16u, &completed));
+        assert(completed);
+        assert(psx_gpu_gp0_pending(&linked_gpu) == 5u);
+        assert(psx_dma_linked_list_words_transferred(&linked_dma) == 21u);
+        assert(psx_dma_linked_list_headers_read(&linked_dma) == 2u);
+        assert((linked_dma.channel[2].chcr & (1u << 24u)) == 0u);
+        assert((linked_dma.dicr & (1u << 26u)) != 0u);
+    }
+
     puts("dma register tests passed");
     return 0;
 }
