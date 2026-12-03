@@ -62,7 +62,10 @@ static void test_modulated_texture_dithering(void)
                         PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT));
     /* A white 15-bit texel modulated by 127 should cross the 5-bit
      * quantization boundary only at matrix positions with a positive offset. */
-    vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x7fffu;
+    for (unsigned y = 0u; y < 16u; ++y) {
+        for (unsigned x = 0u; x < 16u; ++x)
+            vram[y * PSX_GPU_VRAM_WIDTH + x] = 0x7fffu;
+    }
     assert(psx_gpu_gp0_write(&gpu, 0xe1000200u));
     assert(psx_gpu_gp0_write(&gpu, 0x247f7f7fu));
     assert(psx_gpu_gp0_write(&gpu, 200u | (200u << 16u)));
