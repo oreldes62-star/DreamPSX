@@ -415,7 +415,10 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
                 dma->gpu_request_delay_cycles_remaining -= cpu_cycles;
             }
         }
-        if (request_ready && !bus_try_dma(bus)) return false;
+        if (request_ready) {
+            if (!bus_try_dma(bus)) return false;
+            psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(dma));
+        }
         return bus->write_queue_drain_cycles_remaining == 0u &&
                (bus->write_queue_count == 0u ||
                 psx_bus_drain_write_queue(bus));
