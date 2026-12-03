@@ -1135,6 +1135,9 @@ bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value)
         gpu->parameter_count = 0u;
         break;
     case 0x02u: /* Fill rectangle */
+        gpu->parameter_expected = 2u;
+        gpu->parameter_count = 0u;
+        break;
     case 0x80u: /* Copy rectangle from VRAM to VRAM */
         gpu->parameter_expected = 3u;
         gpu->parameter_count = 0u;
