@@ -55,6 +55,16 @@ typedef struct {
     bool gpu_manual_fifo_active;
     bool gpu_manual_fifo_waiting;
     uint64_t linked_list_headers_read;
+    uint32_t gpu_linked_header_address;
+    uint32_t gpu_linked_payload_address;
+    uint32_t gpu_linked_next_header;
+    uint32_t gpu_linked_payload_remaining;
+    uint32_t gpu_linked_packet_count;
+    uint32_t gpu_linked_total_words;
+    uint32_t gpu_linked_recent_headers[8];
+    uint8_t gpu_linked_recent_index;
+    bool gpu_linked_fifo_active;
+    bool gpu_linked_fifo_waiting;
     uint64_t chopping_payload_before;
     uint64_t chopping_headers_before;
     uint32_t chopping_control;
@@ -127,7 +137,14 @@ bool psx_dma_execute_gpu_manual_fifo_window(PsxDmaController *dma,
 /* Execute a triggered channel-2 manual RAM-to-GP0 transfer. */
 bool psx_dma_execute_gpu_manual(PsxDmaController *dma,
                                  PsxMemory *memory, PsxGpu *gpu);
-/* Execute channel-2 RAM-to-GP0 linked-list mode (CHCR sync=2). */
+/* Execute one bounded FIFO-backed channel-2 linked-list service window.
+ * completed is true only after the terminal packet's payload is accepted. */
+bool psx_dma_execute_gpu_linked_list_fifo_window(PsxDmaController *dma,
+                                                  PsxMemory *memory,
+                                                  PsxGpu *gpu,
+                                                  uint32_t max_words,
+                                                  bool *completed);
+/* Execute channel-2 RAM-to-GP0 linked-list mode (legacy synchronous path). */
 bool psx_dma_execute_gpu_linked_list(PsxDmaController *dma,
                                      PsxMemory *memory, PsxGpu *gpu);
 /* Execute one bounded channel-2 request-mode service window. The caller
