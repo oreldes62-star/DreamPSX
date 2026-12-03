@@ -349,8 +349,22 @@ static bool bus_try_dma(PsxBus *bus)
         transfer_ok = psx_dma_execute_gpu_manual(bus->dma, bus->memory,
                                                  bus->gpu);
     } else if (sync_mode == 1u) {
-        transfer_ok = psx_dma_execute_gpu_request(bus->dma, bus->memory,
-                                                  bus->gpu);
+        bool completed = false;
+        transfer_ok = psx_dma_execute_gpu_request_window(
+            bus->dma, bus->memory, bus->gpu,
+            PSX_DMA_GPU_REQUEST_WINDOW_WORDS, &completed);
+        if (transfer_ok && !completed &&
+            (bus->dma->channel[2].chcr & (1u << 24u)) != 0u) {
+            /* Yield the shared bus after one bounded GPU service quantum. */
+            bus->dma->gpu_request_delay_cycles_remaining =
+                PSX_DMA_GPU_REQUEST_RETRY_CYCLES;
+            psx_dma_abort_channel(bus->dma, channel);
+            psx_dma_record_transfer_event(bus->dma, channel, control,
+                                          payload_before, headers_before,
+                                          false);
+            psx_dma_refresh_queue(bus->dma);
+            return true;
+        }
     } else if (sync_mode == 2u) {
         transfer_ok = psx_dma_execute_gpu_linked_list(bus->dma, bus->memory,
                                                       bus->gpu);
@@ -378,20 +392,30 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
             (bus->write_queue_count != 0u &&
              !psx_bus_drain_write_queue(bus)))
             return false;
-        /* Only SPU SyncMode=1 needs clock-driven re-arbitration here.
-         * Other DMA endpoints retain their existing explicit start path. */
+        /* Request-mode GPU/SPU endpoints re-arbitrate on the shared
+         * machine clock after their FIFO service windows. */
         const uint32_t spu_control = dma->channel[4].chcr;
+        const uint32_t gpu_control = dma->channel[2].chcr;
+        bool request_ready = false;
         if ((spu_control & (1u << 24u)) != 0u &&
             ((spu_control >> 9u) & 3u) == 1u) {
-            if (dma->spu_request_delay_cycles_remaining != 0u) {
-                if (cpu_cycles < dma->spu_request_delay_cycles_remaining) {
-                    dma->spu_request_delay_cycles_remaining -= cpu_cycles;
-                    return true;
-                }
+            if (cpu_cycles >= dma->spu_request_delay_cycles_remaining) {
                 dma->spu_request_delay_cycles_remaining = 0u;
+                request_ready = true;
+            } else {
+                dma->spu_request_delay_cycles_remaining -= cpu_cycles;
             }
-            if (!bus_try_dma(bus)) return false;
         }
+        if ((gpu_control & (1u << 24u)) != 0u &&
+            ((gpu_control >> 9u) & 3u) == 1u) {
+            if (cpu_cycles >= dma->gpu_request_delay_cycles_remaining) {
+                dma->gpu_request_delay_cycles_remaining = 0u;
+                request_ready = true;
+            } else {
+                dma->gpu_request_delay_cycles_remaining -= cpu_cycles;
+            }
+        }
+        if (request_ready && !bus_try_dma(bus)) return false;
         return bus->write_queue_drain_cycles_remaining == 0u &&
                (bus->write_queue_count == 0u ||
                 psx_bus_drain_write_queue(bus));
