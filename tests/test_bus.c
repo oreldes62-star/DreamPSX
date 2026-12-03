@@ -950,6 +950,53 @@ int main(void)
         psx_bus_attach_dma(&bus, NULL);
     }
 
+    /* A resumed GPU request window may cross a BCR block boundary.
+     * Three 10-word blocks are serviced as 16 + 14 words, without replay. */
+    {
+        PsxDmaController dma = {0};
+        bool completed = false;
+        uint32_t value = 0u;
+        uint16_t pixel = 0u;
+
+        assert(psx_dma_init(&dma));
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x00000000u));
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0xa0000000u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 700u | (100u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 60u | (1u << 16u)));
+        for (uint32_t i = 0u; i < 30u; ++i)
+            assert(psx_memory_write32(&memory, 0x1000u + i * 4u,
+                                      0x10000000u + i));
+        dma.dpcr |= 1u << 11u;
+        assert(psx_dma_write32(&dma, PSX_DMA_BASE_ADDR + 0x20u, 0x1000u));
+        assert(psx_dma_write32(&dma, PSX_DMA_BASE_ADDR + 0x24u,
+                               (3u << 16u) | 10u));
+        assert(psx_dma_write32(&dma, PSX_DMA_BASE_ADDR + 0x28u,
+                               (1u << 24u) | (1u << 9u) | 1u));
+
+        assert(psx_dma_execute_gpu_request_window(
+            &dma, &memory, &gpu, 16u, &completed));
+        assert(!completed);
+        assert(psx_dma_request_words_transferred(&dma) == 16u);
+        assert(psx_dma_read32(&dma, PSX_DMA_BASE_ADDR + 0x20u, &value));
+        assert(value == 0x1040u);
+        assert(psx_dma_read32(&dma, PSX_DMA_BASE_ADDR + 0x24u, &value));
+        assert(value == 0x00020004u);
+
+        assert(psx_dma_execute_gpu_request_window(
+            &dma, &memory, &gpu, 16u, &completed));
+        assert(completed);
+        assert(psx_dma_request_words_transferred(&dma) == 30u);
+        assert(psx_dma_read32(&dma, PSX_DMA_BASE_ADDR + 0x20u, &value));
+        assert(value == 0x1078u);
+        assert(psx_dma_read32(&dma, PSX_DMA_BASE_ADDR + 0x24u, &value));
+        assert(value == 0u);
+        for (uint32_t i = 0u; i < 60u; ++i) {
+            assert(psx_gpu_vram_read(&gpu, 700u + i, 100u, &pixel));
+            assert(pixel == (uint16_t)(0x10000000u + i / 2u >> (16u * (i & 1u))));
+        }
+    }
+
     puts("bus tests passed");
     return 0;
 }
