@@ -335,6 +335,13 @@ int main(void)
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
                                (1u << 24u) | (2u << 9u) | 1u));
 
+        /* Linked-list payload now enters GP0 FIFO; this bus-level test
+         * drains it explicitly before checking the rendered pixels. */
+        {
+            size_t serviced = 0u;
+            assert(psx_gpu_gp0_service(&gpu, 16u, &serviced));
+            assert(serviced == 6u);
+        }
         assert(psx_gpu_vram_read(&gpu, 28u, 30u, &pixel));
         assert(pixel == 0x001fu);
         assert(psx_gpu_vram_read(&gpu, 29u, 30u, &pixel));
