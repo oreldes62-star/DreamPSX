@@ -172,6 +172,19 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 302u, 301u, &pixel));
     assert(pixel == 0x03e0u);
 
+    /* GP0 40h draws a flat-shaded line, including both endpoints. */
+    assert(psx_gpu_gp0_write(&gpu, 0x400000ffu));
+    assert(psx_gpu_gp0_write(&gpu, 700u | (100u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 705u | (105u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 700u, 100u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(psx_gpu_vram_read(&gpu, 702u, 102u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(psx_gpu_vram_read(&gpu, 705u, 105u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(psx_gpu_vram_read(&gpu, 706u, 106u, &pixel));
+    assert(pixel == 0u);
+
     /* GP0 30h interpolates the three vertex colors across a triangle. */
     assert(psx_gpu_gp0_write(&gpu, 0x300000ffu)); /* Vertex 0 red. */
     assert(psx_gpu_gp0_write(&gpu, 400u | (400u << 16u)));
