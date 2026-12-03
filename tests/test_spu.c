@@ -160,6 +160,28 @@ int main(void)
         psx_spu_reset(&spu);
     }
 
+    /* Reverb work-RAM reads must also latch IRQA. The reverb base and
+     * IRQA are both expressed in 8-byte units. */
+    {
+        int16_t reverb_sample = 0;
+        psx_spu_reset(&spu);
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_WORK_AREA_START_OFFSET, 0x0040u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_IRQ_ADDRESS_OFFSET, 0x0040u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_CONTROL_OFFSET, PSX_SPU_IRQ_ENABLE));
+        spu.reverb_buffer_address = 0x0200u;
+        spu.ram[0x0200u] = 0x34u;
+        spu.ram[0x0201u] = 0x12u;
+        assert(!psx_spu_take_irq_event(&spu));
+        assert(psx_spu_reverb_read16(&spu, 0u, &reverb_sample));
+        assert(reverb_sample == 0x1234);
+        assert(psx_spu_take_irq_event(&spu));
+        assert(!psx_spu_take_irq_event(&spu));
+        psx_spu_reset(&spu);
+    }
+
     /* SPUSTAT mirrors the applied low six SPUCNT mode bits. It is
      * read-only even when software attempts to write it. */
     assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
