@@ -907,6 +907,15 @@ int main(void)
     }
     assert(psx_bus_advance_dma_cycles(
         &machine.bus, PSX_DMA_SPU_REQUEST_RETRY_CYCLES));
+    /* The 32-word request transfer spans two 16-word FIFO slices. The
+     * second slice must also be consumed before the DMA can be considered
+     * fully drained by the SPU. */
+    assert(psx_spu_fifo_count(&machine.spu) == PSX_SPU_FIFO_CAPACITY);
+    {
+        size_t second_serviced = 0u;
+        assert(psx_spu_fifo_service_block(&machine.spu, &second_serviced));
+        assert(second_serviced == PSX_SPU_FIFO_CAPACITY);
+    }
     assert((machine.dma.channel[4].chcr & (1u << 24u)) == 0u);
     assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
                            PSX_SPU_CONTROL_OFFSET, 0u));
