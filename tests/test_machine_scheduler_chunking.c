@@ -217,6 +217,48 @@ static void test_machine_cdrom_pause_chunking(void)
     test_machine_destroy(&whole);
 }
 
+static void test_machine_gp0_fifo_clock_chunking(void)
+{
+    TestMachine whole;
+    TestMachine sliced;
+
+    test_machine_create(&whole);
+    test_machine_create(&sliced);
+
+    /* A0 upload traverses the machine's shared GPU-clock scheduler. */
+    for (unsigned i = 0u; i < 2u; ++i) {
+        PsxGpu *gpu = i == 0u ? &whole.machine.gpu : &sliced.machine.gpu;
+        assert(psx_gpu_gp0_enqueue(gpu, 0xa0000000u));
+        assert(psx_gpu_gp0_enqueue(gpu, 120u | (80u << 16u)));
+        assert(psx_gpu_gp0_enqueue(gpu, 2u | (1u << 16u)));
+        assert(psx_gpu_gp0_enqueue(gpu, 0x9abc1234u));
+        assert(psx_gpu_gp0_pending(gpu) == 4u);
+    }
+
+    assert(psx_machine_advance_system_cycles(&whole.machine, 16u));
+    assert(psx_machine_advance_system_cycles(&sliced.machine, 5u));
+    assert(psx_machine_advance_system_cycles(&sliced.machine, 1u));
+    assert(psx_machine_advance_system_cycles(&sliced.machine, 10u));
+
+    assert(psx_gpu_gp0_pending(&whole.machine.gpu) == 0u);
+    assert(psx_gpu_gp0_pending(&sliced.machine.gpu) == 0u);
+    assert(whole.machine.gpu_gp0_service_phase ==
+           sliced.machine.gpu_gp0_service_phase);
+    for (unsigned x = 120u; x < 122u; ++x) {
+        uint16_t whole_pixel = 0u;
+        uint16_t sliced_pixel = 0u;
+        assert(psx_gpu_vram_read(&whole.machine.gpu, x, 80u,
+                                 &whole_pixel));
+        assert(psx_gpu_vram_read(&sliced.machine.gpu, x, 80u,
+                                 &sliced_pixel));
+        assert(whole_pixel == sliced_pixel);
+        assert(whole_pixel == (x == 120u ? 0x1234u : 0x9abcu));
+    }
+
+    test_machine_destroy(&sliced);
+    test_machine_destroy(&whole);
+}
+
 int main(void)
 {
     TestMachine whole;
@@ -224,6 +266,7 @@ int main(void)
     uint32_t remaining = 10000u;
     static const uint32_t chunks[] = {1u, 17u, 3u, 256u, 89u, 1024u, 7u};
 
+    test_machine_gp0_fifo_clock_chunking();
     test_machine_create(&whole);
     test_machine_create(&sliced);
     test_machine_enable_spu_voice(&whole.machine);
