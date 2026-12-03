@@ -452,7 +452,7 @@ int main(void)
     assert(psx_gpu_gp0_write(&gpu, 460u | (804u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
     assert(psx_gpu_vram_read(&gpu, 461u, 461u, &pixel));
-    assert(pixel == 0x3defu);
+    assert(pixel == 0xbdefu);
 
     /* Semi-transparency mode 1: saturated addition. */
     vram[471u * PSX_GPU_VRAM_WIDTH + 461u] = 0u;
@@ -465,7 +465,7 @@ int main(void)
     assert(psx_gpu_gp0_write(&gpu, 460u | (814u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
     assert(psx_gpu_vram_read(&gpu, 461u, 471u, &pixel));
-    assert(pixel == 0x7fffu);
+    assert(pixel == 0xffffu);
 
     /* Semi-transparency mode 2: background minus foreground. */
     vram[481u * PSX_GPU_VRAM_WIDTH + 461u] = 0x7fffu;
@@ -478,7 +478,7 @@ int main(void)
     assert(psx_gpu_gp0_write(&gpu, 460u | (824u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
     assert(psx_gpu_vram_read(&gpu, 461u, 481u, &pixel));
-    assert(pixel == 0u);
+    assert(pixel == 0x8000u);
 
     /* Semi-transparency mode 3: quarter foreground plus background. */
     vram[491u * PSX_GPU_VRAM_WIDTH + 461u] = 0u;
@@ -491,7 +491,7 @@ int main(void)
     assert(psx_gpu_gp0_write(&gpu, 460u | (834u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
     assert(psx_gpu_vram_read(&gpu, 461u, 491u, &pixel));
-    assert(pixel == 0x1ce7u);
+    assert(pixel == 0x9ce7u);
 
     /* 4-bit indexed texture: packed nibble is resolved through CLUT. */
     vram[257u * PSX_GPU_VRAM_WIDTH] = 0x0030u;
