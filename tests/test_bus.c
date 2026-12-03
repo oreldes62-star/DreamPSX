@@ -636,6 +636,7 @@ int main(void)
         assert(psx_bus_write32(&bus, 0x1f801810u, 0xa0000000u));
         assert(psx_bus_write32(&bus, 0x1f801810u, 200u | (80u << 16u)));
         assert(psx_bus_write32(&bus, 0x1f801810u, 2u | (1u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000000u));
         assert(psx_bus_write32(&bus, 0x900u, 0x56781234u));
         assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
                                dma.dpcr | (1u << 11u)));
