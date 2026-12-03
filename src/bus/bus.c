@@ -542,8 +542,12 @@ bool psx_bus_write32(PsxBus *bus, uint32_t address, uint32_t value)
     }
     if (address == PSX_GPU_GP1_ADDR) {
         const bool ok = psx_gpu_gp1_write(bus->gpu, value);
-        if (ok) psx_irq_set_line(bus->irq, 1u,
-                                 psx_gpu_irq_output(bus->gpu));
+        if (ok) {
+            psx_irq_set_line(bus->irq, 1u, psx_gpu_irq_output(bus->gpu));
+            /* GP1(04h) can make a queued channel-2 transfer eligible.
+             * Re-run DMA arbitration when the GPU endpoint changes state. */
+            if (bus->dma) (void)bus_try_dma(bus);
+        }
         return ok;
     }
     if (psx_irq_mmio_write32(bus->irq, address, value)) return true;
