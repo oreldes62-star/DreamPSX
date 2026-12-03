@@ -477,6 +477,54 @@ int main(void)
                                PSX_SPU_KEY_OFF_LOW_OFFSET, 0x0003u));
     }
 
+    /* All 24 hardware voices retain independent ADPCM cursors and
+     * decoded caches when their first samples are requested interleaved. */
+    {
+        const uint16_t base_address_units = 0x0100u;
+        uint8_t voice_block[PSX_SPU_ADPCM_BLOCK_BYTES] = {0};
+        psx_spu_reset(&spu);
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_ADDR_OFFSET,
+                               base_address_units));
+        for (unsigned voice = 0u; voice < PSX_SPU_VOICE_COUNT; ++voice) {
+            const uint32_t register_offset =
+                voice * PSX_SPU_VOICE_REGISTER_BYTES;
+            const uint8_t nibble = (uint8_t)((voice % 7u) + 1u);
+            memset(voice_block, 0, sizeof(voice_block));
+            voice_block[2] = nibble;
+            assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                                   register_offset + 0x06u,
+                                   (uint16_t)(base_address_units +
+                                              voice * 2u)));
+            for (unsigned i = 0u; i < PSX_SPU_ADPCM_BLOCK_BYTES; i += 2u) {
+                const uint16_t word = (uint16_t)(voice_block[i] |
+                    ((uint16_t)voice_block[i + 1u] << 8u));
+                assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                                       PSX_SPU_TRANSFER_DATA_OFFSET, word));
+            }
+        }
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_KEY_ON_LOW_OFFSET, 0xffffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_KEY_ON_HIGH_OFFSET, 0x00ffu));
+        assert(psx_spu_active_voice_mask(&spu) == 0x00ffffffu);
+        for (unsigned voice = 0u; voice < PSX_SPU_VOICE_COUNT; ++voice) {
+            const uint8_t nibble = (uint8_t)((voice % 7u) + 1u);
+            assert(psx_spu_voice_next_sample(&spu, voice, &voice_sample));
+            assert(voice_sample == (int16_t)(nibble * 4096u));
+            assert(spu.voices[voice].sample_index == 1u);
+            assert(spu.voices[voice].playback_address ==
+                   ((uint32_t)base_address_units * 8u) +
+                   ((voice + 1u) * PSX_SPU_ADPCM_BLOCK_BYTES));
+        }
+        assert(psx_spu_active_voice_mask(&spu) == 0x00ffffffu);
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_KEY_OFF_LOW_OFFSET, 0xffffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_KEY_OFF_HIGH_OFFSET, 0x00ffu));
+        assert(psx_spu_active_voice_mask(&spu) == 0u);
+    }
+
     /* Pitch phase holds/repeats source samples below 1x and advances
      * multiple decoded samples above 1x. */
     {
