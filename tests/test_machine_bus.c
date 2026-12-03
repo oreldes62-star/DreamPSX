@@ -277,9 +277,6 @@ int main(void)
     }
     assert(machine.gpu.parameter_expected == 0u);
     assert(psx_gpu_vram_read(&machine.gpu, 20u, 0u, &half));
-    fprintf(stderr, "manual DMA pixel at 20,0 = %04x; transfer=%u params=%u\\n",
-            (unsigned)half, (unsigned)machine.gpu.transfer_mode,
-            machine.gpu.parameter_expected);
     assert(half == 0x03e0u);
     assert(psx_bus_read32(&machine.bus, 0x1f8010a0u, &word));
     assert(word == 0x00000400u); /* SyncMode 0 retains the programmed MADR. */
@@ -308,6 +305,11 @@ int main(void)
     assert(half == 0u);
     assert(psx_bus_write32(&machine.bus, 0x1f8010f0u,
                            0x07654321u | (1u << 11u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&machine.gpu, 16u, &serviced));
+        assert(serviced == 3u);
+    }
     assert(psx_gpu_vram_read(&machine.gpu, 40u, 0u, &half));
     assert(half == 0x001fu);
     assert(psx_bus_read32(&machine.bus, 0x1f8010a8u, &word));
