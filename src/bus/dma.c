@@ -319,14 +319,24 @@ bool psx_dma_write32(PsxDmaController *dma, uint32_t address,
         else if (reg == 1u) {
             dma->channel[channel].bcr = value;
             if (channel == 2u) {
+                dma->gpu_manual_fifo_active = false;
+                dma->gpu_manual_fifo_waiting = false;
                 dma->gpu_request_block_size = 0u;
                 dma->gpu_request_blocks_remaining = 0u;
+    dma->gpu_manual_start_address = 0u;
+    dma->gpu_manual_next_address = 0u;
+    dma->gpu_manual_words_remaining = 0u;
+    dma->gpu_manual_fifo_active = false;
+    dma->gpu_manual_fifo_waiting = false;
             }
         } else if (reg == 2u) {
             if (channel == 2u &&
                 (dma->channel[channel].chcr & (1u << 24u)) == 0u &&
-                (value & (1u << 24u)) != 0u)
+                (value & (1u << 24u)) != 0u) {
+                dma->gpu_manual_fifo_active = false;
+                dma->gpu_manual_fifo_waiting = false;
                 dma->gpu_request_block_size = 0u;
+            }
             if (channel == 2u &&
                 (dma->channel[channel].chcr & (1u << 24u)) == 0u &&
                 (value & (1u << 24u)) != 0u)
@@ -412,6 +422,75 @@ bool psx_dma_execute_gpu_manual_window(PsxDmaController *dma,
         *completed = true;
         return psx_dma_complete_channel(dma, 2u);
     }
+    return true;
+}
+
+/* Bus-facing manual RAM-to-GP0 service. Unlike the legacy synchronous
+ * endpoint helper below, this path accepts only as many words as fit in the
+ * bounded GP0 FIFO and retains its cursor across machine-clock retries. */
+bool psx_dma_execute_gpu_manual_fifo_window(PsxDmaController *dma,
+                                             PsxMemory *memory, PsxGpu *gpu,
+                                             uint32_t max_words,
+                                             bool *completed)
+{
+    PsxDmaChannel *channel;
+    uint32_t control;
+    int32_t step;
+
+    if (completed) *completed = false;
+    if (!dma || !dma->initialized || !memory || !memory->initialized ||
+        !gpu || !gpu->initialized || !completed || max_words == 0u)
+        return false;
+
+    channel = &dma->channel[2];
+    control = channel->chcr;
+    if ((control & (1u << 24u)) == 0u ||
+        (control & (1u << 28u)) == 0u ||
+        (control & 1u) == 0u ||
+        ((control >> 9u) & 3u) != 0u ||
+        psx_dma_chopping_enabled(control) ||
+        !psx_dma_channel_enabled(dma, 2u))
+        return false;
+    if (gpu->dma_direction != 2u) return false;
+
+    if (!dma->gpu_manual_fifo_active) {
+        uint32_t words = channel->bcr & 0xffffu;
+        if (words == 0u) words = 0x10000u;
+        dma->gpu_manual_start_address = channel->madr;
+        dma->gpu_manual_next_address = channel->madr;
+        dma->gpu_manual_words_remaining = words;
+        dma->gpu_manual_fifo_active = true;
+    }
+
+    step = (control & 2u) != 0u ? -4 : 4;
+    for (uint32_t i = 0u;
+         i < max_words && dma->gpu_manual_words_remaining != 0u; ++i) {
+        uint32_t data;
+        if (!psx_memory_read32(memory, dma->gpu_manual_next_address, &data))
+            return false;
+        if (!psx_gpu_gp0_enqueue(gpu, data)) break;
+
+        dma->gpu_manual_next_address =
+            (uint32_t)(dma->gpu_manual_next_address + step) & 0x00fffffcu;
+        --dma->gpu_manual_words_remaining;
+        ++dma->data_words_transferred;
+        ++dma->manual_words_transferred;
+    }
+
+    if (dma->gpu_manual_words_remaining == 0u) {
+        *completed = true;
+        channel->madr = dma->gpu_manual_start_address;
+        channel->bcr &= 0xffff0000u;
+        dma->gpu_manual_fifo_active = false;
+        dma->gpu_manual_fifo_waiting = false;
+        return psx_dma_complete_channel(dma, 2u);
+    }
+
+    /* Expose partial transfer progress without losing the persistent
+     * internal cursor needed to resume the first word not yet accepted. */
+    channel->madr = dma->gpu_manual_next_address;
+    channel->bcr = (channel->bcr & 0xffff0000u) |
+                   (dma->gpu_manual_words_remaining & 0xffffu);
     return true;
 }
 
