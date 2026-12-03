@@ -223,10 +223,9 @@ int main(void)
         assert(psx_dma_data_words_transferred(&dma) == 0u);
         assert((dma.channel[2].chcr & (1u << 24u)) != 0u);
 
-        /* GP1(04h) now routes DMA writes to GP0; retry the same request. */
+        /* GP1(04h) now routes DMA writes to GP0; the queued request
+         * must resume automatically without rewriting CHCR. */
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
-        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
-                               (1u << 24u) | (1u << 28u) | 1u));
 
         assert(psx_gpu_vram_read(&gpu, 20u, 30u, &pixel));
         assert(pixel == 0x001fu);
