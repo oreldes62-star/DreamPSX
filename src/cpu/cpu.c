@@ -763,7 +763,7 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
         if ((address & 3u) != 0u) { cpu->fault_address = address; return PSX_CPU_STEP_ADDRESS_ERROR_STORE; }
         if (!psx_gte_read_data(gte, (uint8_t)rt, &result))
             return PSX_CPU_STEP_RESERVED_INSTRUCTION;
-        if (!psx_bus_cpu_write32(bus, address, result)) { cpu->fault_address = address; return address == 0x1f801810u && psx_gpu_gp0_pending(bus->gpu) >= PSX_GPU_GP0_FIFO_CAPACITY ? PSX_CPU_STEP_BUS_WAIT : PSX_CPU_STEP_DATA_BUS_ERROR; }
+        if (!psx_bus_cpu_write32(bus, address, result)) { cpu->fault_address = address; return (address & 0x1fffffffu) == 0x1f801810u && psx_gpu_gp0_pending(bus->gpu) >= PSX_GPU_GP0_FIFO_CAPACITY ? PSX_CPU_STEP_BUS_WAIT : PSX_CPU_STEP_DATA_BUS_ERROR; }
         break;
     case 0x2bu: /* SW */
         address = a + sign_extend_16(imm);
