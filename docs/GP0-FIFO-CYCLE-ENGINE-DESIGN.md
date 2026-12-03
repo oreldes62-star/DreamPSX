@@ -2,16 +2,17 @@
 
 ## Status
 
-Design checkpoint only. The current implementation still executes GP0 words synchronously when the CPU or DMA writes them. No FIFO capacity, queue occupancy, or GP0 execution latency is currently modeled.
+The fixed 16-word GP0 staging FIFO is implemented and directly tested. The legacy immediate-write entry point remains active for CPU MMIO and DMA; producer back-pressure is not integrated yet.
 
-This document records the integration contract before changing that behavior. It is not evidence that the FIFO has been implemented.
+The machine scheduler now services queued words from accumulated GPU clocks using an initial development quantum of one word per two GPU clocks. This is a deterministic integration model, **not a hardware-calibrated GP0 throughput claim**. Primitive rasterization cost and command-specific execution latency are not modeled by this quantum. The rate must be validated and calibrated before it is treated as cycle-accurate.
 
 ## Current integration points
 
-- `psx_gpu_gp0_write()` in `src/gpu/gpu.c` parses and executes a word immediately. A0h upload data is written to VRAM in the same call.
-- `psx_bus_write32()` forwards GP0 MMIO writes to that function and retries a waiting DMA request after the write.
-- GPU DMA channel 2 in `src/bus/dma.c` also calls `psx_gpu_gp0_write()` directly. Manual, request, and linked-list paths must all observe the same FIFO back-pressure.
-- `psx_machine_advance_system_cycles()` is the shared clock entry point. It currently advances raster/timers and other timed devices; this is the correct place to service a GPU command engine.
+- `psx_gpu_gp0_write()` still parses and executes a word immediately. A0h upload data is written to VRAM in the same call.
+- `psx_gpu_gp0_enqueue()` accepts words into a fixed 16-word FIFO; `psx_gpu_gp0_service()` consumes them in order with an explicit word budget.
+- `psx_bus_write32()` still forwards CPU GP0 MMIO writes to the immediate API and retries a waiting DMA request after the write.
+- GPU DMA channel 2 in `src/bus/dma.c` still calls `psx_gpu_gp0_write()` directly. Manual, request, and linked-list paths do not yet observe FIFO back-pressure.
+- `psx_machine_advance_system_cycles()` now converts elapsed master cycles to GPU clocks and services the FIFO using the development quantum documented above. A fractional phase is retained across scheduler chunks and reset.
 - `psx_gpu_read_status()` currently reports GP0 readiness from parser/transfer state. DMA direction 1 still reports a request unconditionally because there is no bounded FIFO.
 
 ## Required separation
@@ -20,7 +21,7 @@ The implementation must separate three operations:
 
 1. **Accept**: CPU MMIO or DMA submits one 32-bit GP0 word. The word is appended only if capacity is available. A full FIFO must reject/back-pressure the submission without losing or duplicating the word.
 2. **Execute**: the GPU command parser consumes accepted words in FIFO order. Parser state, polylines, transfer setup, and command side effects change only when the corresponding word is consumed.
-3. **Advance**: the machine clock supplies elapsed cycles to the GPU engine. FIFO draining and any command/transfer progress must be deterministic when the same total cycle count is split into different call sizes.
+3. **Advance**: the machine clock supplies elapsed cycles to the GPU engine. FIFO draining and any command/transfer progress must be deterministic when the same total cycle count is split into different call sizes. The current two-GPU-clock quantum is provisional and must not be presented as cycle-accurate.
 
 The existing immediate parser should first be isolated as a private consume-one-word routine. Public submission and internal consumption must not recursively enqueue.
 
@@ -60,7 +61,7 @@ CPU GP0 MMIO writes need a defined not-ready behavior too. The bus must not sile
 
 1. Extract the current GP0 parser body into a private consume routine without changing behavior; add characterization tests.
 2. Add the fixed-size FIFO and explicit enqueue/dequeue operations, initially tested directly.
-3. Add a cycle-service API and integrate it into the shared machine clock.
+3. Add a cycle-service API and integrate it into the shared machine clock. **Done as a first deterministic development model; throughput calibration remains open.**
 4. Switch CPU MMIO and every DMA channel-2 producer to acceptance/back-pressure semantics.
 5. Derive GPUSTAT from FIFO occupancy and transfer state; add pause/resume and chunking regressions.
 6. Calibrate service throughput only after correctness is established; do not invent a throughput value to make tests pass.
