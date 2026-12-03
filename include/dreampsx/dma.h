@@ -114,7 +114,14 @@ bool psx_dma_execute_gpu_manual(PsxDmaController *dma,
 /* Execute channel-2 RAM-to-GP0 linked-list mode (CHCR sync=2). */
 bool psx_dma_execute_gpu_linked_list(PsxDmaController *dma,
                                      PsxMemory *memory, PsxGpu *gpu);
-/* Execute channel-2 request/block mode (CHCR sync=1), in either direction. */
+/* Execute one bounded channel-2 request-mode service window. The caller
+ * schedules another window after the bus is released; completed is set only
+ * when all programmed BCR blocks have been transferred. */
+bool psx_dma_execute_gpu_request_window(PsxDmaController *dma,
+                                         PsxMemory *memory, PsxGpu *gpu,
+                                         uint32_t max_words,
+                                         bool *completed);
+/* Execute the complete channel-2 request/block transfer synchronously. */
 bool psx_dma_execute_gpu_request(PsxDmaController *dma,
                                   PsxMemory *memory, PsxGpu *gpu);
 
