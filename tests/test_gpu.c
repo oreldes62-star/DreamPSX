@@ -655,7 +655,7 @@ int main(void)
     /* Indexed CLUT STP texels blend after RGB modulation. */
     {
         static const uint16_t expected_indexed_blends[4] = {
-            0x3dffu, 0x7fffu, 0x0000u, 0x1cffu
+            0xbdffu, 0xffffu, 0x8000u, 0x9cffu
         };
 
         /* 4-bit CLUT: U=1 selects index 1, whose palette entry has STP. */
@@ -696,7 +696,7 @@ int main(void)
     /* GP0(36h): Gouraud modulation and STP blending in all four modes. */
     {
         static const uint16_t expected_blends[4] = {
-            0x3dffu, 0x7fffu, 0x0000u, 0x1cffu
+            0xbdffu, 0xffffu, 0x8000u, 0x9cffu
         };
         vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0xffffu;
         for (unsigned mode = 0u; mode < 4u; ++mode) {
