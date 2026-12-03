@@ -292,7 +292,7 @@ int main(void)
 
     /* The same command must not blend when the sampled texel has no STP. */
     vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x001fu;
-    vram[891u * PSX_GPU_VRAM_WIDTH + 890u] = 0x7c00u;
+    vram[181u * PSX_GPU_VRAM_WIDTH + 890u] = 0x7c00u;
     assert(psx_gpu_gp0_write(&gpu, 0x67000000u));
     assert(psx_gpu_gp0_write(&gpu, 890u | (181u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
