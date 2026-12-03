@@ -560,10 +560,12 @@ bool psx_dma_execute_gpu_linked_list(PsxDmaController *dma,
 /* Channel 2 request mode transfers block_size * block_count words.
  * The windowed entry point preserves block geometry across bus yields;
  * the synchronous wrapper remains available to focused endpoint tests. */
-bool psx_dma_execute_gpu_request_window(PsxDmaController *dma,
-                                         PsxMemory *memory, PsxGpu *gpu,
-                                         uint32_t max_words,
-                                         bool *completed)
+static bool dma_execute_gpu_request_window(PsxDmaController *dma,
+                                                PsxMemory *memory,
+                                                PsxGpu *gpu,
+                                                uint32_t max_words,
+                                                bool *completed,
+                                                bool use_gp0_fifo)
 {
     PsxDmaChannel *channel;
     uint32_t control, block_size, blocks_remaining, words_in_block;
@@ -626,9 +628,14 @@ bool psx_dma_execute_gpu_request_window(PsxDmaController *dma,
             /* A full GP0 FIFO is ordinary backpressure, not a DMA fault.
              * Leave MADR/BCR at the first unaccepted word and yield this
              * request window so the GPU clock can make room. */
-            if (!psx_gpu_gp0_enqueue(gpu, data)) {
+            if (use_gp0_fifo) {
+                if (!psx_gpu_gp0_enqueue(gpu, data)) {
+                    channel->madr = address;
+                    break;
+                }
+            } else if (!psx_gpu_gp0_write(gpu, data)) {
                 channel->madr = address;
-                break;
+                return false;
             }
         } else {
             if (gpu->transfer_mode != PSX_GPU_TRANSFER_VRAM_TO_CPU ||
@@ -662,6 +669,24 @@ bool psx_dma_execute_gpu_request_window(PsxDmaController *dma,
         return psx_dma_complete_channel(dma, 2u);
     }
     return true;
+}
+
+bool psx_dma_execute_gpu_request_window(PsxDmaController *dma,
+                                         PsxMemory *memory, PsxGpu *gpu,
+                                         uint32_t max_words,
+                                         bool *completed)
+{
+    return dma_execute_gpu_request_window(dma, memory, gpu, max_words,
+                                           completed, false);
+}
+
+bool psx_dma_execute_gpu_request_window_fifo(PsxDmaController *dma,
+                                              PsxMemory *memory, PsxGpu *gpu,
+                                              uint32_t max_words,
+                                              bool *completed)
+{
+    return dma_execute_gpu_request_window(dma, memory, gpu, max_words,
+                                           completed, true);
 }
 
 bool psx_dma_execute_gpu_request(PsxDmaController *dma,
