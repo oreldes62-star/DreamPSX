@@ -703,6 +703,10 @@ int main(void)
         assert(value == 0u);
         assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x20u, &value));
         assert(value == 0x804u);
+        /* BCR now reports the one untransferred word, not the original
+         * two-word block, so a later retry cannot overrun the request. */
+        assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x24u, &value));
+        assert(value == 0x00010001u);
         assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x28u, &value));
         assert((value & (1u << 24u)) != 0u);
         assert(psx_bus_read32(&bus, PSX_DMA_DICR_ADDR, &dicr));
