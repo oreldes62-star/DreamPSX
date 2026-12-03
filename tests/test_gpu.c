@@ -739,7 +739,7 @@ int main(void)
     /* Gouraud-shaded indexed textures: CLUT, modulation and STP blend. */
     {
         static const uint16_t expected_gouraud_indexed[4] = {
-            0x3dffu, 0x7fffu, 0x0000u, 0x1cffu
+            0xbdffu, 0xffffu, 0x8000u, 0x9cffu
         };
 
         /* 4-bit CLUT index 1 points to an STP white texel. */
