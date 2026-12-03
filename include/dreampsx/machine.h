@@ -33,6 +33,7 @@ typedef struct {
     PsxAudioBuffer audio_output;
     uint8_t timer2_div8_phase;
     uint8_t gpu_dot_divider_phase;
+    uint8_t gpu_gp0_service_phase;
     uint8_t gpu_dot_divisor;
     uint32_t gpu_line_clock_count;
     bool gpu_hblank_fired;
