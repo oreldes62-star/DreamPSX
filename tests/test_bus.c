@@ -701,9 +701,15 @@ int main(void)
         assert(psx_dma_request_words_transferred(&dma) == 0u);
         assert((psx_dma_queued_mask(&dma) & (1u << 2u)) != 0u);
 
-        /* The final C0h parameter creates GPUREAD data and kicks DMA2. */
+        /* GP0 opcode and XY parameter must not expose stale readback data. */
         assert(psx_bus_write32(&bus, 0x1f801810u, 0xc0000000u));
+        assert(psx_dma_request_words_transferred(&dma) == 0u);
+        assert((psx_dma_queued_mask(&dma) & (1u << 2u)) != 0u);
         assert(psx_bus_write32(&bus, 0x1f801810u, 40u | (30u << 16u)));
+        assert(psx_dma_request_words_transferred(&dma) == 0u);
+        assert((psx_dma_queued_mask(&dma) & (1u << 2u)) != 0u);
+
+        /* Only the final C0h parameter creates GPUREAD data and kicks DMA2. */
         assert(psx_bus_write32(&bus, 0x1f801810u, 1u | (1u << 16u)));
         assert(psx_bus_read32(&bus, 0x880u, &value));
         assert(value == 0x00005a3cu);
