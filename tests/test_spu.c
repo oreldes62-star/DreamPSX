@@ -132,6 +132,34 @@ int main(void)
     }
     assert(spu.initialized);
 
+    /* IRQA is programmed in 8-byte units. A matching SPU RAM access
+     * raises one consumable event only when SPUCNT bit 6 is enabled. */
+    {
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_IRQ_ADDRESS_OFFSET, 0x0020u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0020u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_CONTROL_OFFSET, 0u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_DATA_OFFSET, 0x1234u));
+        assert(!psx_spu_take_irq_event(&spu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0020u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_CONTROL_OFFSET, PSX_SPU_IRQ_ENABLE));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_DATA_OFFSET, 0x5678u));
+        assert(psx_spu_take_irq_event(&spu));
+        assert(!psx_spu_take_irq_event(&spu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0021u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_DATA_OFFSET, 0x9abcu));
+        assert(!psx_spu_take_irq_event(&spu));
+        psx_spu_reset(&spu);
+    }
+
     /* SPUSTAT mirrors the applied low six SPUCNT mode bits. It is
      * read-only even when software attempts to write it. */
     assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
