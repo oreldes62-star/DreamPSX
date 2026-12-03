@@ -910,7 +910,7 @@ int main(void)
 
         assert(psx_dma_init(&dma));
         psx_bus_attach_dma(&bus, &dma);
-        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000000u));
         for (uint32_t i = 0u; i < 20u; ++i)
             assert(psx_bus_write32(&bus, 0xc00u + i * 4u,
                                    0x10000000u + i));
@@ -926,6 +926,8 @@ int main(void)
         assert(psx_bus_write32(&bus, 0x1f801810u, 0xa0000000u));
         assert(psx_bus_write32(&bus, 0x1f801810u, 600u | (120u << 16u)));
         assert(psx_bus_write32(&bus, 0x1f801810u, 40u | (1u << 16u)));
+        assert(psx_dma_request_words_transferred(&dma) == 0u);
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
         assert(psx_dma_request_words_transferred(&dma) == 16u);
         assert(psx_dma_read32(&dma, PSX_DMA_BASE_ADDR + 0x20u, &value));
         assert(value == 0xc40u);
