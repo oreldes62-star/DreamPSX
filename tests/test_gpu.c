@@ -1002,6 +1002,35 @@ int main(void)
     assert(pixel == 0x001fu);
     assert(!psx_gpu_vram_read(&gpu, 1024u, 0u, &pixel));
 
+    /* A full GPU reset aborts a partially consumed GPUREAD transfer,
+     * restores port readiness, and leaves VRAM contents untouched. */
+    vram[60u * PSX_GPU_VRAM_WIDTH + 40u] = 0x1111u;
+    vram[60u * PSX_GPU_VRAM_WIDTH + 41u] = 0x2222u;
+    vram[60u * PSX_GPU_VRAM_WIDTH + 42u] = 0x3333u;
+    vram[60u * PSX_GPU_VRAM_WIDTH + 43u] = 0x4444u;
+    assert(psx_gpu_gp0_write(&gpu, 0xc0000000u));
+    assert(psx_gpu_gp0_write(&gpu, 40u | (60u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 4u | (1u << 16u)));
+    assert(psx_gpu_read_status(&gpu, &status));
+    assert((status & (1u << 27u)) != 0u);
+    {
+        uint32_t data = 0u;
+        assert(psx_gpu_read_data(&gpu, &data));
+        assert(data == 0x22221111u);
+        assert(psx_gpu_read_status(&gpu, &status));
+        assert((status & (1u << 27u)) != 0u);
+        assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+        assert(psx_gpu_read_status(&gpu, &status));
+        assert((status & (1u << 27u)) == 0u);
+        assert((status & (1u << 26u)) != 0u);
+        assert(psx_gpu_read_data(&gpu, &data));
+        assert(data == 0u);
+    }
+    assert(psx_gpu_vram_read(&gpu, 42u, 60u, &pixel));
+    assert(pixel == 0x3333u);
+    assert(psx_gpu_vram_read(&gpu, 43u, 60u, &pixel));
+    assert(pixel == 0x4444u);
+
     puts("GPU tests passed");
     return 0;
 }
