@@ -838,6 +838,9 @@ bool psx_gpu_init(PsxGpu *gpu, uint16_t *vram, size_t vram_pixels)
 void psx_gpu_reset(PsxGpu *gpu)
 {
     if (!gpu) return;
+    gpu->gp0_fifo_read = 0u;
+    gpu->gp0_fifo_write = 0u;
+    gpu->gp0_fifo_count = 0u;
     gpu->status = GPU_STATUS_RESET;
     gpu->dma_direction = 0u;
     gpu->command = 0u;
@@ -1158,6 +1161,49 @@ bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value)
     /* Keep the public write path behavior unchanged while isolating the
      * parser/consumer for the upcoming bounded GP0 FIFO. */
     return gpu_consume_gp0_word(gpu, value);
+}
+
+bool psx_gpu_gp0_enqueue(PsxGpu *gpu, uint32_t value)
+{
+    if (!gpu || !gpu->initialized ||
+        gpu->gp0_fifo_count >=
+            sizeof(gpu->gp0_fifo) / sizeof(gpu->gp0_fifo[0]))
+        return false;
+
+    gpu->gp0_fifo[gpu->gp0_fifo_write] = value;
+    gpu->gp0_fifo_write =
+        (gpu->gp0_fifo_write + 1u) %
+        (unsigned)(sizeof(gpu->gp0_fifo) / sizeof(gpu->gp0_fifo[0]));
+    ++gpu->gp0_fifo_count;
+    return true;
+}
+
+bool psx_gpu_gp0_service(PsxGpu *gpu, size_t max_words, size_t *serviced)
+{
+    size_t count = 0u;
+
+    if (!gpu || !gpu->initialized || !serviced) return false;
+
+    while (count < max_words && gpu->gp0_fifo_count != 0u) {
+        const uint32_t value = gpu->gp0_fifo[gpu->gp0_fifo_read];
+        if (!gpu_consume_gp0_word(gpu, value)) {
+            *serviced = count;
+            return false;
+        }
+        gpu->gp0_fifo_read =
+            (gpu->gp0_fifo_read + 1u) %
+            (unsigned)(sizeof(gpu->gp0_fifo) / sizeof(gpu->gp0_fifo[0]));
+        --gpu->gp0_fifo_count;
+        ++count;
+    }
+
+    *serviced = count;
+    return true;
+}
+
+size_t psx_gpu_gp0_pending(const PsxGpu *gpu)
+{
+    return gpu && gpu->initialized ? gpu->gp0_fifo_count : 0u;
 }
 
 bool psx_gpu_gp1_write(PsxGpu *gpu, uint32_t value)
