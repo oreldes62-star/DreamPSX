@@ -2,7 +2,7 @@
 
 ## Status
 
-The fixed 16-word GP0 staging FIFO is implemented and directly tested. The legacy immediate-write entry point remains active for CPU MMIO and DMA; producer back-pressure is not integrated yet.
+The fixed 16-word GP0 staging FIFO is implemented and directly tested. The machine-driven GPU DMA request/block path now submits RAM-to-GP0 words through a FIFO-backed entry point and yields cleanly when the queue is full. CPU MMIO, manual DMA, chopped DMA, and linked-list DMA still use the legacy immediate path.
 
 The machine scheduler now services queued words from accumulated GPU clocks using an initial development quantum of one word per two GPU clocks. This is a deterministic integration model, **not a hardware-calibrated GP0 throughput claim**. Primitive rasterization cost and command-specific execution latency are not modeled by this quantum. The rate must be validated and calibrated before it is treated as cycle-accurate.
 
@@ -11,7 +11,8 @@ The machine scheduler now services queued words from accumulated GPU clocks usin
 - `psx_gpu_gp0_write()` still parses and executes a word immediately. A0h upload data is written to VRAM in the same call.
 - `psx_gpu_gp0_enqueue()` accepts words into a fixed 16-word FIFO; `psx_gpu_gp0_service()` consumes them in order with an explicit word budget.
 - `psx_bus_write32()` still forwards CPU GP0 MMIO writes to the immediate API and retries a waiting DMA request after the write.
-- GPU DMA channel 2 in `src/bus/dma.c` still calls `psx_gpu_gp0_write()` directly. Manual, request, and linked-list paths do not yet observe FIFO back-pressure.
+- The bus-arbitrated GPU request/block DMA path uses `psx_dma_execute_gpu_request_window_fifo()` and preserves MADR/BCR at the first unaccepted word when the FIFO is full. Its legacy endpoint API remains immediate for focused unit tests.
+- Manual RAM-to-GP0, chopped DMA, and linked-list DMA still call `psx_gpu_gp0_write()` directly; their progress and linked-list cursors need persistent pause/resume state before they can safely use the FIFO.
 - `psx_machine_advance_system_cycles()` now converts elapsed master cycles to GPU clocks and services the FIFO using the development quantum documented above. A fractional phase is retained across scheduler chunks and reset.
 - `psx_gpu_read_status()` currently reports GP0 readiness from parser/transfer state. DMA direction 1 still reports a request unconditionally because there is no bounded FIFO.
 
@@ -37,7 +38,7 @@ The existing immediate parser should first be isolated as a private consume-one-
 
 ## DMA integration requirements
 
-All channel-2 paths must use the same acceptance contract:
+All channel-2 paths must eventually use the same acceptance contract. The request/block bus path is the first integrated producer; the remaining paths are still open:
 
 - manual RAM-to-GP0;
 - request/sync-mode RAM-to-GP0, including bounded windows and retries;
@@ -50,11 +51,11 @@ CPU GP0 MMIO writes need a defined not-ready behavior too. The bus must not sile
 
 ## Test gates
 
-1. **FIFO mechanics**: empty, one word, wrap-around, full rejection, ordered drain, reset while non-empty.
+1. **FIFO mechanics**: empty, one word, wrap-around, full rejection, ordered drain, reset while non-empty. Implemented and covered by tests.
 2. **Parser equivalence**: existing GP0 primitive, polyline, E1-E6 state, A0 upload and C0 setup tests remain valid after servicing the queue.
 3. **Clock determinism**: advancing N cycles in one call produces the same FIFO/parser/VRAM state as advancing the same N cycles in irregular chunks.
 4. **GPUSTAT**: command-ready and DMA request bits change at empty/near-full/full thresholds and recover after draining.
-5. **DMA back-pressure**: manual, request, linked-list and chopped transfers pause at full, resume after service, and never replay or skip a word.
+5. **DMA back-pressure**: request/block RAM-to-GP0 pause/resume and exact accepted-word progress are covered. Manual, linked-list and chopped paths remain open.
 6. **Regression**: full CTest suite passes with warnings enabled.
 
 ## Implementation order
@@ -62,7 +63,7 @@ CPU GP0 MMIO writes need a defined not-ready behavior too. The bus must not sile
 1. Extract the current GP0 parser body into a private consume routine without changing behavior; add characterization tests.
 2. Add the fixed-size FIFO and explicit enqueue/dequeue operations, initially tested directly.
 3. Add a cycle-service API and integrate it into the shared machine clock. **Done as a first deterministic development model; throughput calibration remains open.**
-4. Switch CPU MMIO and every DMA channel-2 producer to acceptance/back-pressure semantics.
+4. **Partial**: route bus-arbitrated request/block DMA through the FIFO-backed acceptance path. Next, add CPU MMIO pending-write/stall semantics, then manual/chopped DMA and persistent linked-list pause/resume state.
 5. Derive GPUSTAT from FIFO occupancy and transfer state; add pause/resume and chunking regressions.
 6. Calibrate service throughput only after correctness is established; do not invent a throughput value to make tests pass.
 
