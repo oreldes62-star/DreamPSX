@@ -716,6 +716,10 @@ void psx_gpu_reset(PsxGpu *gpu)
     gpu->parameter_expected = 0u;
     gpu->polyline_active = false;
     gpu->polyline_has_vertex = false;
+    gpu->polyline_gouraud = false;
+    gpu->polyline_expect_color = false;
+    gpu->polyline_last_color = 0u;
+    gpu->polyline_pending_color = 0u;
     gpu->polyline_last_xy = 0u;
     gpu->polyline_vertex_count = 0u;
     gpu->transfer_mode = PSX_GPU_TRANSFER_IDLE;
@@ -757,11 +761,46 @@ bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value)
         return true;
     }
 
-    /* GP0(48h) is a variable-length flat polyline terminated by the
-     * PS1 end marker. Keep parsing it as a stream rather than treating
-     * each coordinate as a new GP0 command.
+    /* Variable-length GP0 polylines are streamed until the PS1 end marker.
+     * Flat format: XY0, XY1, XY2...; Gouraud format: XY0, RGB1, XY1...
      */
     if (gpu->polyline_active) {
+        if (gpu->polyline_gouraud) {
+            if (gpu->polyline_expect_color) {
+                if (value == 0x50005000u) {
+                    gpu->polyline_active = false;
+                    gpu->polyline_has_vertex = false;
+                    gpu->polyline_expect_color = false;
+                    gpu->polyline_vertex_count = 0u;
+                    return true;
+                }
+                gpu->polyline_pending_color = value;
+                gpu->polyline_expect_color = false;
+                return true;
+            }
+            if (!gpu->polyline_has_vertex) {
+                gpu->polyline_last_xy = value;
+                gpu->polyline_last_color = gpu->command;
+                gpu->polyline_has_vertex = true;
+                gpu->polyline_expect_color = true;
+                gpu->polyline_vertex_count = 1u;
+                return true;
+            }
+            if (gpu->polyline_vertex_count < 4096u) {
+                const uint32_t saved_command = gpu->command;
+                gpu->parameters[0] = gpu->polyline_last_xy;
+                gpu->parameters[1] = gpu->polyline_pending_color;
+                gpu->parameters[2] = value;
+                gpu->command = gpu->polyline_last_color;
+                execute_gouraud_line(gpu);
+                gpu->command = saved_command;
+                ++gpu->polyline_vertex_count;
+            }
+            gpu->polyline_last_xy = value;
+            gpu->polyline_last_color = gpu->polyline_pending_color;
+            gpu->polyline_expect_color = true;
+            return true;
+        }
         if (value == 0x50005000u) {
             gpu->polyline_active = false;
             gpu->polyline_has_vertex = false;
@@ -905,8 +944,13 @@ bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value)
         gpu->parameter_count = 0u;
         break;
     case 0x48u: /* Flat-shaded polyline */
+    case 0x58u: /* Gouraud-shaded polyline */
         gpu->polyline_active = true;
         gpu->polyline_has_vertex = false;
+        gpu->polyline_gouraud = (value >> 24u) == 0x58u;
+        gpu->polyline_expect_color = false;
+        gpu->polyline_last_color = value;
+        gpu->polyline_pending_color = 0u;
         gpu->polyline_vertex_count = 0u;
         gpu->parameter_count = 0u;
         gpu->parameter_expected = 0u;
