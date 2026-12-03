@@ -11,6 +11,48 @@ static uint16_t rgb24_to_rgb15(uint32_t color)
                       ((color & 0x00f80000u) >> 9u));
 }
 
+static int gpu_dither_offset(unsigned x, unsigned y)
+{
+    static const int8_t matrix[16] = {
+        -4,  0, -3,  1,
+         2, -2,  3, -1,
+        -3,  1, -4,  0,
+         3, -1,  2, -2
+    };
+    return matrix[((y & 3u) << 2u) | (x & 3u)];
+}
+
+static unsigned quantize_dithered_channel(unsigned channel, int offset)
+{
+    int adjusted = (int)channel + offset;
+    if (adjusted < 0) adjusted = 0;
+    if (adjusted > 255) adjusted = 255;
+    return (unsigned)adjusted >> 3u;
+}
+
+static uint16_t rgb24_to_rgb15_dithered(uint32_t color, unsigned x,
+                                        unsigned y, bool enabled)
+{
+    if (!enabled)
+        return rgb24_to_rgb15(color);
+    const int offset = gpu_dither_offset(x, y);
+    const unsigned red = quantize_dithered_channel(color & 0xffu, offset);
+    const unsigned green = quantize_dithered_channel(
+        (color >> 8u) & 0xffu, offset);
+    const unsigned blue = quantize_dithered_channel(
+        (color >> 16u) & 0xffu, offset);
+    return (uint16_t)(red | (green << 5u) | (blue << 10u));
+}
+
+static unsigned modulate_texture_channel(unsigned texel_channel,
+                                         unsigned modulation,
+                                         int dither_offset)
+{
+    unsigned value = (texel_channel * modulation) >> 4u;
+    if (value > 255u) value = 255u;
+    return quantize_dithered_channel(value, dither_offset);
+}
+
 static unsigned transfer_extent(uint32_t encoded, unsigned mask,
                                 unsigned maximum)
 {
@@ -120,7 +162,7 @@ static void execute_flat_line(PsxGpu *gpu)
     const int dy_abs = y1 >= y0 ? y1 - y0 : y0 - y1;
     const int dy = -dy_abs;
     const int sy = y0 < y1 ? 1 : -1;
-    const uint16_t color = rgb24_to_rgb15(gpu->command);
+    const uint32_t color = gpu->command;
     int error = dx + dy;
 
     /* GP0 flat lines include both endpoints and obey the drawing area. */
@@ -189,7 +231,7 @@ static void execute_gouraud_line(PsxGpu *gpu)
             y0 <= (int)gpu->draw_area_bottom &&
             x0 >= 0 && x0 < (int)PSX_GPU_VRAM_WIDTH &&
             y0 >= 0 && y0 < (int)PSX_GPU_VRAM_HEIGHT) {
-            write_line_pixel(gpu, x0, y0, rgb24_to_rgb15(color));
+            write_line_pixel(gpu, x0, y0, color);
         }
         if (x0 == x1 && y0 == y1) break;
         {
@@ -318,8 +360,11 @@ static void execute_gouraud_triangle(PsxGpu *gpu)
                     (color0 >> 16u) & 0xffu, (color1 >> 16u) & 0xffu,
                     (color2 >> 16u) & 0xffu, e0, e1, e2, area);
                 const uint32_t color = red | (green << 8u) | (blue << 16u);
-                gpu->vram[(unsigned)y * PSX_GPU_VRAM_WIDTH +
-                          (unsigned)x] = rgb24_to_rgb15(color);
+                const uint16_t output = rgb24_to_rgb15_dithered(
+                    color, (unsigned)x, (unsigned)y,
+                    (gpu->draw_mode & (1u << 9u)) != 0u);
+                write_draw_pixel(gpu, (unsigned)x, (unsigned)y, output,
+                                 (gpu->command & (1u << 25u)) != 0u);
             }
         }
     }
@@ -406,9 +451,11 @@ static uint16_t blend_semitransparent(uint16_t background,
     return result;
 }
 
-static void write_line_pixel(PsxGpu *gpu, int x, int y, uint16_t color)
+static void write_line_pixel(PsxGpu *gpu, int x, int y, uint32_t color)
 {
-    write_draw_pixel(gpu, (unsigned)x, (unsigned)y, color,
+    const uint16_t output = rgb24_to_rgb15_dithered(
+        color, (unsigned)x, (unsigned)y, (gpu->draw_mode & (1u << 9u)) != 0u);
+    write_draw_pixel(gpu, (unsigned)x, (unsigned)y, output,
                      (gpu->command & (1u << 25u)) != 0u);
 }
 
@@ -513,15 +560,14 @@ static void execute_textured_triangle(PsxGpu *gpu, bool modulate,
                                 (color2 >> 16u) & 0xffu,
                                 e0, e1, e2, area) :
                             ((gpu->command >> 16u) & 0xffu);
-                        const unsigned red = ((texel & 0x1fu) *
-                                              vertex_red) >> 7u;
-                        const unsigned green = (((texel >> 5u) & 0x1fu) *
-                                                vertex_green) >> 7u;
-                        const unsigned blue = (((texel >> 10u) & 0x1fu) *
-                                               vertex_blue) >> 7u;
-                        const unsigned r = red > 31u ? 31u : red;
-                        const unsigned g = green > 31u ? 31u : green;
-                        const unsigned b = blue > 31u ? 31u : blue;
+                        const int dither = (gpu->draw_mode & (1u << 9u)) != 0u ?
+                            gpu_dither_offset((unsigned)x, (unsigned)y) : 0;
+                        const unsigned r = modulate_texture_channel(
+                            texel & 0x1fu, vertex_red, dither);
+                        const unsigned g = modulate_texture_channel(
+                            (texel >> 5u) & 0x1fu, vertex_green, dither);
+                        const unsigned b = modulate_texture_channel(
+                            (texel >> 10u) & 0x1fu, vertex_blue, dither);
                         output = (uint16_t)(r | (g << 5u) | (b << 10u) |
                                             (texel & 0x8000u));
                     }
