@@ -71,3 +71,29 @@ CPU GP0 MMIO writes need a defined not-ready behavior too. The bus must not sile
 ## Acceptance rule
 
 Do not call the FIFO complete until every producer (CPU and all DMA modes) uses the same bounded queue, GPUSTAT reflects real occupancy, cycle service drains it deterministically, and the complete host test suite passes. Real Dreamcast/Flycast timing remains a separate validation step.
+
+
+## Linked-list DMA resumable state
+
+The current linked-list endpoint is still synchronous and calls the immediate GP0 parser. Do not convert it by merely replacing `psx_gpu_gp0_write()` with `psx_gpu_gp0_enqueue()`: the current traversal keeps its packet cursor and recent-address loop guard on the C stack, so a yield would discard both.
+
+The FIFO-backed implementation must move traversal state into `PsxDmaController`:
+
+- active/waiting flags for the channel-2 linked-list transfer;
+- current packet-header address, payload address, next-header pointer, and payload words remaining;
+- cumulative payload and packet counts for the existing transfer limits;
+- the fixed-size recent-header ring and its insertion index, preserving the existing short-cycle detection across yields.
+
+A service window must read a header exactly once, enqueue payload words only while capacity is available, and advance the payload cursor only after successful enqueue. If the FIFO fills, it yields with the current unaccepted payload address intact. It must not read the next header until the current payload count reaches zero. The terminal pointer completes the DMA and raises DICR only after all payload words have been accepted; GPU execution of already accepted words may continue afterward in FIFO order.
+
+The bus must mark this channel as waiting when a window yields for capacity, then re-arbitrate it when GPU clock service frees FIFO space. Reset and a new CHCR start must clear the persistent traversal state. Invalid alignment, unreadable RAM, excessive packet count, and a detected loop remain hard transfer errors rather than back-pressure.
+
+### Linked-list test gates
+
+1. A single packet larger than FIFO capacity pauses mid-payload and resumes without rereading its header.
+2. A multi-packet chain pauses at the end of one payload and resumes by reading the next header exactly once.
+3. A packet with zero payload advances directly to its next header without consuming FIFO capacity.
+4. The terminal pointer completes only after all payload words have been accepted.
+5. A repeated header across a yield is still detected by the persistent recent-address ring.
+6. Reset or a new CHCR start clears the old cursor; no stale payload is emitted.
+7. FIFO order, payload counters, MADR visibility, and DICR completion are checked through bus-level integration tests.
