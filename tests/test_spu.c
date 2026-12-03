@@ -1424,6 +1424,44 @@ int main(void)
         }
     }
 
+    /* Rendering the same timeline in different host block sizes must be
+     * sample-identical and leave identical emulated voice state. */
+    {
+        PsxSpu split_spu;
+        int16_t whole_pcm[32] = {0};
+        int16_t split_pcm[32] = {0};
+        size_t whole_frames = 0u;
+        size_t split_frames = 0u;
+        psx_spu_reset(&spu);
+        spu.active_voices = 1u;
+        spu.voices[0].pitch = 0x1000u;
+        spu.voices[0].volume_left = 0x3fffu;
+        spu.voices[0].volume_right = 0x3fffu;
+        spu.voices[0].volume_sweep_left.level = 0x7ffe;
+        spu.voices[0].volume_sweep_right.level = 0x7ffe;
+        spu.voices[0].envelope_level = PSX_SPU_ENVELOPE_MAX;
+        spu.voices[0].envelope_phase = PSX_SPU_ADSR_SUSTAIN;
+        spu.voices[0].block_valid = true;
+        for (unsigned sample = 0u; sample < PSX_SPU_ADPCM_BLOCK_SAMPLES; ++sample)
+            spu.voices[0].decoded_samples[sample] =
+                (int16_t)(sample * 700u - 9000);
+        split_spu = spu;
+        assert(psx_spu_mix_block(&spu, whole_pcm, 16u, &whole_frames));
+        assert(whole_frames == 16u);
+        assert(psx_spu_mix_block(&split_spu, split_pcm, 3u, &split_frames));
+        assert(split_frames == 3u);
+        assert(psx_spu_mix_block(&split_spu, split_pcm + 6u, 5u, &split_frames));
+        assert(split_frames == 5u);
+        assert(psx_spu_mix_block(&split_spu, split_pcm + 16u, 8u, &split_frames));
+        assert(split_frames == 8u);
+        for (unsigned i = 0u; i < 32u; ++i)
+            assert(split_pcm[i] == whole_pcm[i]);
+        assert(split_spu.voices[0].sample_index == spu.voices[0].sample_index);
+        assert(split_spu.voices[0].pitch_phase == spu.voices[0].pitch_phase);
+        assert(split_spu.voices[0].playback_address ==
+               spu.voices[0].playback_address);
+    }
+
     /* Reset clears registers, RAM and transfer position. */
     psx_spu_reset(&spu);
     assert(spu.transfer_address == 0u);
