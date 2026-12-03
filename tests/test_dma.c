@@ -611,8 +611,8 @@ int main(void)
                                (1u << 24u) | (1u << 9u) | 1u));
 
         /* A saturated FIFO is a clean yield: no source word is consumed. */
-        assert(psx_dma_execute_gpu_request_window(&gpu_dma, &gpu_memory,
-                                                   &gpu, 8u, &completed));
+        assert(psx_dma_execute_gpu_request_window_fifo(
+                   &gpu_dma, &gpu_memory, &gpu, 8u, &completed));
         assert(!completed);
         assert(gpu_dma.channel[2].madr == 0x300u);
         assert(gpu_dma.channel[2].bcr == 0x00010008u);
@@ -623,8 +623,8 @@ int main(void)
          * accepts all eight words in order, and completes exactly once. */
         assert(psx_gpu_gp0_service(&gpu, 8u, &serviced));
         assert(serviced == 8u);
-        assert(psx_dma_execute_gpu_request_window(&gpu_dma, &gpu_memory,
-                                                   &gpu, 8u, &completed));
+        assert(psx_dma_execute_gpu_request_window_fifo(
+                   &gpu_dma, &gpu_memory, &gpu, 8u, &completed));
         assert(completed);
         assert(gpu_dma.channel[2].madr == 0x320u);
         assert(gpu_dma.channel[2].bcr == 0u);
