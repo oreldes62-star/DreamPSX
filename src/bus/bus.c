@@ -544,9 +544,10 @@ bool psx_bus_write32(PsxBus *bus, uint32_t address, uint32_t value)
         const bool ok = psx_gpu_gp1_write(bus->gpu, value);
         if (ok) {
             psx_irq_set_line(bus->irq, 1u, psx_gpu_irq_output(bus->gpu));
-            /* GP1(04h) can make a queued channel-2 transfer eligible.
-             * Re-run DMA arbitration when the GPU endpoint changes state. */
-            if (bus->dma) (void)bus_try_dma(bus);
+            /* Only GP1(04h) changes the GPU DMA direction. Avoid
+             * retrying a stalled channel for unrelated display commands. */
+            if (bus->dma && (value >> 24u) == 0x04u)
+                (void)bus_try_dma(bus);
         }
         return ok;
     }
