@@ -277,6 +277,13 @@ int main(void)
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
                                (1u << 24u) | (1u << 9u) | 1u));
 
+        /* Request-mode GP0 writes are accepted into the FIFO; this direct
+         * bus test services that FIFO explicitly before inspecting VRAM. */
+        {
+            size_t serviced = 0u;
+            assert(psx_gpu_gp0_service(&gpu, 16u, &serviced));
+            assert(serviced == 3u);
+        }
         assert(psx_gpu_vram_read(&gpu, 24u, 30u, &pixel));
         assert(pixel == 0x03e0u);
         assert(psx_gpu_vram_read(&gpu, 25u, 30u, &pixel));
