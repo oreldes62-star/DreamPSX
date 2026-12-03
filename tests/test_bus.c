@@ -786,6 +786,11 @@ int main(void)
         /* GP0 has prepared the upload stream; selecting RAM->GPU now
          * wakes the queued request and transfers its pixel word. */
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        {
+            size_t serviced = 0u;
+            assert(psx_gpu_gp0_service(&gpu, 16u, &serviced));
+            assert(serviced == 1u);
+        }
         assert(psx_dma_request_words_transferred(&dma) == 1u);
         assert(psx_gpu_vram_read(&gpu, 300u, 90u, &first));
         assert(psx_gpu_vram_read(&gpu, 301u, 90u, &second));
