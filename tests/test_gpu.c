@@ -45,6 +45,33 @@ int main(void)
     assert((status & (1u << 25u)) == 0u); /* no GPUREAD data yet */
     assert(psx_gpu_gp1_write(&gpu, 0x04000000u));
 
+    /* GPUSTAT readiness and DMA request must drop when the staging FIFO
+     * is full, then return as soon as one slot is released. */
+    assert(psx_gpu_gp1_write(&gpu, 0x04000001u));
+    for (unsigned i = 0u; i < PSX_GPU_GP0_FIFO_CAPACITY; ++i)
+        assert(psx_gpu_gp0_enqueue(&gpu, 0u));
+    assert(psx_gpu_read_status(&gpu, &status));
+    assert((status & (1u << 25u)) == 0u);
+    assert((status & (1u << 26u)) == 0u);
+    assert((status & (1u << 28u)) == 0u);
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
+        assert(serviced == 1u);
+    }
+    assert(psx_gpu_read_status(&gpu, &status));
+    assert((status & (1u << 25u)) != 0u);
+    assert((status & (1u << 26u)) != 0u);
+    assert((status & (1u << 28u)) != 0u);
+    assert(psx_gpu_gp1_write(&gpu, 0x01000000u));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, PSX_GPU_GP0_FIFO_CAPACITY,
+                                   &serviced));
+        assert(serviced == PSX_GPU_GP0_FIFO_CAPACITY - 1u);
+    }
+    assert(psx_gpu_gp1_write(&gpu, 0x04000002u));
+
     /* An incomplete command is waiting for parameters, not a new command. */
     assert(psx_gpu_gp0_write(&gpu, 0x020000ffu));
     assert(psx_gpu_read_status(&gpu, &status));
