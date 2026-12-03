@@ -652,6 +652,12 @@ int main(void)
         assert((value & (1u << 24u)) != 0u);
         assert(psx_dma_request_words_transferred(&dma) == 0u);
 
+        /* Unrelated GP1 display commands must not wake the stalled DMA. */
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x03000001u));
+        assert(psx_dma_active_mask(&dma) == 0u);
+        assert((psx_dma_queued_mask(&dma) & (1u << 2u)) != 0u);
+        assert(psx_dma_request_words_transferred(&dma) == 0u);
+
         /* GP1(04h)=2 changes the endpoint direction and kicks arbitration. */
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
         assert(psx_dma_request_words_transferred(&dma) == 1u);
