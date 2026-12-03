@@ -30,10 +30,14 @@ static void write_draw_pixel_mode(PsxGpu *gpu, unsigned x, unsigned y,
     const uint16_t background = gpu->vram[destination];
     if (gpu->check_mask_bit && (background & 0x8000u) != 0u)
         return;
+
+    /* The written mask bit comes from the source texel's STP bit unless
+     * GP0(E6h).0 explicitly forces it. Blending changes RGB, not this flag. */
+    const uint16_t mask_bit = gpu->force_mask_bit ? 0x8000u :
+                              (uint16_t)(color & 0x8000u);
     if (semi_transparent)
         color = blend_semitransparent(background, color, blend_mode);
-    if (gpu->force_mask_bit)
-        color |= 0x8000u;
+    color = (uint16_t)((color & 0x7fffu) | mask_bit);
     gpu->vram[destination] = color;
 }
 
