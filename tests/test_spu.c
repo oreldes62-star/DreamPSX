@@ -1445,6 +1445,15 @@ int main(void)
         for (unsigned sample = 0u; sample < PSX_SPU_ADPCM_BLOCK_SAMPLES; ++sample)
             spu.voices[0].decoded_samples[sample] =
                 (int16_t)(sample * 700u - 9000);
+
+        /* Exercise the decimated reverb path while comparing host block
+         * boundaries: EON routes voice 0 and the DSP cursor must advance
+         * identically regardless of how the host requests PCM frames. */
+        spu.control |= PSX_SPU_REVERB_MASTER_ENABLE;
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_ENABLE_LOW_OFFSET, 0x0001u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_REVERB_WORK_AREA_START_OFFSET, 0x0020u));
         split_spu = spu;
         assert(psx_spu_mix_block(&spu, whole_pcm, 16u, &whole_frames));
         assert(whole_frames == 16u);
