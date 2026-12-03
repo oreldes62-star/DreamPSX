@@ -731,7 +731,7 @@ int main(void)
         psx_bus_attach_dma(&bus, NULL);
     }
 
-    /* A queued RAM->GPU request resumes only when GP0(A0h) has all
+    /* A queued RAM->GPU request remains queued while the DMA direction is wrong, even after GP0(A0h) has all
      * parameters and the CPU-to-VRAM upload stream is actually ready. */
     {
         PsxDmaController dma = {0};
@@ -740,7 +740,7 @@ int main(void)
 
         assert(psx_dma_init(&dma));
         psx_bus_attach_dma(&bus, &dma);
-        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000000u));
         assert(psx_bus_write32(&bus, 0xa00u, 0x56781234u));
         assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
                                dma.dpcr | (1u << 11u)));
@@ -759,6 +759,10 @@ int main(void)
         assert(psx_dma_request_words_transferred(&dma) == 0u);
         /* The final WH parameter activates the upload stream and retries DMA2. */
         assert(psx_bus_write32(&bus, 0x1f801810u, 2u | (1u << 16u)));
+        assert(psx_dma_request_words_transferred(&dma) == 0u);
+        /* GP0 has prepared the upload stream; selecting RAM->GPU now
+         * wakes the queued request and transfers its pixel word. */
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
         assert(psx_dma_request_words_transferred(&dma) == 1u);
         assert(psx_gpu_vram_read(&gpu, 300u, 90u, &first));
         assert(psx_gpu_vram_read(&gpu, 301u, 90u, &second));
