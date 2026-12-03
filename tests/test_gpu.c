@@ -249,6 +249,29 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 781u, 150u, &pixel));
     assert(pixel == 0x001fu);
 
+    /* Gouraud triangles share the same destination mask pipeline. */
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000001u));
+    assert(psx_gpu_gp0_write(&gpu, 0x3000ff00u));
+    assert(psx_gpu_gp0_write(&gpu, 790u | (150u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x0000ff00u));
+    assert(psx_gpu_gp0_write(&gpu, 794u | (150u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x0000ff00u));
+    assert(psx_gpu_gp0_write(&gpu, 790u | (154u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 791u, 151u, &pixel));
+    assert(pixel == 0x83e0u);
+
+    vram[151u * PSX_GPU_VRAM_WIDTH + 791u] = 0x8123u;
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000002u));
+    assert(psx_gpu_gp0_write(&gpu, 0x3000ff00u));
+    assert(psx_gpu_gp0_write(&gpu, 790u | (150u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x0000ff00u));
+    assert(psx_gpu_gp0_write(&gpu, 794u | (150u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x0000ff00u));
+    assert(psx_gpu_gp0_write(&gpu, 790u | (154u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 791u, 151u, &pixel));
+    assert(pixel == 0x8123u);
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000000u));
+
     /* E6 mask controls also apply to textured rectangles. */
     vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x7fffu;
     assert(psx_gpu_gp0_write(&gpu, 0xe1000100u)); /* Direct 15-bit page. */
