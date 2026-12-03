@@ -2,98 +2,87 @@
 
 ## Status
 
-The fixed 16-word GP0 staging FIFO is implemented and directly tested. The machine-driven request/block path and unchopped manual RAM-to-GP0 DMA now submit words through FIFO-backed entry points. Both yield when the queue is full; manual mode retains a persistent source cursor and resumes when GPU service frees capacity. CPU MMIO, chopped RAM-to-GP0 DMA, and linked-list DMA remain on the immediate path.
+The fixed 16-word GP0 staging FIFO is integrated into the machine clock and the principal GPU command producers. The FIFO is embedded in `PsxGpu`; accepted words are executed later and in order by the GPU service routine.
 
-The machine scheduler now services queued words from accumulated GPU clocks using an initial development quantum of one word per two GPU clocks. This is a deterministic integration model, **not a hardware-calibrated GP0 throughput claim**. Primitive rasterization cost and command-specific execution latency are not modeled by this quantum. The rate must be validated and calibrated before it is treated as cycle-accurate.
+Implemented:
+- FIFO enqueue/dequeue, bounded capacity, wrap-around, reset and ordered service.
+- Machine-clock service with a retained fractional phase. The current development cadence is one word per two GPU clocks; this is provisional, not hardware-calibrated.
+- GPUSTAT command-ready and DMA-request flags derived from parser/transfer state and FIFO occupancy.
+- CPU `SW` and `SWC2` stores to GP0 enqueue through the bounded FIFO. When full, the instruction remains at the same PC and the machine advances shared clocks before retrying; this is a wait, not a bus exception.
+- GPU request/block DMA, unchopped manual DMA and linked-list DMA submit through FIFO-backed windows and preserve unaccepted source words across pauses.
+- Linked-list packet traversal state, payload cursor and loop-detection history persist in the DMA controller across FIFO-full yields.
+- Bus-level and machine-level tests cover pause/resume and staged parser execution.
+
+Still open:
+- Chopped RAM-to-GP0 DMA requires a FIFO-aware burst/CPU-gap model.
+- GP0 byte/halfword stores and SWL/SWR lane semantics require explicit hardware behavior; the CPU FIFO path currently targets aligned word stores.
+- FIFO service cadence and GPU command/rasterization latency need calibration against hardware and/or trusted reference traces.
+- Full CDI/Flycast and physical Dreamcast validation remain separate milestones.
 
 ## Current integration points
 
-- `psx_gpu_gp0_write()` still parses and executes a word immediately. A0h upload data is written to VRAM in the same call.
-- `psx_gpu_gp0_enqueue()` accepts words into a fixed 16-word FIFO; `psx_gpu_gp0_service()` consumes them in order with an explicit word budget.
-- `psx_bus_write32()` still forwards CPU GP0 MMIO writes to the immediate API and retries a waiting DMA request after the write.
-- The bus-arbitrated GPU request/block DMA path uses `psx_dma_execute_gpu_request_window_fifo()` and preserves MADR/BCR at the first unaccepted word when the FIFO is full. Its legacy endpoint API remains immediate for focused unit tests.
-- Unchopped manual RAM-to-GP0 DMA uses `psx_dma_execute_gpu_manual_fifo_window()`. A persistent cursor tracks the next unaccepted word; partial progress is exposed in MADR/BCR and the programmed MADR is restored when the full burst is accepted. The bus retries the waiting channel after FIFO service opens a slot.
-- Manual GPUREAD-to-RAM, chopped DMA, and linked-list DMA still use the immediate parser path. Chopped mode needs a FIFO-aware burst/CPU-gap model; linked-list mode needs persistent packet-header and payload cursors.
-- `psx_machine_advance_system_cycles()` now converts elapsed master cycles to GPU clocks and services the FIFO using the development quantum documented above. A fractional phase is retained across scheduler chunks and reset.
-- `psx_gpu_read_status()` currently reports GP0 readiness from parser/transfer state. DMA direction 1 still reports a request unconditionally because there is no bounded FIFO.
+- `psx_gpu_gp0_write()` remains the immediate parser entry point for direct device tests and selected legacy/internal paths.
+- `psx_gpu_gp0_enqueue()` accepts a word only when one of the 16 slots is free.
+- `psx_gpu_gp0_service()` consumes accepted words in FIFO order under an explicit service budget.
+- `psx_bus_cpu_write32()` routes CPU-originated GP0 word stores into the FIFO. A full FIFO rejects the attempt; CPU execution returns a dedicated wait result and retries the same instruction after shared-clock progress.
+- `psx_bus_write32()` remains the direct bus/device API and retains immediate GP0 behavior for compatibility with existing direct tests and non-CPU callers.
+- Request/block, unchopped manual and linked-list channel-2 DMA use FIFO-backed acceptance windows. A word cursor advances only after successful enqueue.
+- Chopped DMA remains on its legacy immediate path pending a coherent bus-window and CPU-gap model.
+- `psx_machine_advance_system_cycles()` converts master cycles to GPU clocks, services queued words, and refreshes the GPU IRQ line after execution.
 
 ## Required separation
 
-The implementation must separate three operations:
+Keep three operations distinct:
 
-1. **Accept**: CPU MMIO or DMA submits one 32-bit GP0 word. The word is appended only if capacity is available. A full FIFO must reject/back-pressure the submission without losing or duplicating the word.
-2. **Execute**: the GPU command parser consumes accepted words in FIFO order. Parser state, polylines, transfer setup, and command side effects change only when the corresponding word is consumed.
-3. **Advance**: the machine clock supplies elapsed cycles to the GPU engine. FIFO draining and any command/transfer progress must be deterministic when the same total cycle count is split into different call sizes. The current two-GPU-clock quantum is provisional and must not be presented as cycle-accurate.
+1. **Accept**: CPU MMIO or DMA submits a 32-bit GP0 word. Append only if capacity is available. Full means backpressure, never loss or duplication.
+2. **Execute**: the GPU parser consumes accepted words in FIFO order. Parser state, transfer setup and command side effects change only when the corresponding word is consumed.
+3. **Advance**: the machine clock supplies elapsed cycles. FIFO draining must remain deterministic when the same total cycles are split into different call sizes.
 
-The existing immediate parser should first be isolated as a private consume-one-word routine. Public submission and internal consumption must not recursively enqueue.
+The two-GPU-clock service quantum is only a deterministic integration model. It must not be presented as cycle-accurate throughput, and rasterization work is not represented by this ingress cadence.
 
 ## State and memory constraints
 
 - Keep the FIFO fixed-size and embedded in `PsxGpu`; do not allocate dynamically.
-- Preserve the externally supplied 1 MiB VRAM allocation. Do not add a second framebuffer or a large temporary buffer.
-- Use explicit read/write indices and occupancy; define full and empty unambiguously.
+- Preserve the externally supplied 1 MiB VRAM allocation. Do not add a second framebuffer or large temporary buffers.
+- Use explicit read/write indices and occupancy.
 - Reset and GP1(01h) command-buffer reset must flush queued GP0 words and reset parser/transfer state consistently.
-- GPUSTAT bits 26, 28 and 25 must derive from actual available FIFO capacity and transfer mode. Direction 1 must not claim a request when the FIFO is full.
-- A0h upload payload is part of the GP0 stream. The implementation must not allow later commands to overtake its pixel words.
-- C0h readback remains a GPUREAD path and must not be delayed by the GP0 write FIFO.
+- GPUSTAT bits 26, 28 and 25 must reflect available FIFO capacity and transfer mode.
+- A0h upload payload remains part of the ordered GP0 stream; later commands must not overtake pixel words.
+- C0h readback remains a GPUREAD path and is not delayed by the GP0 write FIFO.
 
 ## DMA integration requirements
 
-All channel-2 paths must eventually use the same acceptance contract. The request/block bus path is the first integrated producer; the remaining paths are still open:
+All channel-2 producers must use the same acceptance contract. Current state:
+- Request/sync-mode RAM-to-GP0: FIFO-backed bounded windows and retry.
+- Unchopped manual RAM-to-GP0: FIFO-backed cursor and retry.
+- Linked-list RAM-to-GP0: persistent header/payload cursor, FIFO pause/resume and terminal completion after all payload words are accepted.
+- Chopped RAM-to-GP0: still open; needs a FIFO-aware burst and CPU-gap model.
+- GPUREAD-to-RAM: separate read endpoint, not a GP0 write producer.
 
-- manual RAM-to-GP0;
-- request/sync-mode RAM-to-GP0, including bounded windows and retries;
-- linked-list RAM-to-GP0;
-- chopped DMA bursts.
+DMA address/BCR progress may advance only for accepted words. A full FIFO must leave the current word pending and must not complete the channel or raise its completion IRQ. When service frees capacity, waiting DMA must be eligible for re-arbitration without an unrelated GP1 write.
 
-DMA address/BCR progress may advance only for words actually accepted by the GPU. A full FIFO must leave the current word pending and must not complete the channel or raise its completion IRQ. When clock service frees capacity, the endpoint must be eligible for re-arbitration without requiring an unrelated GP1 write.
+## CPU backpressure contract
 
-CPU GP0 MMIO writes need a defined not-ready behavior too. The bus must not silently report a successful write if the GPU did not accept the word.
+Aligned CPU `SW` and `SWC2` stores to GP0 use the FIFO enqueue API. If it is full:
+- the store is not accepted;
+- the instruction PC is not advanced;
+- no data-bus exception is raised;
+- the machine continues advancing shared hardware clocks;
+- the same instruction is retried until the GPU frees capacity.
+
+This first implementation deliberately does not claim support for sub-word stores to GP0. Their lane behavior should be specified and tested separately rather than silently treating them as full-word commands.
 
 ## Test gates
 
-1. **FIFO mechanics**: empty, one word, wrap-around, full rejection, ordered drain, reset while non-empty. Implemented and covered by tests.
-2. **Parser equivalence**: existing GP0 primitive, polyline, E1-E6 state, A0 upload and C0 setup tests remain valid after servicing the queue.
-3. **Clock determinism**: advancing N cycles in one call produces the same FIFO/parser/VRAM state as advancing the same N cycles in irregular chunks.
-4. **GPUSTAT**: command-ready and DMA request bits change at empty/near-full/full thresholds and recover after draining.
-5. **DMA back-pressure**: request/block RAM-to-GP0 pause/resume and exact accepted-word progress are covered. Manual, linked-list and chopped paths remain open.
-6. **Regression**: full CTest suite passes with warnings enabled.
+1. **FIFO mechanics**: empty, one word, wrap-around, full rejection, ordered drain, reset while non-empty.
+2. **Parser behavior**: GP0 primitive, polyline, E1-E6 state, A0 upload and C0 setup remain correct after FIFO service.
+3. **Clock determinism**: one N-cycle advance equals irregular chunks totaling N cycles.
+4. **GPUSTAT**: command-ready and DMA request flags fall at full capacity and recover after draining.
+5. **DMA backpressure**: request/block, manual and linked-list pause/resume preserve accepted-word progress and completion/IRQ timing.
+6. **CPU backpressure**: a full FIFO stalls an aligned SW without changing PC or raising a bus exception; after GPU service, the same store is accepted exactly once.
+7. **Regression**: full host CTest suite passes with warnings enabled.
+8. **Target build**: KallistiOS/Dreamcast build and audio smoke test are validated separately from host tests.
 
-## Implementation order
+## Calibration and release criteria
 
-1. Extract the current GP0 parser body into a private consume routine without changing behavior; add characterization tests.
-2. Add the fixed-size FIFO and explicit enqueue/dequeue operations, initially tested directly.
-3. Add a cycle-service API and integrate it into the shared machine clock. **Done as a first deterministic development model; throughput calibration remains open.**
-4. **Partial**: request/block and unchopped manual RAM-to-GP0 DMA use FIFO-backed acceptance and resume after service. Next, add CPU MMIO pending-write/stall semantics, then chopped DMA and persistent linked-list pause/resume state.
-5. Derive GPUSTAT from FIFO occupancy and transfer state; add pause/resume and chunking regressions.
-6. Calibrate service throughput only after correctness is established; do not invent a throughput value to make tests pass.
-
-## Acceptance rule
-
-Do not call the FIFO complete until every producer (CPU and all DMA modes) uses the same bounded queue, GPUSTAT reflects real occupancy, cycle service drains it deterministically, and the complete host test suite passes. Real Dreamcast/Flycast timing remains a separate validation step.
-
-
-## Linked-list DMA resumable state
-
-The current linked-list endpoint is still synchronous and calls the immediate GP0 parser. Do not convert it by merely replacing `psx_gpu_gp0_write()` with `psx_gpu_gp0_enqueue()`: the current traversal keeps its packet cursor and recent-address loop guard on the C stack, so a yield would discard both.
-
-The FIFO-backed implementation must move traversal state into `PsxDmaController`:
-
-- active/waiting flags for the channel-2 linked-list transfer;
-- current packet-header address, payload address, next-header pointer, and payload words remaining;
-- cumulative payload and packet counts for the existing transfer limits;
-- the fixed-size recent-header ring and its insertion index, preserving the existing short-cycle detection across yields.
-
-A service window must read a header exactly once, enqueue payload words only while capacity is available, and advance the payload cursor only after successful enqueue. If the FIFO fills, it yields with the current unaccepted payload address intact. It must not read the next header until the current payload count reaches zero. The terminal pointer completes the DMA and raises DICR only after all payload words have been accepted; GPU execution of already accepted words may continue afterward in FIFO order.
-
-The bus must mark this channel as waiting when a window yields for capacity, then re-arbitrate it when GPU clock service frees FIFO space. Reset and a new CHCR start must clear the persistent traversal state. Invalid alignment, unreadable RAM, excessive packet count, and a detected loop remain hard transfer errors rather than back-pressure.
-
-### Linked-list test gates
-
-1. A single packet larger than FIFO capacity pauses mid-payload and resumes without rereading its header.
-2. A multi-packet chain pauses at the end of one payload and resumes by reading the next header exactly once.
-3. A packet with zero payload advances directly to its next header without consuming FIFO capacity.
-4. The terminal pointer completes only after all payload words have been accepted.
-5. A repeated header across a yield is still detected by the persistent recent-address ring.
-6. Reset or a new CHCR start clears the old cursor; no stale payload is emitted.
-7. FIFO order, payload counters, MADR visibility, and DICR completion are checked through bus-level integration tests.
+Do not call the FIFO cycle-accurate until throughput and command/rasterization costs have been calibrated. Do not call the GPU FIFO integration complete until chopped DMA and the documented sub-word CPU-store behavior are resolved. Host test success does not replace Flycast/CDI or physical Dreamcast testing.
