@@ -565,6 +565,18 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
     return true;
 }
 
+bool psx_bus_cpu_write32(PsxBus *bus, uint32_t address, uint32_t value)
+{
+    if (!bus || !bus->initialized) return false;
+    address = physical_address(address);
+    if (address == PSX_GPU_GP0_ADDR) {
+        /* Do not overwrite or execute a command early: a full FIFO applies
+         * backpressure to the issuing CPU instruction. */
+        return psx_gpu_gp0_enqueue(bus->gpu, value);
+    }
+    return psx_bus_write32(bus, address, value);
+}
+
 bool psx_bus_write32(PsxBus *bus, uint32_t address, uint32_t value)
 {
     if (!bus || !bus->initialized) return false;
