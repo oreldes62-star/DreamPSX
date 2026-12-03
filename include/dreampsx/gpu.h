@@ -7,6 +7,7 @@
 
 #define PSX_GPU_VRAM_WIDTH  1024u
 #define PSX_GPU_VRAM_HEIGHT 512u
+#define PSX_GPU_GP0_FIFO_CAPACITY 16u
 
 typedef struct {
     unsigned width;
@@ -64,7 +65,7 @@ typedef enum {
 typedef struct {
     uint16_t *vram;
     size_t vram_pixels;
-    uint32_t gp0_fifo[16];
+    uint32_t gp0_fifo[PSX_GPU_GP0_FIFO_CAPACITY];
     unsigned gp0_fifo_read;
     unsigned gp0_fifo_write;
     unsigned gp0_fifo_count;
