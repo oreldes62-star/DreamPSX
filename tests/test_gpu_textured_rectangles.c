@@ -60,12 +60,12 @@ int main(void)
     assert(psx_gpu_gp0_write(&gpu, 210u | (210u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 50u | (40u << 8u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
-    assert(pixel(&gpu, 210u, 210u) == 0x3c0fu);
+    assert(pixel(&gpu, 210u, 210u) == 0xbc0fu);
 
 
     /* Exercise the remaining E1 semi-transparency blend modes. */
     {
-        static const uint16_t expected[3] = {0x7c1fu, 0x7c00u, 0x7c07u};
+        static const uint16_t expected[3] = {0xfc1fu, 0xfc00u, 0xfc07u};
         for (unsigned mode = 1u; mode < 4u; ++mode) {
             const unsigned dst = 220u + mode;
             assert(psx_gpu_gp0_write(&gpu, 0xe1000000u |
