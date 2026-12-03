@@ -694,8 +694,8 @@ int main(void)
                                dma.dpcr | (1u << 11u)));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0x800u));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u,
-                               (1u << 16u) | 2u));
-        /* One pixel supplies one packed GPUREAD word; the second is absent. */
+                               (2u << 16u) | 1u));
+        /* Two one-word blocks are requested; only the first has data. */
         assert(!psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
                                 (1u << 24u) | (1u << 9u)));
         assert(psx_dma_request_words_transferred(&dma) == 1u);
