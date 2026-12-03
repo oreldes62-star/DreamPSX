@@ -356,6 +356,13 @@ int main(void)
     assert(psx_bus_write32(&machine.bus, 0x1f8010a0u, 0x00000700u));
     assert(psx_bus_write32(&machine.bus, 0x1f8010a4u, 0x00020003u));
     assert(psx_bus_write32(&machine.bus, 0x1f8010a8u, 0x01000201u));
+    /* This unit test drives bus MMIO directly rather than advancing the
+     * machine clock, so service the accepted GP0 FIFO words explicitly. */
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&machine.gpu, 16u, &serviced));
+        assert(serviced == 6u);
+    }
     assert(psx_gpu_vram_read(&machine.gpu, 40u, 0u, &half));
     assert(half == 0x03e0u);
     assert(psx_gpu_vram_read(&machine.gpu, 48u, 0u, &half));
