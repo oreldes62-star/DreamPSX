@@ -197,6 +197,24 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 724u, 120u, &pixel));
     assert(pixel == 0x7c00u);
 
+    /* GP0(48h) draws a variable-length flat polyline until its end marker. */
+    assert(psx_gpu_gp0_write(&gpu, 0x4800ff00u)); /* Green polyline. */
+    assert(psx_gpu_gp0_write(&gpu, 730u | (130u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 734u | (130u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 734u | (134u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x50005000u));
+    assert(psx_gpu_vram_read(&gpu, 732u, 130u, &pixel));
+    assert(pixel == 0x03e0u);
+    assert(psx_gpu_vram_read(&gpu, 734u, 132u, &pixel));
+    assert(pixel == 0x03e0u);
+    assert(psx_gpu_vram_read(&gpu, 735u, 133u, &pixel));
+    assert(pixel == 0u);
+    /* The end marker restores normal command decoding immediately. */
+    assert(psx_gpu_gp0_write(&gpu, 0x680000ffu));
+    assert(psx_gpu_gp0_write(&gpu, 740u | (130u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 740u, 130u, &pixel));
+    assert(pixel == 0x001fu);
+
     /* GP0 30h interpolates the three vertex colors across a triangle. */
     assert(psx_gpu_gp0_write(&gpu, 0x300000ffu)); /* Vertex 0 red. */
     assert(psx_gpu_gp0_write(&gpu, 400u | (400u << 16u)));
