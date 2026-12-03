@@ -337,6 +337,8 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
                     if (!psx_gpu_gp0_service(&machine->gpu, service_words,
                                              &serviced))
                         return false;
+                    psx_irq_set_line(&machine->irq, 1u,
+                                     psx_gpu_irq_output(&machine->gpu));
                 }
             }
             const uint64_t dot_accumulated =
