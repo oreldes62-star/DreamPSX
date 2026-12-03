@@ -103,9 +103,9 @@ static void test_uv_interpolation(void)
     assert(psx_gpu_gp0_write(&gpu, 0x25000000u));
     assert(psx_gpu_gp0_write(&gpu, 200u | (200u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
-    assert(psx_gpu_gp0_write(&gpu, 208u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 204u | (200u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 5u | (1u << 8u) | (0x100u << 16u)));
-    assert(psx_gpu_gp0_write(&gpu, 200u | (208u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 200u | (204u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (5u << 8u)));
 
     /* At pixel center (201.5,201.5), barycentric UV rounds down to (2,2). */
