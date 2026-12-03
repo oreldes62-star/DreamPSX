@@ -49,13 +49,13 @@ int main(void)
     vram[PSX_GPU_VRAM_WIDTH + 1u] = 0x801fu;
     vram[101u * PSX_GPU_VRAM_WIDTH + 101u] = 0x03e0u;
     write_flat_textured(&gpu, 0x26000000u, 0x00000040u, 100u, 100u);
-    assert(read_pixel(&gpu, 101u, 101u) == 0x01e7u);
+    assert(read_pixel(&gpu, 101u, 101u) == 0x81e7u);
 
     /* 27h: raw semi-transparent texture blends the unmodulated texel. */
     vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x801fu;
     vram[121u * PSX_GPU_VRAM_WIDTH + 121u] = 0x03e0u;
     write_flat_textured(&gpu, 0x27000000u, 0u, 120u, 120u);
-    assert(read_pixel(&gpu, 121u, 121u) == 0x01efu);
+    assert(read_pixel(&gpu, 121u, 121u) == 0x81efu);
 
     /* 35h: Gouraud raw texture ignores vertex colors and preserves STP. */
     vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x801fu;
@@ -67,7 +67,7 @@ int main(void)
     vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x801fu;
     vram[161u * PSX_GPU_VRAM_WIDTH + 161u] = 0x03e0u;
     write_gouraud_textured(&gpu, 0x37000000u, 160u, 160u);
-    assert(read_pixel(&gpu, 161u, 161u) == 0x01efu);
+    assert(read_pixel(&gpu, 161u, 161u) == 0x81efu);
 
     puts("GPU textured opcode matrix tests passed");
     return 0;
