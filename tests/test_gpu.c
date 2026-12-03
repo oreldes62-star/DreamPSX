@@ -185,6 +185,18 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 706u, 106u, &pixel));
     assert(pixel == 0u);
 
+    /* GP0 50h interpolates RGB between the endpoints of a line. */
+    assert(psx_gpu_gp0_write(&gpu, 0x500000ffu)); /* Red start. */
+    assert(psx_gpu_gp0_write(&gpu, 720u | (120u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x00ff0000u)); /* Blue end. */
+    assert(psx_gpu_gp0_write(&gpu, 724u | (120u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 720u, 120u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(psx_gpu_vram_read(&gpu, 722u, 120u, &pixel));
+    assert(pixel == 0x3c0fu);
+    assert(psx_gpu_vram_read(&gpu, 724u, 120u, &pixel));
+    assert(pixel == 0x7c00u);
+
     /* GP0 30h interpolates the three vertex colors across a triangle. */
     assert(psx_gpu_gp0_write(&gpu, 0x300000ffu)); /* Vertex 0 red. */
     assert(psx_gpu_gp0_write(&gpu, 400u | (400u << 16u)));
