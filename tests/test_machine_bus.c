@@ -890,13 +890,24 @@ int main(void)
     assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x48u,
                            0x11000201u));
     assert(psx_spu_fifo_count(&machine.spu) == PSX_SPU_FIFO_CAPACITY);
+    {
+        uint16_t status;
+        size_t serviced = 0u;
+        /* The SPU consumes the full DMA FIFO block independently of DMA.
+         * Its IRQA hit is then observed by the next bus register access. */
+        assert(psx_spu_fifo_service_block(&machine.spu, &serviced));
+        assert(serviced == PSX_SPU_FIFO_BLOCK_WORDS);
+        assert(psx_bus_read16(&machine.bus, PSX_SPU_BASE_ADDR +
+                              PSX_SPU_STATUS_OFFSET, &status));
+        assert((psx_irq_read_stat(&machine.irq) & (1u << 9u)) != 0u);
+        assert((machine.irq.source_level & (1u << 9u)) == 0u);
+        assert(psx_bus_write16(&machine.bus, PSX_IRQ_STAT_ADDR,
+                               (uint16_t)~(1u << 9u)));
+        assert((psx_irq_read_stat(&machine.irq) & (1u << 9u)) == 0u);
+    }
     assert(psx_bus_advance_dma_cycles(
         &machine.bus, PSX_DMA_SPU_REQUEST_RETRY_CYCLES));
-    assert((psx_irq_read_stat(&machine.irq) & (1u << 9u)) != 0u);
-    assert((machine.irq.source_level & (1u << 9u)) == 0u);
-    assert(psx_bus_write16(&machine.bus, PSX_IRQ_STAT_ADDR,
-                           (uint16_t)~(1u << 9u)));
-    assert((psx_irq_read_stat(&machine.irq) & (1u << 9u)) == 0u);
+    assert((machine.dma.channel[4].chcr & (1u << 24u)) == 0u);
     assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
                            PSX_SPU_CONTROL_OFFSET, 0u));
 
