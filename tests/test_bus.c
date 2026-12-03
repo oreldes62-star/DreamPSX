@@ -890,6 +890,47 @@ int main(void)
         assert(value == 0u);
     }
 
+    /* GPU request mode is serviced in 16-word bus windows and resumes
+     * only after its endpoint re-request delay has elapsed. */
+    {
+        PsxDmaController dma = {0};
+        uint32_t value = 0u;
+
+        assert(psx_dma_init(&dma));
+        psx_bus_attach_dma(&bus, &dma);
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        for (uint32_t i = 0u; i < 20u; ++i)
+            assert(psx_bus_write32(&bus, 0xc00u + i * 4u,
+                                   0x10000000u + i));
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 11u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0xc00u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u, 20u));
+        assert(!psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
+                                (1u << 24u) | (1u << 9u) | 1u));
+        assert(psx_dma_request_words_transferred(&dma) == 0u);
+
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0xa0000000u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 600u | (120u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 40u | (1u << 16u)));
+        assert(psx_dma_request_words_transferred(&dma) == 16u);
+        assert(psx_dma_read32(&dma, PSX_DMA_BASE_ADDR + 0x20u, &value));
+        assert(value == 0xc40u);
+        assert(psx_dma_read32(&dma, PSX_DMA_BASE_ADDR + 0x24u, &value));
+        assert(value == 0x00010004u);
+
+        assert(psx_bus_advance_dma_cycles(&bus,
+                                          PSX_DMA_GPU_REQUEST_RETRY_CYCLES - 1u));
+        assert(psx_dma_request_words_transferred(&dma) == 16u);
+        assert(psx_bus_advance_dma_cycles(&bus, 1u));
+        assert(psx_dma_request_words_transferred(&dma) == 20u);
+        assert(psx_dma_read32(&dma, PSX_DMA_BASE_ADDR + 0x24u, &value));
+        assert(value == 0u);
+        assert(psx_dma_read32(&dma, PSX_DMA_BASE_ADDR + 0x28u, &value));
+        assert((value & (1u << 24u)) == 0u);
+        psx_bus_attach_dma(&bus, NULL);
+    }
+
     puts("bus tests passed");
     return 0;
 }
