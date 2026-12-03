@@ -756,6 +756,71 @@ static void write_transfer_pixel(PsxGpu *gpu, uint16_t pixel)
         gpu->transfer_mode = PSX_GPU_TRANSFER_IDLE;
 }
 
+static void execute_vram_copy(PsxGpu *gpu)
+{
+    const uint32_t source = gpu->parameters[0];
+    const uint32_t destination = gpu->parameters[1];
+    const uint32_t size = gpu->parameters[2];
+    const unsigned source_x = source & 0x3ffu;
+    const unsigned source_y = (source >> 16u) & 0x1ffu;
+    const unsigned destination_x = destination & 0x3ffu;
+    const unsigned destination_y = (destination >> 16u) & 0x1ffu;
+    const unsigned width = transfer_extent(size, 0x3ffu,
+                                           PSX_GPU_VRAM_WIDTH);
+    const unsigned height = transfer_extent(size >> 16u, 0x1ffu,
+                                            PSX_GPU_VRAM_HEIGHT);
+    uint16_t row[PSX_GPU_VRAM_WIDTH];
+    unsigned row_step = 1u;
+    unsigned row_index = 0u;
+
+    /* Preserve source rows when the destination begins inside the source
+     * rectangle below it, including rectangles that wrap at VRAM's edge. */
+    {
+        const unsigned vertical_offset =
+            (destination_y + PSX_GPU_VRAM_HEIGHT - source_y) %
+            PSX_GPU_VRAM_HEIGHT;
+        if (vertical_offset != 0u && vertical_offset < height) {
+            row_step = 0u;
+            row_index = height - 1u;
+        }
+    }
+
+    for (unsigned row_count = 0u; row_count < height; ++row_count) {
+        const unsigned source_row =
+            (source_y + row_index) % PSX_GPU_VRAM_HEIGHT;
+        const unsigned destination_row =
+            (destination_y + row_index) % PSX_GPU_VRAM_HEIGHT;
+
+        for (unsigned column = 0u; column < width; ++column) {
+            const unsigned source_column =
+                (source_x + column) % PSX_GPU_VRAM_WIDTH;
+            row[column] = gpu->vram[source_row * PSX_GPU_VRAM_WIDTH +
+                                     source_column];
+        }
+
+        for (unsigned column = 0u; column < width; ++column) {
+            const unsigned destination_column =
+                (destination_x + column) % PSX_GPU_VRAM_WIDTH;
+            const size_t index =
+                (size_t)destination_row * PSX_GPU_VRAM_WIDTH +
+                destination_column;
+            const uint16_t background = gpu->vram[index];
+            uint16_t pixel = row[column];
+
+            if (gpu->check_mask_bit && (background & 0x8000u) != 0u)
+                continue;
+            if (gpu->force_mask_bit)
+                pixel |= 0x8000u;
+            gpu->vram[index] = pixel;
+        }
+
+        if (row_step != 0u)
+            ++row_index;
+        else if (row_count + 1u < height)
+            --row_index;
+    }
+}
+
 bool psx_gpu_init(PsxGpu *gpu, uint16_t *vram, size_t vram_pixels)
 {
     if (!gpu || !vram ||
@@ -928,6 +993,8 @@ bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value)
                 execute_textured_rectangle(
                     gpu, 16u, 16u, (opcode & 1u) == 0u,
                     (opcode & 2u) != 0u);
+            else if (opcode == 0x80u)
+                execute_vram_copy(gpu);
             else if (opcode == 0xa0u)
                 begin_image_transfer(gpu, PSX_GPU_TRANSFER_CPU_TO_VRAM);
             else if (opcode == 0xc0u)
@@ -1068,6 +1135,10 @@ bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value)
         gpu->parameter_count = 0u;
         break;
     case 0x02u: /* Fill rectangle */
+    case 0x80u: /* Copy rectangle from VRAM to VRAM */
+        gpu->parameter_expected = 3u;
+        gpu->parameter_count = 0u;
+        break;
     case 0xa0u: /* Copy image from CPU to VRAM */
     case 0xc0u: /* Copy image from VRAM to CPU */
         gpu->parameter_expected = 2u;
