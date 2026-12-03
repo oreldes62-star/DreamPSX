@@ -541,7 +541,11 @@ bool psx_bus_write32(PsxBus *bus, uint32_t address, uint32_t value)
                              psx_gpu_irq_output(bus->gpu));
             /* GP0 can make a stalled request-mode DMA endpoint ready:
              * notably the final parameters of VRAM->CPU (C0h) readback. */
-            if (bus->dma) (void)bus_try_dma(bus);
+            if (bus->dma) {
+                (void)bus_try_dma(bus);
+                psx_irq_set_line(bus->irq, 3u,
+                                 psx_dma_irq_output(bus->dma));
+            }
         }
         return ok;
     }
@@ -551,8 +555,11 @@ bool psx_bus_write32(PsxBus *bus, uint32_t address, uint32_t value)
             psx_irq_set_line(bus->irq, 1u, psx_gpu_irq_output(bus->gpu));
             /* Only GP1(04h) changes the GPU DMA direction. Avoid
              * retrying a stalled channel for unrelated display commands. */
-            if (bus->dma && (value >> 24u) == 0x04u)
+            if (bus->dma && (value >> 24u) == 0x04u) {
                 (void)bus_try_dma(bus);
+                psx_irq_set_line(bus->irq, 3u,
+                                 psx_dma_irq_output(bus->dma));
+            }
         }
         return ok;
     }
