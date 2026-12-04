@@ -1754,6 +1754,34 @@ int main(void)
     assert(gpu.texture_cache_block[4u] == 1u);
     assert(gpu.texture_cache_data[4u][0] == 0x0002u);
 
+    /* The texture-page Y origin is part of the cache key too. Switching
+     * from page Y=0 to page Y=256 must reload the same U/V entry. */
+    assert(psx_gpu_gp1_write(&gpu, 0x01000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0xe1000000u)); /* 4bpp, page Y=0. */
+    vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0001u;
+    vram[257u * PSX_GPU_VRAM_WIDTH] = 0x0002u;
+    vram[5u * PSX_GPU_VRAM_WIDTH + 81u] = 0x001fu;
+    vram[5u * PSX_GPU_VRAM_WIDTH + 82u] = 0x03e0u;
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 918u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu,
+        0u | (1u << 8u) | ((5u | (5u << 6u)) << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 918u, 200u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(gpu.texture_cache_page_y[4u] == 0u);
+
+    assert(psx_gpu_gp0_write(&gpu, 0xe1000010u)); /* Same page X, Y=256. */
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 919u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu,
+        0u | (1u << 8u) | ((5u | (5u << 6u)) << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 919u, 200u, &pixel));
+    assert(pixel == 0x03e0u);
+    assert(gpu.texture_cache_page_y[4u] == 256u);
+    assert(gpu.texture_cache_data[4u][0] == 0x0002u);
+
     assert(gpu.texture_cache_hits > 0u);
     assert(gpu.texture_cache_misses > 0u);
     puts("GPU tests passed");
