@@ -1114,6 +1114,7 @@ int main(void)
         uint16_t pixel1 = 0u;
         uint16_t pixel2 = 0u;
         uint16_t pixel3 = 0u;
+        size_t serviced = 0u;
 
         assert(psx_dma_init(&dma));
         psx_bus_attach_dma(&bus, &dma);
@@ -1135,6 +1136,11 @@ int main(void)
                                (1u << 8u) | (1u << 16u) | 1u));
         assert(dma.chopping_in_progress);
         assert(psx_dma_data_words_transferred(&dma) == 2u);
+        /* Chopped RAM-to-GP0 now stages the burst; GPU execution is
+         * asynchronous and must be serviced before checking rendered VRAM. */
+        assert(psx_gpu_gp0_pending(&gpu) == 2u);
+        assert(psx_gpu_gp0_service(&gpu, 2u, &serviced));
+        assert(serviced == 2u);
         assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x20u, &value));
         assert(value == 0x1008u);
         assert(psx_bus_read32(&bus, PSX_DMA_BASE_ADDR + 0x24u, &value));
@@ -1152,6 +1158,9 @@ int main(void)
         /* Enough shared-clock cycles to pass the CPU window and finish. */
         assert(psx_bus_advance_dma_cycles(&bus, 1000u));
         assert(!dma.chopping_in_progress);
+        assert(psx_gpu_gp0_pending(&gpu) == 2u);
+        assert(psx_gpu_gp0_service(&gpu, 2u, &serviced));
+        assert(serviced == 2u);
         assert(psx_dma_data_words_transferred(&dma) == 4u);
         assert(psx_dma_manual_words_transferred(&dma) == 4u);
         assert(psx_gpu_vram_read(&gpu, 84u, 120u, &pixel0));
