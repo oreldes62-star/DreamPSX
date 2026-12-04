@@ -321,6 +321,14 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
             machine->gpu_clock_phase =
                 (uint32_t)(gpu_accumulated % line_period);
 
+            /* Deferred raster work advances in PS1 master-clock units.
+             * The fill side effect is committed only when its estimated
+             * operation time expires; FIFO parsing remains blocked meanwhile.
+             */
+            if (!psx_gpu_advance_cycles_x100(&machine->gpu,
+                                              (uint64_t)step * 100u))
+                return false;
+
             /* Initial GP0 FIFO service model: one accepted word per two GPU
              * clocks. This is a deterministic ingress cadence, not a claim
              * that rasterization itself completes in two clocks. Keep the
