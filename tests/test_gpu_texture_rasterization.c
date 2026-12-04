@@ -47,6 +47,7 @@ static void test_blend_modes(void)
     }
 
     /* An STP-clear texel must replace the destination, not blend with it. */
+    assert(psx_gpu_gp0_write(&gpu, 0x01000000u));
     vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x001fu;
     vram[151u * PSX_GPU_VRAM_WIDTH + 151u] = 0x03e0u;
     draw_raw_semitransparent(&gpu, 150u, 150u, 0u);
