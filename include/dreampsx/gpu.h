@@ -74,6 +74,7 @@ typedef struct {
     bool gp0_copy_busy;
     bool gp0_rectangle_busy;
     bool gp0_triangle_busy;
+    bool gp0_gouraud_triangle_busy;
     uint64_t gp0_busy_cycles_x100;
     uint32_t gp0_fill_command;
     uint32_t gp0_fill_xy;
@@ -87,6 +88,8 @@ typedef struct {
     unsigned gp0_rectangle_height;
     uint32_t gp0_triangle_command;
     uint32_t gp0_triangle_xy[3];
+    uint32_t gp0_gouraud_triangle_command;
+    uint32_t gp0_gouraud_triangle_parameters[5];
     uint32_t status;
     unsigned dma_direction;
     uint32_t command;
@@ -149,6 +152,8 @@ uint64_t psx_gpu_estimate_flat_rectangle_cycles_x100(
     const PsxGpu *gpu, uint32_t xy, unsigned width, unsigned height);
 /* Estimated flat triangle cost using the rasterizer's exact pixel coverage. */
 uint64_t psx_gpu_estimate_flat_triangle_cycles_x100(const PsxGpu *gpu);
+/* Estimated Gouraud GP0(30h) triangle cost using exact pixel coverage. */
+uint64_t psx_gpu_estimate_gouraud_triangle_cycles_x100(const PsxGpu *gpu);
 bool psx_gpu_gp1_write(PsxGpu *gpu, uint32_t value);
 bool psx_gpu_read_data(PsxGpu *gpu, uint32_t *value);
 bool psx_gpu_read_status(const PsxGpu *gpu, uint32_t *value);
