@@ -124,6 +124,9 @@ uint64_t psx_gpu_estimate_fill_cycles_x100(unsigned x, unsigned y,
 /* Estimated GP0(80h) VRAM-copy cost in hundredths of master-clock cycles. */
 uint64_t psx_gpu_estimate_vram_copy_cycles_x100(unsigned encoded_width,
                                                 unsigned encoded_height);
+/* Estimated flat GP0 rectangle cost, clipped using the GPU draw area. */
+uint64_t psx_gpu_estimate_flat_rectangle_cycles_x100(
+    const PsxGpu *gpu, uint32_t xy, unsigned width, unsigned height);
 bool psx_gpu_gp1_write(PsxGpu *gpu, uint32_t value);
 bool psx_gpu_read_data(PsxGpu *gpu, uint32_t *value);
 bool psx_gpu_read_status(const PsxGpu *gpu, uint32_t *value);
