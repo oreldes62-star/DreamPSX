@@ -109,6 +109,8 @@ These are a v2/SCPH-5501 baseline, not universal constants for every PS1 GPU rev
 
 Implemented first timing primitive: `psx_gpu_estimate_fill_cycles_x100()` calculates GP0(02h) cost in hundredths of master-clock cycles, preserves the 0.08-cycle pixel coefficient, applies the fill's 16-pixel width alignment, and clips the estimated pixel count at the VRAM right/bottom edges. This is a pure estimator only: it does not yet delay VRAM writes or change GPUSTAT. Runtime busy scheduling and deferred side effects remain the next integration gate.
 
+The second pure timing primitive, `psx_gpu_estimate_vram_copy_cycles_x100()`, models GP0(80h) using the v2 reference coefficients (50 setup, 21 per row, 1.26 per pixel). Unlike fill, VRAM copy wraps around the 1024x512 VRAM edges; encoded zero width and height therefore represent full 1024-pixel and 512-row extents. It still does not defer the copy or alter GPUSTAT.
+
 Implementation order:
 1. Introduce a GPU busy-cycle accumulator in the machine's master-clock domain, independent of FIFO occupancy.
 2. Keep accepting words while the hardware FIFO has room, but prevent command execution from advancing while a prior rendering operation remains busy.
