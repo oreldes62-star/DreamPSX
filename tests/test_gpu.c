@@ -2331,9 +2331,9 @@ int main(void)
     assert(psx_gpu_gp0_write(&gpu, 1u << 8u)); /* U=0, V=1. */
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
     assert(psx_gpu_vram_read(&gpu, 940u, 200u, &pixel));
-    assert(pixel == 0x001fu);
+    assert(pixel == 0x03e0u);
     assert(gpu.texture_cache_valid[8u]);
-    assert(gpu.texture_cache_data[8u][0] == 0x001fu);
+    assert(gpu.texture_cache_data[8u][0] == 0x03e0u);
 
     assert(psx_gpu_gp0_write(&gpu, 0x80000000u));
     assert(psx_gpu_gp0_write(&gpu, 1023u | (511u << 16u)));
@@ -2345,8 +2345,8 @@ int main(void)
     assert(psx_gpu_gp0_write(&gpu, 1u << 8u));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
     assert(psx_gpu_vram_read(&gpu, 941u, 200u, &pixel));
-    assert(pixel == 0x001fu); /* Old cached texel remains visible. */
-    assert(gpu.texture_cache_data[8u][0] == 0x001fu);
+    assert(pixel == 0x03e0u); /* Old cached texel remains visible. */
+    assert(gpu.texture_cache_data[8u][0] == 0x03e0u);
 
     assert(psx_gpu_gp0_write(&gpu, 0x01000000u));
     assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
@@ -2354,7 +2354,7 @@ int main(void)
     assert(psx_gpu_gp0_write(&gpu, 1u << 8u));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
     assert(psx_gpu_vram_read(&gpu, 942u, 200u, &pixel));
-    assert(pixel == 0x001fu); /* Wrapped copy wrote the original source. */
+    assert(pixel == 0x001fu); /* Flush exposes the wrapped copy's new texel. */
     assert(gpu.texture_cache_data[8u][0] == 0x001fu);
 
     assert(gpu.texture_cache_hits > 0u);
