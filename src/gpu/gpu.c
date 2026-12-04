@@ -486,41 +486,88 @@ static void invalidate_clut_cache(PsxGpu *gpu)
     gpu->clut_cache_entries = 0u;
 }
 
+static void invalidate_texture_cache(PsxGpu *gpu)
+{
+    memset(gpu->texture_cache_valid, 0, sizeof(gpu->texture_cache_valid));
+}
+
+/* The 2 KiB cache has 256 eight-byte entries. The entry number is shared
+ * between texture blocks; a per-entry block tag decides whether it hits. */
+static uint16_t sample_texture_cache(PsxGpu *gpu, unsigned page_x,
+                                     unsigned page_y, unsigned depth,
+                                     unsigned u, unsigned v)
+{
+    unsigned block;
+    unsigned entry;
+    unsigned word_x;
+    unsigned local_x;
+
+    if (depth == 0u) {
+        block = (v >> 6u) * 4u + (u >> 6u);
+        entry = (v & 63u) * 4u + ((u & 63u) >> 4u);
+        word_x = page_x + ((u & ~15u) >> 2u);
+        local_x = u & 15u;
+    } else if (depth == 1u) {
+        block = (v >> 5u) * 4u + (u >> 6u);
+        entry = (v & 31u) * 8u + ((u & 63u) >> 3u);
+        word_x = page_x + ((u & ~7u) >> 1u);
+        local_x = u & 7u;
+    } else {
+        block = (v >> 5u) * 8u + (u >> 5u);
+        entry = (v & 31u) * 8u + ((u & 31u) >> 2u);
+        word_x = page_x + (u & ~3u);
+        local_x = u & 3u;
+    }
+
+    if (!gpu->texture_cache_valid[entry] ||
+        gpu->texture_cache_block[entry] != block ||
+        gpu->texture_cache_depth[entry] != depth) {
+        const unsigned row = (page_y + v) % PSX_GPU_VRAM_HEIGHT;
+        const unsigned base_x = word_x % PSX_GPU_VRAM_WIDTH;
+        for (unsigned i = 0u; i < 4u; ++i) {
+            gpu->texture_cache_data[entry][i] =
+                gpu->vram[(size_t)row * PSX_GPU_VRAM_WIDTH +
+                          ((base_x + i) % PSX_GPU_VRAM_WIDTH)];
+        }
+        gpu->texture_cache_block[entry] = (uint16_t)block;
+        gpu->texture_cache_depth[entry] = (uint8_t)depth;
+        gpu->texture_cache_valid[entry] = true;
+    }
+
+    if (depth == 0u) {
+        const unsigned shift = (local_x & 3u) * 4u;
+        return (uint16_t)((gpu->texture_cache_data[entry][local_x >> 2u]
+                           >> shift) & 0x0fu);
+    }
+    if (depth == 1u) {
+        const unsigned shift = (local_x & 1u) * 8u;
+        return (uint16_t)((gpu->texture_cache_data[entry][local_x >> 1u]
+                           >> shift) & 0xffu);
+    }
+    return gpu->texture_cache_data[entry][local_x];
+}
+
 static uint16_t sample_texture(PsxGpu *gpu, unsigned page_x,
                                unsigned page_y, unsigned depth,
                                unsigned u, unsigned v, unsigned clut)
 {
-    unsigned packed_x;
-    unsigned shift;
-    uint16_t packed;
     unsigned index;
     unsigned clut_x;
     unsigned clut_y;
     unsigned clut_index;
     unsigned clut_entries;
 
-    if (depth == 2u) {
-        return gpu->vram[((page_y + v) % PSX_GPU_VRAM_HEIGHT) *
-                         PSX_GPU_VRAM_WIDTH +
-                         ((page_x + u) % PSX_GPU_VRAM_WIDTH)];
-    }
+    if (depth == 2u)
+        return sample_texture_cache(gpu, page_x, page_y, depth, u, v);
 
-    if (depth == 0u) {
-        packed_x = page_x + (u >> 2u);
-        shift = (u & 3u) * 4u;
+    if (depth == 0u)
         clut_entries = 16u;
-    } else if (depth == 1u) {
-        packed_x = page_x + (u >> 1u);
-        shift = (u & 1u) * 8u;
+    else if (depth == 1u)
         clut_entries = 256u;
-    } else {
+    else
         return 0u;
-    }
 
-    packed = gpu->vram[((page_y + v) % PSX_GPU_VRAM_HEIGHT) *
-                       PSX_GPU_VRAM_WIDTH +
-                       (packed_x % PSX_GPU_VRAM_WIDTH)];
-    index = (packed >> shift) & (depth == 0u ? 0x0fu : 0xffu);
+    index = sample_texture_cache(gpu, page_x, page_y, depth, u, v);
     clut_index = clut & 0x7fffu;
     clut_x = (clut & 0x3fu) * 16u;
     clut_y = (clut >> 6u) & 0x1ffu;
@@ -1129,6 +1176,7 @@ void psx_gpu_reset(PsxGpu *gpu)
     gpu->gp0_fifo_write = 0u;
     gpu->gp0_fifo_count = 0u;
     invalidate_clut_cache(gpu);
+    invalidate_texture_cache(gpu);
     gpu->gp0_fill_busy = false;
     gpu->gp0_copy_busy = false;
     gpu->gp0_rectangle_busy = false;
@@ -1452,6 +1500,7 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
     switch (value >> 24u) {
     case 0x01u: /* GP0(01h): clear texture and CLUT caches. */
         invalidate_clut_cache(gpu);
+        invalidate_texture_cache(gpu);
         break;
     case 0x1fu: /* GP0(1Fh): request GPU interrupt (IRQ1). */
         gpu->status |= 1u << 24u;
