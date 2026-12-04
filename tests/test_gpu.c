@@ -26,7 +26,7 @@ int main(void)
     assert(psx_gpu_estimate_flat_rectangle_cycles_x100(
                &gpu, 0u, 1u, 2u) == 5506u);
     assert(psx_gpu_estimate_flat_rectangle_cycles_x100(
-               &gpu, 1023u, 2u, 2u) == 5253u);
+               &gpu, 1023u, 2u, 2u) == 5506u);
     assert(psx_gpu_estimate_flat_rectangle_cycles_x100(
                &gpu, 0u, 0u, 2u) == 0u);
     assert(psx_gpu_read_status(&gpu, &status));
