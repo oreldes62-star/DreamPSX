@@ -1606,6 +1606,23 @@ int main(void)
     assert(gpu.texture_cache_depth[8u] == 1u);
     assert(gpu.texture_cache_data[8u][0] == 0x0100u);
 
+    /* Changing the 8bpp texture page must not reuse the previous page's
+     * cached words, even when U/V map to the same cache entry. */
+    assert(psx_gpu_gp1_write(&gpu, 0x01000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0xe1000081u)); /* 8bpp page X=64. */
+    vram[1u * PSX_GPU_VRAM_WIDTH + 64u] = 0x0200u;
+    vram[5u * PSX_GPU_VRAM_WIDTH + 82u] = 0x001fu; /* CLUT entry 2. */
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 911u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu,
+        1u | (1u << 8u) | ((5u | (5u << 6u)) << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 911u, 200u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(gpu.texture_cache_valid[8u]);
+    assert(gpu.texture_cache_page_x[8u] == 64u);
+    assert(gpu.texture_cache_data[8u][0] == 0x0200u);
+
     assert(gpu.texture_cache_hits > 0u);
     assert(gpu.texture_cache_misses > 0u);
     puts("GPU tests passed");
