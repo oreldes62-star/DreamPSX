@@ -93,6 +93,10 @@ typedef struct {
     uint32_t gp0_gouraud_triangle_parameters[5];
     uint32_t gp0_textured_triangle_command;
     uint32_t gp0_textured_triangle_parameters[8];
+    uint16_t clut_cache[256];
+    unsigned clut_cache_index;
+    unsigned clut_cache_entries;
+    bool clut_cache_valid;
     uint32_t status;
     unsigned dma_direction;
     uint32_t command;
