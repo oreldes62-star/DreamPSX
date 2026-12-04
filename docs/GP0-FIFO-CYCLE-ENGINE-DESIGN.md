@@ -19,7 +19,7 @@ Still open:
 - Full CDI/Flycast execution and physical Dreamcast validation remain separate milestones.
 
 Latest verified host validation:
-- GitHub Actions run 47282907381 built the host targets and passed all 51 CTest cases (100%, 0 failures).
+- GitHub Actions run 47283348536 built the host targets and passed all 51 CTest cases (100%, 0 failures).
 - GitHub Actions run 47282548881 passed the KallistiOS/Dreamcast audio smoke build on the deferred-fill implementation; this is not a complete bootable CDI validation.
 - The separate KallistiOS/Dreamcast audio smoke-build workflow has passed; this is not a complete bootable CDI validation.
 
@@ -32,7 +32,7 @@ Latest verified host validation:
 - `psx_bus_write32()` remains the direct bus/device API and retains immediate GP0 behavior for compatibility with existing direct tests and non-CPU callers.
 - Request/block, unchopped manual and linked-list channel-2 DMA use FIFO-backed acceptance windows. A word cursor advances only after successful enqueue.
 - Chopped RAM-to-GP0 DMA uses FIFO-backed burst staging and a persistent partial-burst cursor. The bus waits for complete burst acceptance before starting its modeled DMA window; completion and IRQ are deferred until that window and the write-buffer flush finish. This timing remains an approximation, not cycle-accurate hardware timing.
-- `psx_machine_advance_system_cycles()` converts master cycles to GPU clocks, services queued words, and refreshes the GPU IRQ line after execution.
+- `psx_machine_advance_system_cycles()` converts master cycles to GPU clocks, services queued words, and refreshes the GPU IRQ line after execution. While GP0 words are queued, it refines the scheduler to one PS1 master cycle per iteration so FIFO service edges and deferred raster busy time do not bunch at the end of a large caller slice.
 
 ## Required separation
 
@@ -119,7 +119,7 @@ Implementation order:
 2. FIFO ingress remains separate: words may continue to be accepted while slots are free, but parser execution stops while the fill is busy.
 3. **Implemented first side-effect deferral:** the fill descriptor is captured at command completion and VRAM is updated atomically only when its countdown expires. Direct legacy `psx_gpu_gp0_write()` remains immediate for compatibility; the staged machine FIFO is the timed path.
 4. Next: defer GP0(80h) VRAM copy, then add flat rectangle and triangle execution timing/coverage. Do not infer raster cost from bounding-box area when actual coverage is needed.
-5. Extend reference-based tests for GPUSTAT bit 26/28 transitions, FIFO accumulation during rendering, fractional timing and whole-vs-sliced machine scheduler advances. Current fill tests cover the fractional 16.28-cycle boundary and FIFO pause/resume; a dedicated machine-level chunking regression is still outstanding.
+5. Extend reference-based tests for GPUSTAT bit 26/28 transitions, FIFO accumulation during rendering, fractional timing and whole-vs-sliced machine scheduler advances. Current fill tests cover the fractional 16.28-cycle boundary, FIFO pause/resume, and whole-versus-irregularly-sliced machine advances with identical VRAM and parser state.
 
 ## Calibration and release criteria
 
