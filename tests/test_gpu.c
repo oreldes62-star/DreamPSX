@@ -1950,6 +1950,7 @@ int main(void)
     assert(psx_gpu_gp0_write(&gpu, 4u | (0u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 0u | (4u << 16u)));
     assert(vram[1u * PSX_GPU_VRAM_WIDTH + 1u] == 0x83e0u);
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000000u)); /* Clear forced mask for sampling. */
     assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
     assert(psx_gpu_gp0_write(&gpu, 951u | (200u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
