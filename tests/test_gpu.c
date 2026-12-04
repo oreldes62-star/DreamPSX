@@ -2126,6 +2126,92 @@ int main(void)
     assert(pixel == 0x03e0u);
     assert(psx_gpu_gp0_pending(&gpu) == 0u);
 
+    /* A CPU-to-VRAM image upload queued behind a busy primitive must not
+     * consume its payload early or overwrite VRAM before the draw completes. */
+    vram[300u * PSX_GPU_VRAM_WIDTH + 300u] = 0x001fu;
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x200000ffu));
+    assert(psx_gpu_gp0_enqueue(&gpu, 200u | (200u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 204u | (200u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 200u | (204u << 16u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 4u, &serviced));
+        assert(serviced == 4u);
+        assert(gpu.gp0_triangle_busy);
+    }
+    assert(psx_gpu_gp0_enqueue(&gpu, 0xa0000000u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 300u | (300u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x1234abcdu));
+    {
+        size_t serviced = 99u;
+        assert(psx_gpu_gp0_service(&gpu, 4u, &serviced));
+        assert(serviced == 0u);
+        assert(psx_gpu_gp0_pending(&gpu) == 4u);
+        assert(vram[300u * PSX_GPU_VRAM_WIDTH + 300u] == 0x001fu);
+    }
+    assert(psx_gpu_advance_cycles_x100(&gpu, gpu.gp0_busy_cycles_x100));
+    assert(!gpu.gp0_triangle_busy);
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 4u, &serviced));
+        assert(serviced == 4u);
+    }
+    assert(vram[300u * PSX_GPU_VRAM_WIDTH + 300u] == 0xabcdu);
+    assert(vram[300u * PSX_GPU_VRAM_WIDTH + 301u] == 0x1234u);
+    assert(gpu.transfer_mode == PSX_GPU_TRANSFER_IDLE);
+    assert(psx_gpu_gp0_pending(&gpu) == 0u);
+
+    /* A VRAM-to-VRAM copy queued behind a draw is itself deferred. A later
+     * cache-flush command must remain queued until the copy has completed. */
+    vram[310u * PSX_GPU_VRAM_WIDTH + 310u] = 0x7c00u;
+    vram[320u * PSX_GPU_VRAM_WIDTH + 320u] = 0x001fu;
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x200000ffu));
+    assert(psx_gpu_gp0_enqueue(&gpu, 210u | (210u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 214u | (210u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 210u | (214u << 16u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 4u, &serviced));
+        assert(serviced == 4u);
+        assert(gpu.gp0_triangle_busy);
+    }
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x80000000u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 310u | (310u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 320u | (320u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 16u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 4u, &serviced));
+        assert(serviced == 0u);
+        assert(psx_gpu_gp0_pending(&gpu) == 4u);
+    }
+    assert(psx_gpu_advance_cycles_x100(&gpu, gpu.gp0_busy_cycles_x100));
+    assert(!gpu.gp0_triangle_busy);
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 4u, &serviced));
+        assert(serviced == 4u);
+        assert(gpu.gp0_copy_busy);
+    }
+    assert(vram[320u * PSX_GPU_VRAM_WIDTH + 320u] == 0x001fu);
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x01000000u));
+    {
+        size_t serviced = 99u;
+        assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
+        assert(serviced == 0u);
+        assert(psx_gpu_gp0_pending(&gpu) == 1u);
+    }
+    assert(psx_gpu_advance_cycles_x100(&gpu, gpu.gp0_busy_cycles_x100));
+    assert(!gpu.gp0_copy_busy);
+    assert(vram[320u * PSX_GPU_VRAM_WIDTH + 320u] == 0x7c00u);
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
+        assert(serviced == 1u);
+    }
+    assert(psx_gpu_gp0_pending(&gpu) == 0u);
+
     assert(gpu.texture_cache_hits > 0u);
     assert(gpu.texture_cache_misses > 0u);
     puts("GPU tests passed");
