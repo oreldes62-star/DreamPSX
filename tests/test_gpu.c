@@ -1410,6 +1410,10 @@ int main(void)
     assert(!gpu.gp0_textured_triangle_busy);
     assert(psx_gpu_vram_read(&gpu, 10u, 10u, &pixel));
     assert(pixel == 0x1234u);
+    /* Six covered samples use one texel-cache entry: one cold miss,
+     * followed by five warm hits. These counters are diagnostic only. */
+    assert(gpu.texture_cache_last_draw_misses == 1u);
+    assert(gpu.texture_cache_last_draw_hits == 5u);
     {
         size_t serviced = 0u;
         assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
