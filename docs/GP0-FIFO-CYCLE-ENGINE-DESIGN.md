@@ -150,7 +150,25 @@ References:
 
 This section records verified behavior and explicit unknowns.
 
-### CLUT cache status
+### Texture-cache coherence and block conflicts
+
+The texture cache deliberately preserves stale texels after VRAM writes. This
+is not an accidental omission: PSX-SPX documents GP0(01h) as the explicit
+texture-cache flush and notes that software can observe stale cached texels
+when VRAM is modified without issuing that command. The implementation must
+therefore not automatically invalidate the texture cache on fill, rendering,
+CPU-to-VRAM, or VRAM-to-VRAM writes.
+
+The cache uses 256 eight-byte entries. Entry identity includes the texture
+page, pixel depth, and cache-block tag; two different blocks that map to the
+same entry number must cause a miss and replace that entry. A focused GPU test
+now exercises this collision using two 15-bit texture blocks that both map to
+entry zero, and verifies the replacement data and miss count.
+
+Reference: https://psx-spx.consoledev.net/graphicsprocessingunitgpu/
+Reference: https://psx.wiki/hardware/gpu/gp0-transfer/
+
+## CLUT cache status
 
 Implemented in the GPU core:
 - One persistent CLUT snapshot with up to 256 15-bit entries, reused across textured draw commands.
