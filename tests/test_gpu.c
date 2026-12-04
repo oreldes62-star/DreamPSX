@@ -1963,7 +1963,7 @@ int main(void)
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
     assert(psx_gpu_vram_read(&gpu, 952u, 200u, &pixel));
-    assert(pixel == 0x03e0u);
+    assert(pixel == 0x83e0u); /* Forced mask bit is stored with the texel. */
 
     /* With check-mask enabled, a flat triangle must preserve a marked
      * destination instead of overwriting its RGB or mask bit. */
