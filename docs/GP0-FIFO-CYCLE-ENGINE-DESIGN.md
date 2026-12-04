@@ -45,6 +45,7 @@ The two-GPU-clock service quantum is only a deterministic integration model. It 
 - Keep the FIFO fixed-size and embedded in `PsxGpu`; do not allocate dynamically.
 - Preserve the externally supplied 1 MiB VRAM allocation. Do not add a second framebuffer or large temporary buffers.
 - Use explicit read/write indices and occupancy.
+- DMA controller reset now clears all GPU request delays, block geometry, manual and linked-list cursors, FIFO wait flags, and chopping state; a regression test seeds these fields before reset and verifies the complete cleanup.
 - Reset and GP1(01h) command-buffer reset must flush queued GP0 words and reset parser/transfer state consistently.
 - GPUSTAT bits 26, 28 and 25 must reflect available FIFO capacity and transfer mode.
 - A0h upload payload remains part of the ordered GP0 stream; later commands must not overtake pixel words.
