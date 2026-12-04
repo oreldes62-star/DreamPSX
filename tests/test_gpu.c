@@ -2212,6 +2212,68 @@ int main(void)
     }
     assert(psx_gpu_gp0_pending(&gpu) == 0u);
 
+    /* Image uploads wrap at both VRAM edges: pixels advance across X=1023
+     * to X=0, then continue on the next row across Y=511 to Y=0. */
+    assert(psx_gpu_gp0_write(&gpu, 0xa0000000u));
+    assert(psx_gpu_gp0_write(&gpu, 1023u | (511u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 2u | (2u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x22221111u));
+    assert(psx_gpu_gp0_write(&gpu, 0x44443333u));
+    assert(vram[511u * PSX_GPU_VRAM_WIDTH + 1023u] == 0x1111u);
+    assert(vram[511u * PSX_GPU_VRAM_WIDTH] == 0x2222u);
+    assert(vram[0u * PSX_GPU_VRAM_WIDTH + 1023u] == 0x3333u);
+    assert(vram[0u] == 0x4444u);
+    assert(gpu.transfer_mode == PSX_GPU_TRANSFER_IDLE);
+
+    /* A horizontally overlapping VRAM copy must snapshot its source row
+     * before writing, rather than smearing the first pixel across the row. */
+    vram[50u * PSX_GPU_VRAM_WIDTH + 40u] = 0x1001u;
+    vram[50u * PSX_GPU_VRAM_WIDTH + 41u] = 0x1002u;
+    vram[50u * PSX_GPU_VRAM_WIDTH + 42u] = 0x1003u;
+    vram[50u * PSX_GPU_VRAM_WIDTH + 43u] = 0x1004u;
+    assert(psx_gpu_gp0_write(&gpu, 0x80000000u));
+    assert(psx_gpu_gp0_write(&gpu, 40u | (50u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 41u | (50u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 4u | (1u << 16u)));
+    assert(vram[50u * PSX_GPU_VRAM_WIDTH + 41u] == 0x1001u);
+    assert(vram[50u * PSX_GPU_VRAM_WIDTH + 42u] == 0x1002u);
+    assert(vram[50u * PSX_GPU_VRAM_WIDTH + 43u] == 0x1003u);
+    assert(vram[50u * PSX_GPU_VRAM_WIDTH + 44u] == 0x1004u);
+
+    /* A downward overlapping copy must process rows bottom-up so that
+     * earlier destination writes cannot corrupt later source rows. */
+    for (unsigned row = 0u; row < 3u; ++row) {
+        vram[(60u + row) * PSX_GPU_VRAM_WIDTH + 60u] =
+            (uint16_t)(0x2000u + row);
+        vram[(60u + row) * PSX_GPU_VRAM_WIDTH + 61u] =
+            (uint16_t)(0x2100u + row);
+    }
+    assert(psx_gpu_gp0_write(&gpu, 0x80000000u));
+    assert(psx_gpu_gp0_write(&gpu, 60u | (60u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 60u | (61u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 2u | (3u << 16u)));
+    for (unsigned row = 0u; row < 3u; ++row) {
+        assert(vram[(61u + row) * PSX_GPU_VRAM_WIDTH + 60u] ==
+               (uint16_t)(0x2000u + row));
+        assert(vram[(61u + row) * PSX_GPU_VRAM_WIDTH + 61u] ==
+               (uint16_t)(0x2100u + row));
+    }
+
+    /* Copying a rectangle that crosses the bottom and right edges must
+     * wrap both source coordinates without reading outside VRAM. */
+    vram[511u * PSX_GPU_VRAM_WIDTH + 1023u] = 0x3101u;
+    vram[511u * PSX_GPU_VRAM_WIDTH] = 0x3102u;
+    vram[1023u] = 0x3103u;
+    vram[0u] = 0x3104u;
+    assert(psx_gpu_gp0_write(&gpu, 0x80000000u));
+    assert(psx_gpu_gp0_write(&gpu, 1023u | (511u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 700u | (400u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 2u | (2u << 16u)));
+    assert(vram[400u * PSX_GPU_VRAM_WIDTH + 700u] == 0x3101u);
+    assert(vram[400u * PSX_GPU_VRAM_WIDTH + 701u] == 0x3102u);
+    assert(vram[401u * PSX_GPU_VRAM_WIDTH + 700u] == 0x3103u);
+    assert(vram[401u * PSX_GPU_VRAM_WIDTH + 701u] == 0x3104u);
+
     assert(gpu.texture_cache_hits > 0u);
     assert(gpu.texture_cache_misses > 0u);
     puts("GPU tests passed");
