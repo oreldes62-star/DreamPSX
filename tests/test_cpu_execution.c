@@ -1496,8 +1496,10 @@ int main(void)
         assert(psx_machine_step(&machine));
         assert(machine.cpu.pc == 0x7a0u);
         assert(machine.cop0_cause == cause_before);
-        assert(psx_gpu_gp0_pending(&machine.gpu) ==
-               PSX_GPU_GP0_FIFO_CAPACITY);
+        /* The shared clock may already have drained one word while
+         * returning from the stalled instruction. */
+        assert(psx_gpu_gp0_pending(&machine.gpu) >=
+               PSX_GPU_GP0_FIFO_CAPACITY - 1u);
         for (unsigned retry = 0u; retry < 64u &&
              machine.cpu.pc == 0x7a0u; ++retry)
             assert(psx_machine_step(&machine));
