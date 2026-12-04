@@ -1799,6 +1799,76 @@ int main(void)
     assert(gpu.clut_cache_entries == 256u);
     assert(gpu.clut_cache[16u] == 0x03e0u);
 
+    /* CPU-to-VRAM uploads update backing VRAM but do not silently
+     * rewrite the resident hardware-like texel-cache snapshot. GP0(01h)
+     * explicitly flushes it, after which the new texel becomes visible. */
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0xe1000000u)); /* 4bpp, page X/Y=0. */
+    vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0001u;
+    vram[5u * PSX_GPU_VRAM_WIDTH + 81u] = 0x001fu; /* CLUT index 1: red. */
+    vram[5u * PSX_GPU_VRAM_WIDTH + 82u] = 0x03e0u; /* index 2: green. */
+    vram[5u * PSX_GPU_VRAM_WIDTH + 83u] = 0x7c00u; /* index 3: blue. */
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 930u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu,
+        (1u << 8u) | ((5u | (5u << 6u)) << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 930u, 200u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(gpu.texture_cache_valid[4u]);
+    assert(gpu.texture_cache_data[4u][0] == 0x0001u);
+
+    /* GP0(A0h): upload index 2 over the cached source texel. */
+    assert(psx_gpu_gp0_write(&gpu, 0xa0000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0u | (1u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x0002u));
+    assert(vram[1u * PSX_GPU_VRAM_WIDTH] == 0x0002u);
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 931u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu,
+        (1u << 8u) | ((5u | (5u << 6u)) << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 931u, 200u, &pixel));
+    assert(pixel == 0x001fu); /* Resident index 1 remains visible. */
+    assert(gpu.texture_cache_data[4u][0] == 0x0001u);
+
+    assert(psx_gpu_gp0_write(&gpu, 0x01000000u)); /* Explicit cache flush. */
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 932u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu,
+        (1u << 8u) | ((5u | (5u << 6u)) << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 932u, 200u, &pixel));
+    assert(pixel == 0x03e0u);
+    assert(gpu.texture_cache_data[4u][0] == 0x0002u);
+
+    /* GP0(80h): a VRAM-to-VRAM copy has the same cache-snapshot rule. */
+    vram[1u * PSX_GPU_VRAM_WIDTH + 100u] = 0x0003u;
+    assert(psx_gpu_gp0_write(&gpu, 0x80000000u));
+    assert(psx_gpu_gp0_write(&gpu, 100u | (1u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0u | (1u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(vram[1u * PSX_GPU_VRAM_WIDTH] == 0x0003u);
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 933u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu,
+        (1u << 8u) | ((5u | (5u << 6u)) << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 933u, 200u, &pixel));
+    assert(pixel == 0x03e0u); /* Cache still contains index 2. */
+    assert(gpu.texture_cache_data[4u][0] == 0x0002u);
+
+    assert(psx_gpu_gp0_write(&gpu, 0x01000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 934u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu,
+        (1u << 8u) | ((5u | (5u << 6u)) << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 934u, 200u, &pixel));
+    assert(pixel == 0x7c00u);
+    assert(gpu.texture_cache_data[4u][0] == 0x0003u);
+
     assert(gpu.texture_cache_hits > 0u);
     assert(gpu.texture_cache_misses > 0u);
     puts("GPU tests passed");
