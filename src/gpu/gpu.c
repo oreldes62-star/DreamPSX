@@ -879,8 +879,9 @@ static void execute_flat_triangle(PsxGpu *gpu)
                 triangle_edge_inside(e2, x2, y2, x0, y0,
                                      reverse, positive_area);
             if (inside)
-                gpu->vram[(unsigned)y * PSX_GPU_VRAM_WIDTH +
-                          (unsigned)x] = color;
+                write_draw_pixel_mode(gpu, (unsigned)x, (unsigned)y,
+                                      color, false,
+                                      (gpu->draw_mode >> 5u) & 3u);
         }
     }
 }
