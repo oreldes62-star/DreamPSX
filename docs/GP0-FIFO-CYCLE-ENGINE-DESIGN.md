@@ -14,10 +14,13 @@ Implemented:
 - Bus-level and machine-level tests cover pause/resume and staged parser execution.
 
 Still open:
-- Chopped RAM-to-GP0 DMA now stages each burst through the FIFO, retains a partial-burst cursor under backpressure, and defers timing/completion until the full burst is accepted and its modeled window drains.
-- GP0 byte/halfword stores and SWL/SWR lane semantics still require explicit hardware behavior; the CPU FIFO path currently targets aligned word stores only.
+- GP0 byte/halfword stores and SWL/SWR lane semantics remain intentionally unimplemented. PSX-SPX documents the GPU ports as a 32-bit VBUS interface, but its partial-MMIO measurements explicitly did not test GP0/GP1. Do not extrapolate the measured on-die MMIO behavior to the separate GPU VBUS without a hardware trace or a dedicated test on retail hardware.
 - FIFO service cadence and GPU command/rasterization latency need calibration against hardware and/or trusted reference traces.
-- Host CI currently passes all 51 tests, and the KallistiOS/Dreamcast audio smoke-build workflow passes. Full CDI/Flycast execution and physical Dreamcast validation remain separate milestones.
+- Full CDI/Flycast execution and physical Dreamcast validation remain separate milestones.
+
+Latest verified host validation:
+- GitHub Actions run 47280654284 built the host targets and passed all 51 CTest cases (100%, 0 failures).
+- The separate KallistiOS/Dreamcast audio smoke-build workflow has passed; this is not a complete bootable CDI validation.
 
 ## Current integration points
 
@@ -81,7 +84,7 @@ This first implementation deliberately does not claim support for sub-word store
 4. **GPUSTAT**: command-ready and DMA request flags fall at full capacity and recover after draining.
 5. **DMA backpressure**: request/block, manual, linked-list and chopped manual bursts preserve accepted-word progress and completion/IRQ timing.
 6. **CPU backpressure**: a full FIFO stalls an aligned SW without changing PC or raising a bus exception; after GPU service, the same store is accepted exactly once. Extend coverage to SWC2 and retry boundaries.
-7. **Sub-word CPU stores**: SB/SH and SWL/SWR behavior at GP0 must be resolved from hardware documentation or trusted traces before implementation; test normal RAM behavior separately.
+7. **Sub-word CPU stores**: SB/SH and SWL/SWR behavior at GP0 must be resolved from GP0/VBUS-specific hardware documentation or trusted traces before implementation. Existing CPU tests already cover normal RAM lane semantics. PSX-SPX partial-MMIO research is useful context but explicitly leaves GPU GP0/GP1 untested: https://psx-spx.consoledev.net/partialwordwrites/ ; independent on-die register measurements are documented at https://psx.wiki/tests/partial-register-writes/.
 8. **Regression**: full host CTest suite passes with warnings enabled (latest verified run: 51/51).
 9. **Target build**: KallistiOS/Dreamcast audio smoke-build workflow passes; this does not yet prove a complete bootable CDI or gameplay in Flycast.
 
