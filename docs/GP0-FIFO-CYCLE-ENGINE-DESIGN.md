@@ -107,6 +107,8 @@ Initial v2 reference coefficients (CPU/master-clock cycles; not yet implemented)
 
 These are a v2/SCPH-5501 baseline, not universal constants for every PS1 GPU revision. The timing model must retain fractional cycle costs (fixed-point or rational arithmetic), account for display scanout where the reference says it matters, and avoid using bounding-box area as a substitute for actually covered pixels when the primitive's measured cost depends on drawn pixels.
 
+Implemented first timing primitive: `psx_gpu_estimate_fill_cycles_x100()` calculates GP0(02h) cost in hundredths of master-clock cycles, preserves the 0.08-cycle pixel coefficient, applies the fill's 16-pixel width alignment, and clips the estimated pixel count at the VRAM right/bottom edges. This is a pure estimator only: it does not yet delay VRAM writes or change GPUSTAT. Runtime busy scheduling and deferred side effects remain the next integration gate.
+
 Implementation order:
 1. Introduce a GPU busy-cycle accumulator in the machine's master-clock domain, independent of FIFO occupancy.
 2. Keep accepting words while the hardware FIFO has room, but prevent command execution from advancing while a prior rendering operation remains busy.
