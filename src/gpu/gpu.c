@@ -998,9 +998,11 @@ uint64_t psx_gpu_estimate_textured_triangle_cycles_x100(const PsxGpu *gpu,
     depth = (gpu->parameters[uv1_index] >> 23u) & 3u;
     if (depth == 3u) return 0u;
 
-    /* PSX-SPX v2/SCPH-7001 baseline. The implementation currently has no
-     * texture cache, so flat textured triangles use cold/uncached figures.
-     * Gouraud-textured figures are only published for cached textures. */
+    /* PSX-SPX v2/SCPH-7001 reference coefficients. The current estimator
+     * deliberately uses published cold-cache figures for flat textured
+     * triangles (and the published cached figure for Gouraud texturing).
+     * Runtime cache hit/miss telemetry is diagnostic only; it is not yet a
+     * calibrated per-primitive timing correction. */
     if (gouraud) {
         setup = 29500u;
         per_row = 200u;
@@ -1186,6 +1188,8 @@ void psx_gpu_reset(PsxGpu *gpu)
     invalidate_texture_cache(gpu);
     gpu->texture_cache_hits = 0u;
     gpu->texture_cache_misses = 0u;
+    gpu->texture_cache_last_draw_hits = 0u;
+    gpu->texture_cache_last_draw_misses = 0u;
     gpu->gp0_fill_busy = false;
     gpu->gp0_copy_busy = false;
     gpu->gp0_rectangle_busy = false;
@@ -1741,8 +1745,16 @@ bool psx_gpu_advance_cycles_x100(PsxGpu *gpu, uint64_t elapsed_cycles_x100)
         gpu->command = gpu->gp0_textured_triangle_command;
         memcpy(gpu->parameters, gpu->gp0_textured_triangle_parameters,
                sizeof(gpu->gp0_textured_triangle_parameters));
-        execute_textured_triangle(gpu, (opcode & 1u) == 0u,
-                                  (opcode & 2u) != 0u, gouraud);
+        {
+            const uint64_t hits_before = gpu->texture_cache_hits;
+            const uint64_t misses_before = gpu->texture_cache_misses;
+            execute_textured_triangle(gpu, (opcode & 1u) == 0u,
+                                      (opcode & 2u) != 0u, gouraud);
+            gpu->texture_cache_last_draw_hits =
+                gpu->texture_cache_hits - hits_before;
+            gpu->texture_cache_last_draw_misses =
+                gpu->texture_cache_misses - misses_before;
+        }
     }
     return true;
 }
