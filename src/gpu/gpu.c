@@ -1528,7 +1528,8 @@ bool psx_gpu_read_status(const PsxGpu *gpu, uint32_t *value)
     /* During A0h image upload, GP0 is occupied by pixel data rather than
      * commands, but DMA is explicitly allowed to feed the image stream. */
     can_receive_dma_block =
-        !gpu->gp0_fill_busy && !gpu->gp0_rectangle_busy &&
+        !gpu->gp0_fill_busy && !gpu->gp0_copy_busy &&
+        !gpu->gp0_rectangle_busy &&
         psx_gpu_gp0_pending(gpu) < PSX_GPU_GP0_FIFO_CAPACITY &&
         (can_receive_command ||
          gpu->transfer_mode == PSX_GPU_TRANSFER_CPU_TO_VRAM);
