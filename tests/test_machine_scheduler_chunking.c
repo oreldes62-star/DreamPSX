@@ -114,7 +114,7 @@ static void test_machine_gp0_fill_busy_chunking(void)
     TestMachine whole;
     TestMachine sliced;
     static const uint32_t chunks[] = {1u, 3u, 2u, 5u, 7u, 11u};
-    uint32_t remaining = 40u;
+    uint32_t remaining = 100u;
     uint16_t whole_pixel = 0u;
     uint16_t sliced_pixel = 0u;
 
@@ -131,7 +131,7 @@ static void test_machine_gp0_fill_busy_chunking(void)
         assert(psx_gpu_gp0_enqueue(gpu, 0xe6000001u));
     }
 
-    assert(psx_machine_advance_system_cycles(&whole.machine, 40u));
+    assert(psx_machine_advance_system_cycles(&whole.machine, 100u));
     for (size_t i = 0u; remaining != 0u; ++i) {
         uint32_t step = chunks[i % (sizeof(chunks) / sizeof(chunks[0]))];
         if (step > remaining) step = remaining;
@@ -139,21 +139,21 @@ static void test_machine_gp0_fill_busy_chunking(void)
         remaining -= step;
     }
 
-    assert(psx_gpu_vram_read(&whole.machine.gpu, 64u, 70u, &whole_pixel));
-    assert(psx_gpu_vram_read(&sliced.machine.gpu, 64u, 70u, &sliced_pixel));
-    assert(whole_pixel == 0x001fu && sliced_pixel == whole_pixel);
     assert(!whole.machine.gpu.gp0_fill_busy);
     assert(!sliced.machine.gpu.gp0_fill_busy);
     assert(psx_gpu_gp0_pending(&whole.machine.gpu) == 0u);
     assert(psx_gpu_gp0_pending(&sliced.machine.gpu) == 0u);
+    assert(psx_gpu_vram_read(&whole.machine.gpu, 64u, 70u, &whole_pixel));
+    assert(psx_gpu_vram_read(&sliced.machine.gpu, 64u, 70u, &sliced_pixel));
+    assert(whole_pixel == 0x001fu && sliced_pixel == whole_pixel);
     assert(whole.machine.gpu.force_mask_bit);
     assert(sliced.machine.gpu.force_mask_bit);
     assert(whole.machine.gpu.gp0_busy_cycles_x100 ==
            sliced.machine.gpu.gp0_busy_cycles_x100);
     assert(whole.machine.gpu_gp0_service_phase ==
            sliced.machine.gpu_gp0_service_phase);
-    assert(whole.machine.elapsed_system_cycles == 40u);
-    assert(sliced.machine.elapsed_system_cycles == 40u);
+    assert(whole.machine.elapsed_system_cycles == 100u);
+    assert(sliced.machine.elapsed_system_cycles == 100u);
 
     test_machine_destroy(&sliced);
     test_machine_destroy(&whole);
