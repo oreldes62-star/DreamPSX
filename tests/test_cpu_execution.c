@@ -1521,6 +1521,7 @@ int main(void)
     /* SWC2 to GP0 follows the same bounded-FIFO wait/retry contract as SW.
      * CU2 is enabled and D12 supplies a deterministic nonzero payload. */
     psx_cpu_reset(&machine.cpu);
+    psx_gpu_reset(&machine.gpu); /* clear words left by the preceding SW retry */
     psx_gte_reset(&machine.gte);
     machine.cop0_status = 0x40000000u;
     machine.cop0_cause = 0u;
