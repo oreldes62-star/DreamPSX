@@ -1869,6 +1869,64 @@ int main(void)
     assert(pixel == 0x7c00u);
     assert(gpu.texture_cache_data[4u][0] == 0x0003u);
 
+    /* GP0(02h) fill writes VRAM without mutating a resident texture
+     * snapshot. A cache flush exposes the newly filled 15bpp texel. */
+    assert(psx_gpu_gp1_write(&gpu, 0x01000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0xe1000100u)); /* 15bpp, page origin 0,0. */
+    vram[1u * PSX_GPU_VRAM_WIDTH] = 0x001fu; /* Initial red texel. */
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 940u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u << 8u)); /* U=0, V=1. */
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 940u, 200u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(gpu.texture_cache_valid[8u]);
+    assert(gpu.texture_cache_data[8u][0] == 0x001fu);
+
+    assert(psx_gpu_gp0_write(&gpu, 0x0200ff00u)); /* Fill green. */
+    assert(psx_gpu_gp0_write(&gpu, 0u | (1u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(vram[1u * PSX_GPU_VRAM_WIDTH] == 0x03e0u);
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 941u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u << 8u));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 941u, 200u, &pixel));
+    assert(pixel == 0x001fu); /* Old cache snapshot remains resident. */
+    assert(gpu.texture_cache_data[8u][0] == 0x001fu);
+
+    assert(psx_gpu_gp0_write(&gpu, 0x01000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 942u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u << 8u));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 942u, 200u, &pixel));
+    assert(pixel == 0x03e0u);
+    assert(gpu.texture_cache_data[8u][0] == 0x03e0u);
+
+    /* A flat GP0(60h) rectangle also changes backing VRAM, while the
+     * cached texel remains unchanged until GP0(01h) invalidates it. */
+    assert(psx_gpu_gp0_write(&gpu, 0x600000ffu)); /* Red flat rectangle. */
+    assert(psx_gpu_gp0_write(&gpu, 0u | (1u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(vram[1u * PSX_GPU_VRAM_WIDTH] == 0x001fu);
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 943u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u << 8u));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 943u, 200u, &pixel));
+    assert(pixel == 0x03e0u);
+    assert(gpu.texture_cache_data[8u][0] == 0x03e0u);
+
+    assert(psx_gpu_gp0_write(&gpu, 0x01000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 944u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u << 8u));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 944u, 200u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(gpu.texture_cache_data[8u][0] == 0x001fu);
+
     assert(gpu.texture_cache_hits > 0u);
     assert(gpu.texture_cache_misses > 0u);
     puts("GPU tests passed");
