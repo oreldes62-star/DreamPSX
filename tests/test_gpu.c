@@ -1623,6 +1623,36 @@ int main(void)
     assert(gpu.texture_cache_page_x[8u] == 64u);
     assert(gpu.texture_cache_data[8u][0] == 0x0200u);
 
+    /* A 4bpp page switch must replace the cached word at the same U/V. */
+    assert(psx_gpu_gp1_write(&gpu, 0x01000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0xe1000001u)); /* 4bpp page X=64. */
+    vram[1u * PSX_GPU_VRAM_WIDTH + 64u] = 0x0020u; /* U=1 -> CLUT index 2. */
+    vram[5u * PSX_GPU_VRAM_WIDTH + 82u] = 0x001fu;
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 912u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu,
+        1u | (1u << 8u) | ((5u | (5u << 6u)) << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 912u, 200u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(gpu.texture_cache_valid[4u]);
+    assert(gpu.texture_cache_page_x[4u] == 64u);
+    assert(gpu.texture_cache_data[4u][0] == 0x0020u);
+
+    /* A 15bpp page switch must not reuse the previous page's direct texel. */
+    assert(psx_gpu_gp1_write(&gpu, 0x01000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0xe1000101u)); /* 15bpp page X=64. */
+    vram[1u * PSX_GPU_VRAM_WIDTH + 65u] = 0x7c00u;
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 913u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 913u, 200u, &pixel));
+    assert(pixel == 0x7c00u);
+    assert(gpu.texture_cache_valid[8u]);
+    assert(gpu.texture_cache_page_x[8u] == 64u);
+    assert(gpu.texture_cache_data[8u][1] == 0x7c00u);
+
     assert(gpu.texture_cache_hits > 0u);
     assert(gpu.texture_cache_misses > 0u);
     puts("GPU tests passed");
