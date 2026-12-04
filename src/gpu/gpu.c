@@ -90,6 +90,37 @@ static void write_draw_pixel(PsxGpu *gpu, unsigned x, unsigned y,
                           (gpu->draw_mode >> 5u) & 3u);
 }
 
+uint64_t psx_gpu_estimate_fill_cycles_x100(unsigned x, unsigned y,
+                                                   unsigned encoded_width,
+                                                   unsigned height)
+{
+    unsigned width;
+    unsigned rows;
+    unsigned pixels;
+
+    x = (x & 0x3ffu) & ~15u;
+    y &= 0x1ffu;
+    width = ((encoded_width & 0x3ffu) + 15u) & ~15u;
+    height &= 0x1ffu;
+
+    if (width == 0u || height == 0u || x >= PSX_GPU_VRAM_WIDTH ||
+        y >= PSX_GPU_VRAM_HEIGHT)
+        return 0u;
+
+    /* GP0(02h) clips at the VRAM right and bottom edges. Count the pixels
+     * that this implementation will actually touch, not the unclipped box. */
+    if (width > PSX_GPU_VRAM_WIDTH - x)
+        width = PSX_GPU_VRAM_WIDTH - x;
+    rows = height;
+    if (rows > PSX_GPU_VRAM_HEIGHT - y)
+        rows = PSX_GPU_VRAM_HEIGHT - y;
+    pixels = width * rows;
+
+    /* SCPH-5501 v2 reference: 10 cycles setup, 5 per row and
+     * 0.08 per pixel. Keep hundredths to avoid rounding each pixel. */
+    return 1000u + (uint64_t)rows * 500u + (uint64_t)pixels * 8u;
+}
+
 static void execute_fill_rectangle(PsxGpu *gpu)
 {
     const uint32_t xy = gpu->parameters[0];
