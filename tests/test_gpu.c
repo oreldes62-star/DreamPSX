@@ -1545,6 +1545,8 @@ int main(void)
     assert(gpu.texture_cache_valid[4u]);
     assert(gpu.texture_cache_data[4u][0] == 0x0020u);
 
+    assert(gpu.texture_cache_hits > 0u);
+    assert(gpu.texture_cache_misses > 0u);
     puts("GPU tests passed");
     return 0;
 }
