@@ -115,11 +115,11 @@ The second pure timing primitive, `psx_gpu_estimate_vram_copy_cycles_x100()`, mo
 The third pure timing primitive, `psx_gpu_estimate_flat_rectangle_cycles_x100()`, estimates an untextured flat rectangle with the v2 coefficients (50 setup, 2 per row, 0.53 per pixel). It applies the GPU drawing offset, draw-area clipping, and VRAM bounds before counting visible rows and pixels. It is an estimator only; the rectangle rasterizer still executes immediately.
 
 Implementation order:
-1. **Implemented first slice:** advance a deferred GP0(02h) fill countdown in the machine's PS1 master-clock domain using hundredths of a cycle.
+1. **Implemented:** deferred GP0(02h) fill and GP0(80h) VRAM-copy countdowns advance in the machine's PS1 master-clock domain using hundredths of a cycle.
 2. FIFO ingress remains separate: words may continue to be accepted while slots are free, but parser execution stops while the fill is busy.
-3. **Implemented first side-effect deferral:** the fill descriptor is captured at command completion and VRAM is updated atomically only when its countdown expires. Direct legacy `psx_gpu_gp0_write()` remains immediate for compatibility; the staged machine FIFO is the timed path.
-4. Next: defer GP0(80h) VRAM copy, then add flat rectangle and triangle execution timing/coverage. Do not infer raster cost from bounding-box area when actual coverage is needed.
-5. Extend reference-based tests for GPUSTAT bit 26/28 transitions, FIFO accumulation during rendering, fractional timing and whole-vs-sliced machine scheduler advances. Current fill tests cover the fractional 16.28-cycle boundary, FIFO pause/resume, and whole-versus-irregularly-sliced machine advances with identical VRAM and parser state.
+3. **Implemented side-effect deferral:** fill and VRAM-copy descriptors are captured at command completion and VRAM is updated atomically only when their countdown expires. Copy retains the existing overlap-aware row staging and 1024x512 wrap behavior. Direct legacy `psx_gpu_gp0_write()` remains immediate for compatibility; the staged machine FIFO is the timed path.
+4. Next: add deferred flat rectangle and triangle execution timing/coverage. Do not infer raster cost from bounding-box area when actual coverage is needed.
+5. Extend reference-based tests for GPUSTAT bit 26/28 transitions, FIFO accumulation during rendering, fractional timing and whole-vs-sliced machine scheduler advances. Fill tests cover the fractional 16.28-cycle boundary and whole-versus-irregularly-sliced machine advances; copy tests cover the 97.04-cycle boundary, wrapped source columns, deferred VRAM side effects, FIFO blocking and GPUSTAT readiness.
 
 ## Calibration and release criteria
 
