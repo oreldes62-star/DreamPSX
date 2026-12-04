@@ -1331,6 +1331,7 @@ int main(void)
 
     /* A COP2 register read waits for a timed GTE command to retire. */
     psx_cpu_reset(&machine.cpu);
+    psx_gpu_reset(&machine.gpu); /* isolate FIFO occupancy from the preceding SW test */
     psx_gte_reset(&machine.gte);
     machine.cop0_status = 0x40000000u; /* Status.CU2 */
     machine.cop0_cause = 0u;
