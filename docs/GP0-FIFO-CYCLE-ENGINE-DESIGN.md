@@ -19,7 +19,7 @@ Still open:
 - Full CDI/Flycast execution and physical Dreamcast validation remain separate milestones.
 
 Latest verified host validation:
-- GitHub Actions run 47283348536 built the host targets and passed all 51 CTest cases (100%, 0 failures).
+- GitHub Actions run 47283874839 built the host targets and passed all 51 CTest cases (100%, 0 failures), including deferred copy wrap and overlap regressions.
 - GitHub Actions run 47282548881 passed the KallistiOS/Dreamcast audio smoke build on the deferred-fill implementation; this is not a complete bootable CDI validation.
 - The separate KallistiOS/Dreamcast audio smoke-build workflow has passed; this is not a complete bootable CDI validation.
 
