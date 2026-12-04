@@ -1098,7 +1098,7 @@ int main(void)
             &chop_machine, chop_ram, sizeof(chop_ram),
             chop_bios, sizeof(chop_bios), chop_vram,
             PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT));
-        assert(psx_bus_write32(&chop_machine.bus, PSX_GPU_GP1_ADDR,
+        assert(psx_bus_write32(&chop_machine.bus, 0x1f801814u,
                                0x04000002u));
         for (uint32_t i = 0u; i < 20u; ++i)
             assert(psx_bus_write32(&chop_machine.bus, 0x1000u + i * 4u,
