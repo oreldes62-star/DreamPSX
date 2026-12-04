@@ -270,6 +270,14 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
             }
         }
 
+        /* GP0 FIFO words are consumed at GPU-clock service edges. Do not
+         * batch several service edges at the end of a large master-clock
+         * slice: that would start a newly parsed raster command too late and
+         * make its busy interval depend on caller chunking. While GP0 data is
+         * queued, refine the scheduler to one master cycle per iteration. */
+        if (psx_gpu_gp0_pending(&machine->gpu) != 0u && step > 1u)
+            step = 1u;
+
         /* The machine commits scanline transitions at the end of each
          * line. During the line itself, drive timer synchronization from
          * the upcoming raster line rather than the previous committed line. */
