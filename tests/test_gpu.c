@@ -1932,7 +1932,7 @@ int main(void)
     /* Flat GP0(20h) triangles must use the shared mask-bit write path.
      * Their VRAM writes also leave an already resident texture snapshot
      * untouched until the explicit GP0(01h) cache invalidation. */
-    assert(psx_gpu_gp1_write(&gpu, 0x01000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0x01000000u)); /* Flush texture cache. */
     assert(psx_gpu_gp0_write(&gpu, 0xe1000100u)); /* Direct 15bpp page. */
     vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x001fu; /* Red source texel. */
     assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
