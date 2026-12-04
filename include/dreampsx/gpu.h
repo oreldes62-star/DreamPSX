@@ -159,7 +159,8 @@ uint64_t psx_gpu_estimate_flat_triangle_cycles_x100(const PsxGpu *gpu);
 uint64_t psx_gpu_estimate_gouraud_triangle_cycles_x100(const PsxGpu *gpu);
 /* Provisional raster-work estimate for textured triangle families. */
 uint64_t psx_gpu_estimate_textured_triangle_cycles_x100(const PsxGpu *gpu,
-                                                         bool gouraud);
+                                                         bool gouraud,
+                                                         bool semi_transparent);
 bool psx_gpu_gp1_write(PsxGpu *gpu, uint32_t value);
 bool psx_gpu_read_data(PsxGpu *gpu, uint32_t *value);
 bool psx_gpu_read_status(const PsxGpu *gpu, uint32_t *value);
