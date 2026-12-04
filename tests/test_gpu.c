@@ -11,6 +11,13 @@ int main(void)
     uint32_t status = 0u;
 
     assert(psx_gpu_init(&gpu, vram, PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT));
+    /* Fill timing estimator retains fractional per-pixel cost and
+     * accounts for the command's 16-pixel width alignment and VRAM clipping. */
+    assert(psx_gpu_estimate_fill_cycles_x100(0u, 0u, 1u, 2u) == 2256u);
+    assert(psx_gpu_estimate_fill_cycles_x100(1008u, 511u, 31u, 3u) ==
+           1628u);
+    assert(psx_gpu_estimate_fill_cycles_x100(0u, 0u, 0u, 10u) == 0u);
+    assert(psx_gpu_estimate_fill_cycles_x100(0u, 0u, 16u, 0u) == 0u);
     assert(psx_gpu_read_status(&gpu, &status));
     assert((status & 0x1c000000u) == 0x14000000u); /* ready cmd + DMA block */
     assert((status & (1u << 27u)) == 0u);
