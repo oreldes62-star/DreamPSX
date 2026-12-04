@@ -57,7 +57,7 @@ All channel-2 producers must use the same acceptance contract. Current state:
 - Request/sync-mode RAM-to-GP0: FIFO-backed bounded windows and retry.
 - Unchopped manual RAM-to-GP0: FIFO-backed cursor and retry.
 - Linked-list RAM-to-GP0: persistent header/payload cursor, FIFO pause/resume and terminal completion after all payload words are accepted.
-- Chopped RAM-to-GP0: still open; needs a FIFO-aware burst and CPU-gap model.
+- Chopped RAM-to-GP0: FIFO-backed burst staging, persistent partial-burst cursor, and retry after GPU service; DMA timing starts only after the entire burst is accepted, and channel completion/IRQ is deferred until the burst timing and W-buffer flush finish. A host regression fills the FIFO mid-burst, drains it, resumes the remaining words, and checks that completion is not early.
 - GPUREAD-to-RAM: separate read endpoint, not a GP0 write producer.
 
 DMA address/BCR progress may advance only for accepted words. A full FIFO must leave the current word pending and must not complete the channel or raise its completion IRQ. When service frees capacity, waiting DMA must be eligible for re-arbitration without an unrelated GP1 write.
@@ -79,7 +79,7 @@ This first implementation deliberately does not claim support for sub-word store
 2. **Parser behavior**: GP0 primitive, polyline, E1-E6 state, A0 upload and C0 setup remain correct after FIFO service.
 3. **Clock determinism**: one N-cycle advance equals irregular chunks totaling N cycles.
 4. **GPUSTAT**: command-ready and DMA request flags fall at full capacity and recover after draining.
-5. **DMA backpressure**: request/block, manual and linked-list pause/resume preserve accepted-word progress and completion/IRQ timing.
+5. **DMA backpressure**: request/block, manual, linked-list and chopped manual bursts preserve accepted-word progress and completion/IRQ timing.
 6. **CPU backpressure**: a full FIFO stalls an aligned SW without changing PC or raising a bus exception; after GPU service, the same store is accepted exactly once.
 7. **Regression**: full host CTest suite passes with warnings enabled.
 8. **Target build**: KallistiOS/Dreamcast build and audio smoke test are validated separately from host tests.
