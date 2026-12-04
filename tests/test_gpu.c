@@ -1450,7 +1450,7 @@ int main(void)
      * selection or issuing GP0(01h)/GP1(01h) reloads it from VRAM. */
     assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
     assert(psx_gpu_gp0_write(&gpu, 0xe1000000u)); /* 4bpp texture page. */
-    vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0001u; /* texel index 1 */
+    vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0010u; /* U=1 selects texel index 1 */
     vram[5u * PSX_GPU_VRAM_WIDTH + 81u] = 0x001fu; /* CLUT A[1], X=5 */
     vram[5u * PSX_GPU_VRAM_WIDTH + 97u] = 0x03e0u; /* CLUT B[1], X=6 */
     assert(psx_gpu_gp0_write(&gpu, 0x65000000u)); /* Raw textured rectangle. */
