@@ -1084,6 +1084,63 @@ int main(void)
         }
     }
 
+    /* A chopped RAM-to-GP0 burst larger than the hardware FIFO must
+     * pause mid-window, resume at the first unaccepted source word, and
+     * start its DMA timing only after the complete burst is staged. */
+    {
+        static uint8_t chop_ram[PSX_RAM_SIZE];
+        static uint8_t chop_bios[PSX_BIOS_SIZE];
+        static uint16_t chop_vram[
+            PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
+        PsxMachine chop_machine;
+        size_t serviced = 0u;
+        assert(psx_machine_init(
+            &chop_machine, chop_ram, sizeof(chop_ram),
+            chop_bios, sizeof(chop_bios), chop_vram,
+            PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT));
+        assert(psx_bus_write32(&chop_machine.bus, PSX_GPU_GP1_ADDR,
+                               0x04000002u));
+        for (uint32_t i = 0u; i < 20u; ++i)
+            assert(psx_bus_write32(&chop_machine.bus, 0x1000u + i * 4u,
+                                   0xe6000000u));
+        assert(psx_bus_write32(&chop_machine.bus, PSX_DMA_DPCR_ADDR,
+                               chop_machine.dma.dpcr | (1u << 11u)));
+        assert(psx_bus_write32(&chop_machine.bus, PSX_DMA_BASE_ADDR + 0x20u,
+                               0x1000u));
+        assert(psx_bus_write32(&chop_machine.bus, PSX_DMA_BASE_ADDR + 0x24u,
+                               20u));
+        assert(psx_bus_write32(&chop_machine.bus, PSX_DMA_BASE_ADDR + 0x28u,
+                               (1u << 24u) | (1u << 28u) | (1u << 8u) |
+                               (5u << 16u) | 1u));
+        assert(chop_machine.dma.chopping_in_progress);
+        assert(chop_machine.dma.chopping_window_words_total == 20u);
+        assert(chop_machine.dma.chopping_window_words_remaining == 4u);
+        assert(chop_machine.dma.chopping_dma_cycles_remaining == 0u);
+        assert(chop_machine.dma.gpu_manual_fifo_waiting);
+        assert(psx_gpu_gp0_pending(&chop_machine.gpu) == 16u);
+        assert(chop_machine.dma.manual_words_transferred == 16u);
+        assert(chop_machine.dma.channel[2].madr == 0x1040u);
+        assert(chop_machine.dma.channel[2].bcr == 4u);
+
+        assert(psx_gpu_gp0_service(&chop_machine.gpu, 16u, &serviced));
+        assert(serviced == 16u);
+        assert(psx_bus_advance_dma_cycles(&chop_machine.bus, 1u));
+        assert(chop_machine.dma.chopping_window_words_remaining == 0u);
+        assert(chop_machine.dma.chopping_dma_cycles_remaining == 25u);
+        assert(!chop_machine.dma.gpu_manual_fifo_waiting);
+        assert(chop_machine.dma.manual_words_transferred == 20u);
+        assert(chop_machine.dma.channel[2].madr == 0x1050u);
+        assert(chop_machine.dma.channel[2].bcr == 0u);
+        assert((chop_machine.dma.channel[2].chcr & (1u << 24u)) != 0u);
+
+        assert(psx_bus_advance_dma_cycles(&chop_machine.bus, 25u));
+        assert(!chop_machine.dma.chopping_in_progress);
+        assert(chop_machine.dma.chopping_dma_cycles_remaining == 0u);
+        assert((chop_machine.dma.channel[2].chcr & (1u << 24u)) == 0u);
+        assert((chop_machine.dma.dicr & (1u << 26u)) != 0u);
+        assert(psx_gpu_gp0_pending(&chop_machine.gpu) == 4u);
+    }
+
     free(gpu_vram);
     free(bios);
     free(ram);
