@@ -1545,6 +1545,34 @@ int main(void)
     assert(gpu.texture_cache_valid[4u]);
     assert(gpu.texture_cache_data[4u][0] == 0x0020u);
 
+    /* Different 15-bit texture blocks can map to the same cache entry.
+     * The block tag must force a miss and replace the old eight-byte entry. */
+    assert(psx_gpu_gp0_write(&gpu, 0x01000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0xe1000100u)); /* 15-bit texture page. */
+    vram[0u] = 0x001fu;
+    vram[32u] = 0x03e0u;
+    {
+        const uint64_t misses_before = gpu.texture_cache_misses;
+        assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+        assert(psx_gpu_gp0_write(&gpu, 920u | (200u << 16u)));
+        assert(psx_gpu_gp0_write(&gpu, 0u));
+        assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+        assert(gpu.texture_cache_valid[0u]);
+        assert(gpu.texture_cache_block[0u] == 0u);
+        assert(gpu.texture_cache_data[0u][0] == 0x001fu);
+        assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+        assert(psx_gpu_gp0_write(&gpu, 921u | (200u << 16u)));
+        assert(psx_gpu_gp0_write(&gpu, 32u));
+        assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+        assert(gpu.texture_cache_block[0u] == 1u);
+        assert(gpu.texture_cache_data[0u][0] == 0x03e0u);
+        assert(gpu.texture_cache_misses == misses_before + 2u);
+        assert(psx_gpu_vram_read(&gpu, 920u, 200u, &pixel));
+        assert(pixel == 0x001fu);
+        assert(psx_gpu_vram_read(&gpu, 921u, 200u, &pixel));
+        assert(pixel == 0x03e0u);
+    }
+
     assert(gpu.texture_cache_hits > 0u);
     assert(gpu.texture_cache_misses > 0u);
     puts("GPU tests passed");
