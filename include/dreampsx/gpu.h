@@ -69,6 +69,7 @@ typedef struct {
     unsigned gp0_fifo_read;
     unsigned gp0_fifo_write;
     unsigned gp0_fifo_count;
+    bool gp0_servicing_fifo;
     bool gp0_fill_busy;
     uint64_t gp0_busy_cycles_x100;
     uint32_t gp0_fill_command;
