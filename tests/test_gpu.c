@@ -18,6 +18,10 @@ int main(void)
            1628u);
     assert(psx_gpu_estimate_fill_cycles_x100(0u, 0u, 0u, 10u) == 0u);
     assert(psx_gpu_estimate_fill_cycles_x100(0u, 0u, 16u, 0u) == 0u);
+    /* GP0(80h) wraps at VRAM edges; zero width/height encode full extents. */
+    assert(psx_gpu_estimate_vram_copy_cycles_x100(2u, 1u) == 7352u);
+    assert(psx_gpu_estimate_vram_copy_cycles_x100(0u, 1u) == 136124u);
+    assert(psx_gpu_estimate_vram_copy_cycles_x100(1u, 0u) == 1144712u);
     assert(psx_gpu_read_status(&gpu, &status));
     assert((status & 0x1c000000u) == 0x14000000u); /* ready cmd + DMA block */
     assert((status & (1u << 27u)) == 0u);
