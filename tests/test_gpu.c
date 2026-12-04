@@ -1360,6 +1360,44 @@ int main(void)
     }
     assert(gpu.force_mask_bit);
 
+    /* Textured GP0(25h): defer texture sampling and preserve the full
+     * command descriptor until the busy interval expires. */
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x1234u;
+    vram[10u * PSX_GPU_VRAM_WIDTH + 10u] = 0x5555u;
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x25000000u)); /* Raw textured triangle. */
+    assert(psx_gpu_gp0_enqueue(&gpu, 10u | (10u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 14u | (10u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x01000000u | 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 10u | (14u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0xe6000001u)); /* Later state command. */
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 7u, &serviced));
+        assert(serviced == 7u);
+        assert(gpu.gp0_textured_triangle_busy);
+        assert(gpu.gp0_busy_cycles_x100 == 8306u);
+        assert(psx_gpu_gp0_pending(&gpu) == 1u);
+        assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
+        assert(serviced == 0u);
+    }
+    assert(psx_gpu_vram_read(&gpu, 10u, 10u, &pixel));
+    assert(pixel == 0x5555u);
+    assert(psx_gpu_advance_cycles_x100(&gpu, 8305u));
+    assert(gpu.gp0_textured_triangle_busy);
+    assert(psx_gpu_advance_cycles_x100(&gpu, 1u));
+    assert(!gpu.gp0_textured_triangle_busy);
+    assert(psx_gpu_vram_read(&gpu, 10u, 10u, &pixel));
+    assert(pixel == 0x1234u);
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
+        assert(serviced == 1u);
+    }
+    assert(gpu.force_mask_bit);
+
     puts("GPU tests passed");
     return 0;
 }
