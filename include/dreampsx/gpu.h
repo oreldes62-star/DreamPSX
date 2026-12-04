@@ -106,6 +106,9 @@ typedef struct {
     bool texture_cache_valid[256];
     uint64_t texture_cache_hits;
     uint64_t texture_cache_misses;
+    /* Lookup outcomes for the most recently completed textured triangle. */
+    uint64_t texture_cache_last_draw_hits;
+    uint64_t texture_cache_last_draw_misses;
     uint32_t status;
     unsigned dma_direction;
     uint32_t command;
