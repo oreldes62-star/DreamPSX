@@ -1593,7 +1593,7 @@ int main(void)
      * with depth 1 rather than reusing the 4bpp interpretation. */
     assert(psx_gpu_gp1_write(&gpu, 0x01000000u));
     assert(psx_gpu_gp0_write(&gpu, 0xe1000080u)); /* 8bpp texture page. */
-    vram[0u] = 0x0100u; /* U=1 selects the high byte of VRAM word 0. */
+    vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0100u; /* V=1, U=1: high byte of row 1 word 0. */
     vram[5u * PSX_GPU_VRAM_WIDTH + 81u] = 0x03e0u; /* CLUT X=5*16, entry 1. */
     assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
     assert(psx_gpu_gp0_write(&gpu, 910u | (200u << 16u)));
