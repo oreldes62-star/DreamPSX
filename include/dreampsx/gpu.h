@@ -117,6 +117,10 @@ bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value);
 bool psx_gpu_gp0_enqueue(PsxGpu *gpu, uint32_t value);
 bool psx_gpu_gp0_service(PsxGpu *gpu, size_t max_words, size_t *serviced);
 size_t psx_gpu_gp0_pending(const PsxGpu *gpu);
+/* Estimated GP0(02h) fill execution cost in hundredths of PS1 master-clock cycles. */
+uint64_t psx_gpu_estimate_fill_cycles_x100(unsigned x, unsigned y,
+                                           unsigned encoded_width,
+                                           unsigned height);
 bool psx_gpu_gp1_write(PsxGpu *gpu, uint32_t value);
 bool psx_gpu_read_data(PsxGpu *gpu, uint32_t *value);
 bool psx_gpu_read_status(const PsxGpu *gpu, uint32_t *value);
