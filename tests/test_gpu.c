@@ -2068,6 +2068,64 @@ int main(void)
     assert(vram[1u * PSX_GPU_VRAM_WIDTH + 1u] == 0x83e0u);
     assert(psx_gpu_gp0_write(&gpu, 0xe6000000u));
 
+    /* FIFO must not let a following primitive's CLUT selection leak
+     * into a textured triangle that is still executing. The second triangle
+     * waits behind the first, then switches from CLUT A (red) to CLUT B
+     * (green) only after the first raster operation completes. */
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0010u; /* U=1 -> 4bpp index 1. */
+    vram[5u * PSX_GPU_VRAM_WIDTH + 81u] = 0x001fu; /* CLUT A[1]: red. */
+    vram[5u * PSX_GPU_VRAM_WIDTH + 97u] = 0x03e0u; /* CLUT B[1]: green. */
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x25000000u)); /* Raw textured triangle. */
+    assert(psx_gpu_gp0_enqueue(&gpu, 100u | (100u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u) |
+                               ((5u | (5u << 6u)) << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 104u | (100u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 100u | (104u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 7u, &serviced));
+        assert(serviced == 7u);
+        assert(gpu.gp0_textured_triangle_busy);
+        assert(gpu.clut_cache_valid);
+        assert(gpu.clut_cache_index == (5u | (5u << 6u)));
+    }
+
+    /* Queue the next triangle with another CLUT while the first is busy.
+     * Service must leave every word pending until the current draw finishes. */
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x25000000u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 110u | (100u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u) |
+                               ((6u | (5u << 6u)) << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 114u | (100u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 110u | (104u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    {
+        size_t serviced = 99u;
+        assert(psx_gpu_gp0_service(&gpu, 7u, &serviced));
+        assert(serviced == 0u);
+        assert(psx_gpu_gp0_pending(&gpu) == 7u);
+    }
+    assert(psx_gpu_advance_cycles_x100(&gpu, gpu.gp0_busy_cycles_x100));
+    assert(!gpu.gp0_textured_triangle_busy);
+    assert(psx_gpu_vram_read(&gpu, 101u, 101u, &pixel));
+    assert(pixel == 0x001fu);
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 7u, &serviced));
+        assert(serviced == 7u);
+        assert(gpu.gp0_textured_triangle_busy);
+        assert(gpu.clut_cache_index == (6u | (5u << 6u)));
+    }
+    assert(psx_gpu_advance_cycles_x100(&gpu, gpu.gp0_busy_cycles_x100));
+    assert(!gpu.gp0_textured_triangle_busy);
+    assert(psx_gpu_vram_read(&gpu, 111u, 101u, &pixel));
+    assert(pixel == 0x03e0u);
+    assert(psx_gpu_gp0_pending(&gpu) == 0u);
+
     assert(gpu.texture_cache_hits > 0u);
     assert(gpu.texture_cache_misses > 0u);
     puts("GPU tests passed");
