@@ -1140,6 +1140,50 @@ int main(void)
     assert(gpu.force_mask_bit);
     assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
 
+    /* A queued 80h copy remains invisible until its measured busy interval
+     * completes; wrapped source coordinates and the captured descriptor are
+     * retained while later GP0 commands wait in the FIFO. */
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    vram[200u * PSX_GPU_VRAM_WIDTH + 1023u] = 0x1357u;
+    vram[200u * PSX_GPU_VRAM_WIDTH] = 0x2468u;
+    vram[201u * PSX_GPU_VRAM_WIDTH + 1023u] = 0x369au;
+    vram[201u * PSX_GPU_VRAM_WIDTH] = 0x48bcu;
+    vram[210u * PSX_GPU_VRAM_WIDTH + 10u] = 0xaaaa u;
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x80000000u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1023u | (200u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 10u | (210u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 2u | (2u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0xe6000001u));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 5u, &serviced));
+        assert(serviced == 4u);
+        assert(gpu.gp0_copy_busy);
+        assert(gpu.gp0_busy_cycles_x100 == 9704u);
+        assert(psx_gpu_gp0_pending(&gpu) == 1u);
+        assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
+        assert(serviced == 0u);
+    }
+    assert(psx_gpu_vram_read(&gpu, 10u, 210u, &pixel) && pixel == 0xaaaau);
+    assert(psx_gpu_read_status(&gpu, &status));
+    assert((status & (1u << 26u)) == 0u);
+    assert((status & (1u << 28u)) == 0u);
+    assert(psx_gpu_advance_cycles_x100(&gpu, 9703u));
+    assert(gpu.gp0_copy_busy);
+    assert(psx_gpu_advance_cycles_x100(&gpu, 1u));
+    assert(!gpu.gp0_copy_busy);
+    assert(psx_gpu_vram_read(&gpu, 10u, 210u, &pixel) && pixel == 0x1357u);
+    assert(psx_gpu_vram_read(&gpu, 11u, 210u, &pixel) && pixel == 0x2468u);
+    assert(psx_gpu_vram_read(&gpu, 10u, 211u, &pixel) && pixel == 0x369au);
+    assert(psx_gpu_vram_read(&gpu, 11u, 211u, &pixel) && pixel == 0x48bcu);
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
+        assert(serviced == 1u);
+    }
+    assert(gpu.force_mask_bit);
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+
     /* Queued A0 upload changes VRAM only when the GPU services its words. */
     vram[100u * PSX_GPU_VRAM_WIDTH + 700u] = 0x7777u;
     assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
