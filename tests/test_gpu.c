@@ -1696,6 +1696,35 @@ int main(void)
     assert(gpu.texture_cache_page_x[8u] == 64u);
     assert(gpu.texture_cache_data[8u][1] == 0x7c00u);
 
+    /* 8bpp blocks U=0 and U=64 share cache entry zero but are distinct
+     * blocks. Sampling the second must replace the first entry's tag/data. */
+    assert(psx_gpu_gp1_write(&gpu, 0x01000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0xe1000080u)); /* 8bpp, page X=0. */
+    vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0001u; /* U=0 -> palette index 1. */
+    vram[1u * PSX_GPU_VRAM_WIDTH + 32u] = 0x0002u; /* U=64 -> index 2. */
+    vram[5u * PSX_GPU_VRAM_WIDTH + 81u] = 0x001fu;
+    vram[5u * PSX_GPU_VRAM_WIDTH + 82u] = 0x03e0u;
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 914u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu,
+        0u | (1u << 8u) | ((5u | (5u << 6u)) << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 914u, 200u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(gpu.texture_cache_valid[0u]);
+    assert(gpu.texture_cache_block[0u] == 0u);
+
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 915u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu,
+        64u | (1u << 8u) | ((5u | (5u << 6u)) << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 915u, 200u, &pixel));
+    assert(pixel == 0x03e0u);
+    assert(gpu.texture_cache_valid[0u]);
+    assert(gpu.texture_cache_block[0u] == 1u);
+    assert(gpu.texture_cache_data[0u][0] == 0x0002u);
+
     assert(gpu.texture_cache_hits > 0u);
     assert(gpu.texture_cache_misses > 0u);
     puts("GPU tests passed");
