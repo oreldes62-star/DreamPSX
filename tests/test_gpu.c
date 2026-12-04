@@ -1429,6 +1429,23 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 20u, 20u, &pixel));
     assert(pixel == 0x7fffu);
 
+    /* Published v2 cold-cache timing matrix for flat textured triangles.
+     * Same six-pixel/five-row geometry, with texture depth in UV1.TPage. */
+    gpu.parameters[0] = 10u | (10u << 16u);
+    gpu.parameters[2] = 14u | (10u << 16u);
+    gpu.parameters[4] = 10u | (14u << 16u);
+    gpu.parameters[3] = 1u | (1u << 8u); /* 4bpp */
+    assert(psx_gpu_estimate_textured_triangle_cycles_x100(
+               &gpu, false, false) == 21472u);
+    gpu.parameters[3] = 0x00800000u | 1u | (1u << 8u); /* 8bpp */
+    assert(psx_gpu_estimate_textured_triangle_cycles_x100(
+               &gpu, false, false) == 45850u);
+    gpu.parameters[3] = 0x01000000u | 1u | (1u << 8u); /* 15bpp */
+    assert(psx_gpu_estimate_textured_triangle_cycles_x100(
+               &gpu, false, false) == 17088u);
+    assert(psx_gpu_estimate_textured_triangle_cycles_x100(
+               &gpu, false, true) == 21828u);
+
     puts("GPU tests passed");
     return 0;
 }
