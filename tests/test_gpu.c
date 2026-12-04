@@ -1450,6 +1450,10 @@ int main(void)
     assert(!gpu.gp0_textured_triangle_busy);
     assert(psx_gpu_vram_read(&gpu, 20u, 20u, &pixel));
     assert(pixel == 0x7fffu);
+    /* Gouraud-textured draws expose their own counters, independent of the
+     * preceding raw-textured primitive and cumulative cache history. */
+    assert(gpu.texture_cache_last_draw_misses == 1u);
+    assert(gpu.texture_cache_last_draw_hits == 5u);
 
     /* Published v2 cold-cache timing matrix for flat textured triangles.
      * Same six-pixel/five-row geometry, with texture depth in UV1.TPage. */
