@@ -100,6 +100,8 @@ typedef struct {
     /* 2 KiB texture cache: 256 independently tagged 8-byte entries. */
     uint16_t texture_cache_data[256][4];
     uint16_t texture_cache_block[256];
+    uint16_t texture_cache_page_x[256];
+    uint16_t texture_cache_page_y[256];
     uint8_t texture_cache_depth[256];
     bool texture_cache_valid[256];
     uint32_t status;
