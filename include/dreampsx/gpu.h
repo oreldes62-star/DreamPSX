@@ -69,6 +69,11 @@ typedef struct {
     unsigned gp0_fifo_read;
     unsigned gp0_fifo_write;
     unsigned gp0_fifo_count;
+    bool gp0_fill_busy;
+    uint64_t gp0_busy_cycles_x100;
+    uint32_t gp0_fill_command;
+    uint32_t gp0_fill_xy;
+    uint32_t gp0_fill_wh;
     uint32_t status;
     unsigned dma_direction;
     uint32_t command;
@@ -117,6 +122,8 @@ bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value);
 bool psx_gpu_gp0_enqueue(PsxGpu *gpu, uint32_t value);
 bool psx_gpu_gp0_service(PsxGpu *gpu, size_t max_words, size_t *serviced);
 size_t psx_gpu_gp0_pending(const PsxGpu *gpu);
+/* Advance a deferred GP0 operation in hundredths of PS1 master-clock cycles. */
+bool psx_gpu_advance_cycles_x100(PsxGpu *gpu, uint64_t elapsed_cycles_x100);
 /* Estimated GP0(02h) fill execution cost in hundredths of PS1 master-clock cycles. */
 uint64_t psx_gpu_estimate_fill_cycles_x100(unsigned x, unsigned y,
                                            unsigned encoded_width,
