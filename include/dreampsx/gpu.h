@@ -121,6 +121,9 @@ size_t psx_gpu_gp0_pending(const PsxGpu *gpu);
 uint64_t psx_gpu_estimate_fill_cycles_x100(unsigned x, unsigned y,
                                            unsigned encoded_width,
                                            unsigned height);
+/* Estimated GP0(80h) VRAM-copy cost in hundredths of master-clock cycles. */
+uint64_t psx_gpu_estimate_vram_copy_cycles_x100(unsigned encoded_width,
+                                                unsigned encoded_height);
 bool psx_gpu_gp1_write(PsxGpu *gpu, uint32_t value);
 bool psx_gpu_read_data(PsxGpu *gpu, uint32_t *value);
 bool psx_gpu_read_status(const PsxGpu *gpu, uint32_t *value);
