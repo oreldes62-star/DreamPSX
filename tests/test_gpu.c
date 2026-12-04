@@ -1396,6 +1396,9 @@ int main(void)
     assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
     assert(psx_gpu_gp0_write(&gpu, 0xe3000000u | 10u | (10u << 10u)));
     assert(psx_gpu_gp0_write(&gpu, 0xe4000000u | 12u | (12u << 10u)));
+    for (unsigned y = 10u; y <= 12u; ++y)
+        for (unsigned x = 10u; x <= 12u; ++x)
+            vram[y * PSX_GPU_VRAM_WIDTH + x] = 0u;
     assert(psx_gpu_gp0_enqueue(&gpu, 0x200000ffu));
     assert(psx_gpu_gp0_enqueue(&gpu, 8u | (8u << 16u)));
     assert(psx_gpu_gp0_enqueue(&gpu, 14u | (8u << 16u)));
