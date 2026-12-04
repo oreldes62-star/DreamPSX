@@ -1398,6 +1398,34 @@ int main(void)
     }
     assert(gpu.force_mask_bit);
 
+    /* Gouraud textured GP0(34h): verify the eight-word interleaved
+     * color/XY/UV layout is also deferred through the same GPU pipeline. */
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x7fffu;
+    vram[20u * PSX_GPU_VRAM_WIDTH + 20u] = 0x5555u;
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x34ffffffu));
+    assert(psx_gpu_gp0_enqueue(&gpu, 20u | (20u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x00ffffffu));
+    assert(psx_gpu_gp0_enqueue(&gpu, 24u | (20u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x01000000u | 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x00ffffffu));
+    assert(psx_gpu_gp0_enqueue(&gpu, 20u | (24u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 9u, &serviced));
+        assert(serviced == 9u);
+        assert(gpu.gp0_textured_triangle_busy);
+        assert(gpu.gp0_busy_cycles_x100 == 8306u);
+    }
+    assert(psx_gpu_vram_read(&gpu, 20u, 20u, &pixel));
+    assert(pixel == 0x5555u);
+    assert(psx_gpu_advance_cycles_x100(&gpu, 8306u));
+    assert(!gpu.gp0_textured_triangle_busy);
+    assert(psx_gpu_vram_read(&gpu, 20u, 20u, &pixel));
+    assert(pixel == 0x7fffu);
+
     puts("GPU tests passed");
     return 0;
 }
