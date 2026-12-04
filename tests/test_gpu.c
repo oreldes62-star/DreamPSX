@@ -1100,6 +1100,46 @@ int main(void)
         assert(psx_gpu_gp0_pending(&gpu) == 0u);
     }
 
+    /* A queued fill is parsed, then holds the execution engine busy until
+     * its fractional timing estimate expires. Later FIFO commands wait and
+     * VRAM remains unchanged until the fill completion edge. */
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    vram[100u * PSX_GPU_VRAM_WIDTH + 700u] = 0x7777u;
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x020000ffu));
+    assert(psx_gpu_gp0_enqueue(&gpu, 700u | (100u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0xe6000001u));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 4u, &serviced));
+        assert(serviced == 3u);
+        assert(psx_gpu_gp0_pending(&gpu) == 1u);
+        assert(gpu.gp0_fill_busy);
+        assert(gpu.gp0_busy_cycles_x100 == 1628u);
+        assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
+        assert(serviced == 0u);
+    }
+    assert(psx_gpu_vram_read(&gpu, 700u, 100u, &pixel));
+    assert(pixel == 0x7777u);
+    assert(psx_gpu_read_status(&gpu, &status));
+    assert((status & (1u << 26u)) == 0u);
+    assert((status & (1u << 28u)) == 0u);
+    assert(psx_gpu_advance_cycles_x100(&gpu, 1600u));
+    assert(gpu.gp0_fill_busy);
+    assert(psx_gpu_advance_cycles_x100(&gpu, 27u));
+    assert(gpu.gp0_fill_busy);
+    assert(psx_gpu_advance_cycles_x100(&gpu, 1u));
+    assert(!gpu.gp0_fill_busy);
+    assert(psx_gpu_vram_read(&gpu, 700u, 100u, &pixel));
+    assert(pixel == 0x001fu);
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
+        assert(serviced == 1u);
+    }
+    assert(gpu.force_mask_bit);
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+
     /* Queued A0 upload changes VRAM only when the GPU services its words. */
     vram[100u * PSX_GPU_VRAM_WIDTH + 700u] = 0x7777u;
     assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
