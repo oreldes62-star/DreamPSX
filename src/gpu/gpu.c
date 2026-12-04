@@ -930,6 +930,7 @@ void psx_gpu_reset(PsxGpu *gpu)
     gpu->gp0_fifo_count = 0u;
     gpu->gp0_fill_busy = false;
     gpu->gp0_copy_busy = false;
+    gpu->gp0_rectangle_busy = false;
     gpu->gp0_busy_cycles_x100 = 0u;
     gpu->gp0_fill_command = 0u;
     gpu->gp0_fill_xy = 0u;
@@ -937,6 +938,10 @@ void psx_gpu_reset(PsxGpu *gpu)
     gpu->gp0_copy_source = 0u;
     gpu->gp0_copy_destination = 0u;
     gpu->gp0_copy_size = 0u;
+    gpu->gp0_rectangle_command = 0u;
+    gpu->gp0_rectangle_xy = 0u;
+    gpu->gp0_rectangle_width = 0u;
+    gpu->gp0_rectangle_height = 0u;
     gpu->status = GPU_STATUS_RESET;
     gpu->dma_direction = 0u;
     gpu->command = 0u;
@@ -1096,14 +1101,38 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
                 }
                 (void)width;
             }
-            else if (opcode == 0x60u)
-                execute_variable_rectangle(gpu);
-            else if (opcode == 0x68u)
-                execute_rectangle(gpu, 1u, 1u);
-            else if (opcode == 0x70u)
-                execute_rectangle(gpu, 8u, 8u);
-            else if (opcode == 0x78u)
-                execute_rectangle(gpu, 16u, 16u);
+            else if (opcode == 0x60u || opcode == 0x68u ||
+                     opcode == 0x70u || opcode == 0x78u) {
+                unsigned width = 1u;
+                unsigned height = 1u;
+                const uint32_t xy = gpu->parameters[0];
+                if (opcode == 0x60u) {
+                    const uint32_t wh = gpu->parameters[1];
+                    width = wh & 0x3ffu;
+                    height = (wh >> 16u) & 0x1ffu;
+                } else if (opcode == 0x70u) {
+                    width = 8u; height = 8u;
+                } else if (opcode == 0x78u) {
+                    width = 16u; height = 16u;
+                }
+                if (!gpu->gp0_servicing_fifo) {
+                    execute_rectangle(gpu, width, height);
+                } else {
+                    const uint64_t cost =
+                        psx_gpu_estimate_flat_rectangle_cycles_x100(
+                            gpu, xy, width, height);
+                    if (cost != 0u) {
+                        gpu->gp0_rectangle_command = gpu->command;
+                        gpu->gp0_rectangle_xy = xy;
+                        gpu->gp0_rectangle_width = width;
+                        gpu->gp0_rectangle_height = height;
+                        gpu->gp0_busy_cycles_x100 = cost;
+                        gpu->gp0_rectangle_busy = true;
+                    } else {
+                        execute_rectangle(gpu, width, height);
+                    }
+                }
+            }
             else if (opcode >= 0x64u && opcode <= 0x67u)
                 execute_variable_textured_rectangle(
                     gpu, (opcode & 1u) == 0u, (opcode & 2u) != 0u);
@@ -1319,7 +1348,8 @@ bool psx_gpu_gp0_service(PsxGpu *gpu, size_t max_words, size_t *serviced)
     if (!gpu || !gpu->initialized || !serviced) return false;
 
     while (count < max_words && gpu->gp0_fifo_count != 0u &&
-           !gpu->gp0_fill_busy && !gpu->gp0_copy_busy) {
+           !gpu->gp0_fill_busy && !gpu->gp0_copy_busy &&
+           !gpu->gp0_rectangle_busy) {
         const uint32_t value = gpu->gp0_fifo[gpu->gp0_fifo_read];
         gpu->gp0_servicing_fifo = true;
         if (!gpu_consume_gp0_word(gpu, value)) {
@@ -1347,8 +1377,9 @@ size_t psx_gpu_gp0_pending(const PsxGpu *gpu)
 bool psx_gpu_advance_cycles_x100(PsxGpu *gpu, uint64_t elapsed_cycles_x100)
 {
     if (!gpu || !gpu->initialized) return false;
-    if ((!gpu->gp0_fill_busy && !gpu->gp0_copy_busy) ||
-        elapsed_cycles_x100 == 0u) return true;
+    if ((!gpu->gp0_fill_busy && !gpu->gp0_copy_busy &&
+         !gpu->gp0_rectangle_busy) || elapsed_cycles_x100 == 0u)
+        return true;
     if (elapsed_cycles_x100 < gpu->gp0_busy_cycles_x100) {
         gpu->gp0_busy_cycles_x100 -= elapsed_cycles_x100;
         return true;
@@ -1359,12 +1390,18 @@ bool psx_gpu_advance_cycles_x100(PsxGpu *gpu, uint64_t elapsed_cycles_x100)
         gpu->gp0_fill_busy = false;
         execute_fill_rectangle(gpu, gpu->gp0_fill_command,
                                gpu->gp0_fill_xy, gpu->gp0_fill_wh);
-    } else {
+    } else if (gpu->gp0_copy_busy) {
         gpu->gp0_copy_busy = false;
         gpu->parameters[0] = gpu->gp0_copy_source;
         gpu->parameters[1] = gpu->gp0_copy_destination;
         gpu->parameters[2] = gpu->gp0_copy_size;
         execute_vram_copy(gpu);
+    } else {
+        gpu->gp0_rectangle_busy = false;
+        gpu->command = gpu->gp0_rectangle_command;
+        gpu->parameters[0] = gpu->gp0_rectangle_xy;
+        execute_rectangle(gpu, gpu->gp0_rectangle_width,
+                          gpu->gp0_rectangle_height);
     }
     return true;
 }
@@ -1484,13 +1521,14 @@ bool psx_gpu_read_status(const PsxGpu *gpu, uint32_t *value)
                              (3u << 29u));
     can_receive_command =
         !gpu->gp0_fill_busy && !gpu->gp0_copy_busy &&
+        !gpu->gp0_rectangle_busy &&
         psx_gpu_gp0_pending(gpu) < PSX_GPU_GP0_FIFO_CAPACITY &&
         gpu->parameter_expected == 0u &&
         gpu->transfer_mode == PSX_GPU_TRANSFER_IDLE;
     /* During A0h image upload, GP0 is occupied by pixel data rather than
      * commands, but DMA is explicitly allowed to feed the image stream. */
     can_receive_dma_block =
-        !gpu->gp0_fill_busy &&
+        !gpu->gp0_fill_busy && !gpu->gp0_rectangle_busy &&
         psx_gpu_gp0_pending(gpu) < PSX_GPU_GP0_FIFO_CAPACITY &&
         (can_receive_command ||
          gpu->transfer_mode == PSX_GPU_TRANSFER_CPU_TO_VRAM);
