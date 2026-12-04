@@ -73,6 +73,7 @@ typedef struct {
     bool gp0_fill_busy;
     bool gp0_copy_busy;
     bool gp0_rectangle_busy;
+    bool gp0_triangle_busy;
     uint64_t gp0_busy_cycles_x100;
     uint32_t gp0_fill_command;
     uint32_t gp0_fill_xy;
@@ -84,6 +85,8 @@ typedef struct {
     uint32_t gp0_rectangle_xy;
     unsigned gp0_rectangle_width;
     unsigned gp0_rectangle_height;
+    uint32_t gp0_triangle_command;
+    uint32_t gp0_triangle_xy[3];
     uint32_t status;
     unsigned dma_direction;
     uint32_t command;
