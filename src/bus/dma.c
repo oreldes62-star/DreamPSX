@@ -354,6 +354,8 @@ bool psx_dma_write32(PsxDmaController *dma, uint32_t address,
                 dma->gpu_linked_fifo_active = false;
                 dma->gpu_linked_fifo_waiting = false;
                 dma->gpu_request_delay_cycles_remaining = 0u;
+                dma->chopping_window_words_remaining = 0u;
+                dma->chopping_window_words_total = 0u;
                 dma->gpu_request_block_size = 0u;
                 dma->gpu_request_blocks_remaining = 0u;
             }
@@ -375,6 +377,8 @@ bool psx_dma_write32(PsxDmaController *dma, uint32_t address,
                 dma->gpu_linked_fifo_active = false;
                 dma->gpu_linked_fifo_waiting = false;
                 dma->gpu_request_delay_cycles_remaining = 0u;
+                dma->chopping_window_words_remaining = 0u;
+                dma->chopping_window_words_total = 0u;
                 dma->gpu_request_block_size = 0u;
             }
             if (channel == 2u &&
