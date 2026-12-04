@@ -19,6 +19,14 @@ void psx_dma_reset(PsxDmaController *dma)
     dma->cdrom_words_transferred = 0u;
     dma->spu_request_block_words_remaining = 0u;
     dma->spu_request_delay_cycles_remaining = 0u;
+    dma->gpu_request_delay_cycles_remaining = 0u;
+    dma->gpu_request_block_size = 0u;
+    dma->gpu_request_blocks_remaining = 0u;
+    dma->gpu_manual_start_address = 0u;
+    dma->gpu_manual_next_address = 0u;
+    dma->gpu_manual_words_remaining = 0u;
+    dma->gpu_manual_fifo_active = false;
+    dma->gpu_manual_fifo_waiting = false;
     dma->linked_list_headers_read = 0u;
     dma->gpu_linked_header_address = 0u;
     dma->gpu_linked_payload_address = 0u;
@@ -330,26 +338,41 @@ bool psx_dma_write32(PsxDmaController *dma, uint32_t address,
         else if (reg == 1u) {
             dma->channel[channel].bcr = value;
             if (channel == 2u) {
+                dma->gpu_manual_start_address = 0u;
+                dma->gpu_manual_next_address = 0u;
+                dma->gpu_manual_words_remaining = 0u;
                 dma->gpu_manual_fifo_active = false;
                 dma->gpu_manual_fifo_waiting = false;
+                dma->gpu_linked_header_address = 0u;
+                dma->gpu_linked_payload_address = 0u;
+                dma->gpu_linked_next_header = 0u;
+                dma->gpu_linked_payload_remaining = 0u;
+                dma->gpu_linked_packet_count = 0u;
+                dma->gpu_linked_total_words = 0u;
                 dma->gpu_linked_fifo_active = false;
                 dma->gpu_linked_fifo_waiting = false;
+                dma->gpu_request_delay_cycles_remaining = 0u;
                 dma->gpu_request_block_size = 0u;
                 dma->gpu_request_blocks_remaining = 0u;
-    dma->gpu_manual_start_address = 0u;
-    dma->gpu_manual_next_address = 0u;
-    dma->gpu_manual_words_remaining = 0u;
-    dma->gpu_manual_fifo_active = false;
-    dma->gpu_manual_fifo_waiting = false;
             }
         } else if (reg == 2u) {
             if (channel == 2u &&
                 (dma->channel[channel].chcr & (1u << 24u)) == 0u &&
                 (value & (1u << 24u)) != 0u) {
+                dma->gpu_manual_start_address = 0u;
+                dma->gpu_manual_next_address = 0u;
+                dma->gpu_manual_words_remaining = 0u;
                 dma->gpu_manual_fifo_active = false;
                 dma->gpu_manual_fifo_waiting = false;
+                dma->gpu_linked_header_address = 0u;
+                dma->gpu_linked_payload_address = 0u;
+                dma->gpu_linked_next_header = 0u;
+                dma->gpu_linked_payload_remaining = 0u;
+                dma->gpu_linked_packet_count = 0u;
+                dma->gpu_linked_total_words = 0u;
                 dma->gpu_linked_fifo_active = false;
                 dma->gpu_linked_fifo_waiting = false;
+                dma->gpu_request_delay_cycles_remaining = 0u;
                 dma->gpu_request_block_size = 0u;
             }
             if (channel == 2u &&
