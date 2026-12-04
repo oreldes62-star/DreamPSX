@@ -1340,7 +1340,8 @@ int main(void)
         assert(psx_gpu_gp0_service(&gpu, 7u, &serviced));
         assert(serviced == 6u);
         assert(gpu.gp0_gouraud_triangle_busy);
-        assert(gpu.gp0_busy_cycles_x100 == 8306u);
+        /* v2 cold 15bpp: 130 + 4*5 + 6*3.48 = 170.88 cycles. */
+        assert(gpu.gp0_busy_cycles_x100 == 17088u);
         assert(psx_gpu_gp0_pending(&gpu) == 1u);
         assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
         assert(serviced == 0u);
@@ -1385,7 +1386,7 @@ int main(void)
     }
     assert(psx_gpu_vram_read(&gpu, 10u, 10u, &pixel));
     assert(pixel == 0x5555u);
-    assert(psx_gpu_advance_cycles_x100(&gpu, 8305u));
+    assert(psx_gpu_advance_cycles_x100(&gpu, 17087u));
     assert(gpu.gp0_textured_triangle_busy);
     assert(psx_gpu_advance_cycles_x100(&gpu, 1u));
     assert(!gpu.gp0_textured_triangle_busy);
@@ -1417,11 +1418,13 @@ int main(void)
         assert(psx_gpu_gp0_service(&gpu, 9u, &serviced));
         assert(serviced == 9u);
         assert(gpu.gp0_textured_triangle_busy);
-        assert(gpu.gp0_busy_cycles_x100 == 8306u);
+        /* Published v2 Gouraud-textured cached baseline:
+         * 295 + 5*2 + 6*1.00 = 311 cycles. */
+        assert(gpu.gp0_busy_cycles_x100 == 31100u);
     }
     assert(psx_gpu_vram_read(&gpu, 20u, 20u, &pixel));
     assert(pixel == 0x5555u);
-    assert(psx_gpu_advance_cycles_x100(&gpu, 8306u));
+    assert(psx_gpu_advance_cycles_x100(&gpu, 31100u));
     assert(!gpu.gp0_textured_triangle_busy);
     assert(psx_gpu_vram_read(&gpu, 20u, 20u, &pixel));
     assert(pixel == 0x7fffu);
