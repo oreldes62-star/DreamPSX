@@ -275,6 +275,7 @@ int main(void)
         assert(psx_gpu_gp0_service(&machine.gpu, 16u, &serviced));
         assert(serviced == 3u);
     }
+    assert(psx_gpu_advance_cycles_x100(&machine.gpu, 1628u));
     assert(machine.gpu.parameter_expected == 0u);
     assert(psx_gpu_vram_read(&machine.gpu, 20u, 0u, &half));
     assert(half == 0x03e0u);
