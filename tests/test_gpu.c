@@ -870,6 +870,7 @@ int main(void)
         static const uint16_t expected_blends[4] = {
             0xbdffu, 0xffffu, 0x8000u, 0x9cffu
         };
+        assert(psx_gpu_gp0_write(&gpu, 0x01000000u));
         vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0xffffu;
         for (unsigned mode = 0u; mode < 4u; ++mode) {
             vram[461u * PSX_GPU_VRAM_WIDTH + 961u] = 0x001fu;
@@ -891,6 +892,7 @@ int main(void)
         }
 
         /* An STP-clear texel is copied without blending, even in mode 1. */
+        assert(psx_gpu_gp0_write(&gpu, 0x01000000u));
         vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x7fffu;
         vram[461u * PSX_GPU_VRAM_WIDTH + 961u] = 0x001fu;
         assert(psx_gpu_gp0_write(&gpu, 0xe1000000u));
