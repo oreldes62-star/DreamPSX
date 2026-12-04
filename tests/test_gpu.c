@@ -433,6 +433,7 @@ int main(void)
     /* STP enables semi-transparency only for textured pixels that carry it. */
     assert(psx_gpu_gp0_write(&gpu, 0xe1000100u)); /* 16-bit texture page, ABR 0. */
     assert(psx_gpu_gp0_write(&gpu, 0xe6000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0x01000000u)); /* Flush after texture VRAM update. */
     vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x801fu; /* Red texel, STP set. */
     vram[180u * PSX_GPU_VRAM_WIDTH + 890u] = 0x7c00u; /* Blue background. */
     assert(psx_gpu_gp0_write(&gpu, 0x67000000u)); /* Raw, semi-transparent. */
@@ -452,6 +453,7 @@ int main(void)
     assert(pixel == 0x801fu);
 
     /* The same command must not blend when the sampled texel has no STP. */
+    assert(psx_gpu_gp0_write(&gpu, 0x01000000u));
     vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x001fu;
     vram[181u * PSX_GPU_VRAM_WIDTH + 890u] = 0x7c00u;
     assert(psx_gpu_gp0_write(&gpu, 0x67000000u));
@@ -462,6 +464,7 @@ int main(void)
     assert(pixel == 0x001fu);
 
     /* E6 force-mask is applied after texture blending; check-mask blocks it. */
+    assert(psx_gpu_gp0_write(&gpu, 0x01000000u));
     vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x801fu;
     vram[182u * PSX_GPU_VRAM_WIDTH + 890u] = 0x7c00u;
     assert(psx_gpu_gp0_write(&gpu, 0xe6000001u));
