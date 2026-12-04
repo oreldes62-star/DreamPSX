@@ -1419,6 +1419,27 @@ int main(void)
         assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
         assert(serviced == 1u);
     }
+
+    /* A second draw sampling the same six texels should reuse the resident
+     * cache entry completely: six hits and no reload. */
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x25000000u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 30u | (30u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 34u | (30u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x01000000u | 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 30u | (34u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 7u, &serviced));
+        assert(serviced == 7u);
+        assert(gpu.gp0_textured_triangle_busy);
+    }
+    assert(psx_gpu_advance_cycles_x100(&gpu, 17088u));
+    assert(!gpu.gp0_textured_triangle_busy);
+    assert(gpu.texture_cache_last_draw_misses == 0u);
+    assert(gpu.texture_cache_last_draw_hits == 6u);
+
     assert(gpu.force_mask_bit);
 
     /* Gouraud textured GP0(34h): verify the eight-word interleaved
