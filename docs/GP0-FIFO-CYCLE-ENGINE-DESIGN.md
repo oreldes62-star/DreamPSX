@@ -124,3 +124,28 @@ Implementation order:
 ## Calibration and release criteria
 
 Do not call the FIFO cycle-accurate until throughput and command/rasterization costs have been calibrated. Do not call the GPU FIFO integration complete until chopped DMA and the documented sub-word CPU-store behavior are resolved. Host test success does not replace Flycast/CDI or physical Dreamcast testing.
+
+
+## Texture-cache implementation research (2026-12-04)
+
+The next timing/texture milestone is split into two distinct pieces; do not model both as a generic cache hit:
+
+- The PS1 GPU has a 2 KiB texture cache. Its effective texture-page footprint is reported as 64x64 texels for 4bpp, 32x64 for 8bpp, and 32x32 for 15bpp. The page is divided into non-overlapping cache blocks; each block has 256 entries of 8 bytes. Entry numbering is shared across blocks, so equal entry numbers from different blocks cannot coexist. The published description does not fully specify replacement policy or all conflict behavior. A guessed LRU or direct-mapped implementation would therefore be misleading.
+- There is a separate CLUT cache. The PSX-SPX description says it persists across drawing commands and is invalidated when a different CLUT index is used or GP0(01h) is issued. Its relationship to the texture cache is not established, so keep the two states separate.
+- GP0(01h) is a one-word GP0 command that clears the texture cache. It must be parsed in FIFO order, not confused with GP1(01h), which resets the command buffer and pending transfer.
+- Published timing tables distinguish cached texture data from uncached data. “Cached” means texels already reside in the texture cache; “uncached” benchmark cases explicitly invalidate texture and CLUT caches before drawing. Most real primitives mix hits and misses, so a single cold/warm boolean is not a sufficient timing model.
+
+Implementation guardrails:
+1. Implement and test GP0(01h) FIFO parsing and cache invalidation first.
+2. Add CLUT-cache state independently, keyed by the actual CLUT selection and with the documented invalidation behavior; test reuse across primitives, switching CLUTs, and explicit clear.
+3. Model texture-cache entries only after the address-to-block/entry mapping is covered by tests. Keep replacement/conflict policy marked unknown until supported by hardware traces or a stronger reference.
+4. Keep texture sampling correctness separate from timing: cached texels must reproduce stale-data behavior when VRAM is modified without the required cache clear, rather than silently reading live VRAM every time.
+5. Do not select cached timing coefficients for every later primitive merely because a cache object exists. Count/estimate actual cache hits and misses only after the cache model is validated.
+
+References:
+- PSX-SPX GPU texture caching: https://psx-spx.consoledev.net/ps1/gpu/texture-caching/
+- PSX-SPX GPU drawing timings and cached/uncached benchmark definitions: https://psx-spx.consoledev.net/dev/ps1/gpu/drawing-timings/
+- PSX.Wiki GP0 transfer and GP0(01h) clear-cache command: https://psx.wiki/hardware/gpu/gp0-transfer/
+- PSX.Wiki texture-cache notes and access-cycle observations: https://psx.wiki/hardware/gpu/texture-cache/
+
+This section records verified behavior and explicit unknowns; it does not claim that a texture cache has already been implemented.
