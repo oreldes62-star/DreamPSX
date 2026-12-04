@@ -1782,6 +1782,23 @@ int main(void)
     assert(gpu.texture_cache_page_y[4u] == 256u);
     assert(gpu.texture_cache_data[4u][0] == 0x0002u);
 
+    /* An 8bpp CLUT starting at VRAM X=1008 wraps its 256 entries at
+     * the right edge. Index 16 must be fetched from X=0, not overread. */
+    assert(psx_gpu_gp1_write(&gpu, 0x01000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0xe1000080u)); /* 8bpp texture page. */
+    vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0010u; /* U=0 -> palette index 16. */
+    vram[5u * PSX_GPU_VRAM_WIDTH] = 0x03e0u; /* Wrapped CLUT entry 16. */
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 920u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu,
+        0u | (1u << 8u) | ((63u | (5u << 6u)) << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 920u, 200u, &pixel));
+    assert(pixel == 0x03e0u);
+    assert(gpu.clut_cache_valid);
+    assert(gpu.clut_cache_entries == 256u);
+    assert(gpu.clut_cache[16u] == 0x03e0u);
+
     assert(gpu.texture_cache_hits > 0u);
     assert(gpu.texture_cache_misses > 0u);
     puts("GPU tests passed");
