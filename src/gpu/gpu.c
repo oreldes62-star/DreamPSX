@@ -135,15 +135,14 @@ uint64_t psx_gpu_estimate_vram_copy_cycles_x100(unsigned encoded_width,
     return 5000u + (uint64_t)height * 2100u + pixels * 126u;
 }
 
-static void execute_fill_rectangle(PsxGpu *gpu)
+static void execute_fill_rectangle(PsxGpu *gpu, uint32_t command,
+                                    uint32_t xy, uint32_t wh)
 {
-    const uint32_t xy = gpu->parameters[0];
-    const uint32_t wh = gpu->parameters[1];
     const unsigned x = (xy & 0x3ffu) & ~15u;
     const unsigned y = (xy >> 16u) & 0x1ffu;
     const unsigned width = ((wh & 0x3ffu) + 15u) & ~15u;
     const unsigned height = (wh >> 16u) & 0x1ffu;
-    const uint16_t color = rgb24_to_rgb15(gpu->command);
+    const uint16_t color = rgb24_to_rgb15(command);
 
     for (unsigned row = 0; row < height; ++row) {
         const unsigned py = y + row;
@@ -929,6 +928,11 @@ void psx_gpu_reset(PsxGpu *gpu)
     gpu->gp0_fifo_read = 0u;
     gpu->gp0_fifo_write = 0u;
     gpu->gp0_fifo_count = 0u;
+    gpu->gp0_fill_busy = false;
+    gpu->gp0_busy_cycles_x100 = 0u;
+    gpu->gp0_fill_command = 0u;
+    gpu->gp0_fill_xy = 0u;
+    gpu->gp0_fill_wh = 0u;
     gpu->status = GPU_STATUS_RESET;
     gpu->dma_direction = 0u;
     gpu->command = 0u;
@@ -1063,8 +1067,24 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
         gpu->parameters[gpu->parameter_count++] = value;
         if (gpu->parameter_count == gpu->parameter_expected) {
             const unsigned opcode = gpu->command >> 24u;
-            if (opcode == 0x02u)
-                execute_fill_rectangle(gpu);
+            if (opcode == 0x02u) {
+                const uint32_t xy = gpu->parameters[0];
+                const uint32_t wh = gpu->parameters[1];
+                const unsigned x = xy & 0x3ffu;
+                const unsigned y = (xy >> 16u) & 0x1ffu;
+                const unsigned width = ((wh & 0x3ffu) + 15u) & ~15u;
+                const unsigned height = (wh >> 16u) & 0x1ffu;
+                gpu->gp0_fill_command = gpu->command;
+                gpu->gp0_fill_xy = xy;
+                gpu->gp0_fill_wh = wh;
+                gpu->gp0_busy_cycles_x100 =
+                    psx_gpu_estimate_fill_cycles_x100(x, y, wh & 0x3ffu,
+                                                      height);
+                gpu->gp0_fill_busy = gpu->gp0_busy_cycles_x100 != 0u;
+                if (!gpu->gp0_fill_busy)
+                    execute_fill_rectangle(gpu, gpu->command, xy, wh);
+                (void)width;
+            }
             else if (opcode == 0x60u)
                 execute_variable_rectangle(gpu);
             else if (opcode == 0x68u)
@@ -1272,7 +1292,8 @@ bool psx_gpu_gp0_service(PsxGpu *gpu, size_t max_words, size_t *serviced)
 
     if (!gpu || !gpu->initialized || !serviced) return false;
 
-    while (count < max_words && gpu->gp0_fifo_count != 0u) {
+    while (count < max_words && gpu->gp0_fifo_count != 0u &&
+           !gpu->gp0_fill_busy) {
         const uint32_t value = gpu->gp0_fifo[gpu->gp0_fifo_read];
         if (!gpu_consume_gp0_word(gpu, value)) {
             *serviced = count;
@@ -1292,6 +1313,22 @@ bool psx_gpu_gp0_service(PsxGpu *gpu, size_t max_words, size_t *serviced)
 size_t psx_gpu_gp0_pending(const PsxGpu *gpu)
 {
     return gpu && gpu->initialized ? gpu->gp0_fifo_count : 0u;
+}
+
+bool psx_gpu_advance_cycles_x100(PsxGpu *gpu, uint64_t elapsed_cycles_x100)
+{
+    if (!gpu || !gpu->initialized) return false;
+    if (!gpu->gp0_fill_busy || elapsed_cycles_x100 == 0u) return true;
+    if (elapsed_cycles_x100 < gpu->gp0_busy_cycles_x100) {
+        gpu->gp0_busy_cycles_x100 -= elapsed_cycles_x100;
+        return true;
+    }
+
+    gpu->gp0_busy_cycles_x100 = 0u;
+    gpu->gp0_fill_busy = false;
+    execute_fill_rectangle(gpu, gpu->gp0_fill_command,
+                           gpu->gp0_fill_xy, gpu->gp0_fill_wh);
+    return true;
 }
 
 bool psx_gpu_gp1_write(PsxGpu *gpu, uint32_t value)
@@ -1408,12 +1445,14 @@ bool psx_gpu_read_status(const PsxGpu *gpu, uint32_t *value)
     status = gpu->status & ~((1u << 25u) | (7u << 26u) |
                              (3u << 29u));
     can_receive_command =
+        !gpu->gp0_fill_busy &&
         psx_gpu_gp0_pending(gpu) < PSX_GPU_GP0_FIFO_CAPACITY &&
         gpu->parameter_expected == 0u &&
         gpu->transfer_mode == PSX_GPU_TRANSFER_IDLE;
     /* During A0h image upload, GP0 is occupied by pixel data rather than
      * commands, but DMA is explicitly allowed to feed the image stream. */
     can_receive_dma_block =
+        !gpu->gp0_fill_busy &&
         psx_gpu_gp0_pending(gpu) < PSX_GPU_GP0_FIFO_CAPACITY &&
         (can_receive_command ||
          gpu->transfer_mode == PSX_GPU_TRANSFER_CPU_TO_VRAM);
