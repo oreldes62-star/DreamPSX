@@ -501,6 +501,47 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
     }
 
     while (dma->chopping_in_progress) {
+        /* A RAM-to-GP0 chopped burst is not timed until every word in the
+         * burst has been accepted by the bounded FIFO. If the FIFO filled,
+         * resume from the persistent source cursor after GPU service frees it. */
+        if (dma->chopping_window_words_remaining != 0u) {
+            const uint64_t accepted_before = dma->manual_words_transferred;
+            bool completed = false;
+            const bool transfer_ok = psx_dma_execute_gpu_manual_fifo_window(
+                dma, bus->memory, bus->gpu,
+                dma->chopping_window_words_remaining, &completed);
+            if (!transfer_ok) {
+                psx_dma_abort_channel(dma, 2u);
+                dma->chopping_in_progress = false;
+                dma->chopping_completion_pending = false;
+                dma->chopping_window_words_remaining = 0u;
+                dma->chopping_window_words_total = 0u;
+                dma->chopping_dma_cycles_remaining = 0u;
+                bus->write_queue_drain_cycles_remaining = 0u;
+                psx_dma_record_transfer_event(
+                    dma, 2u, dma->chopping_control,
+                    dma->chopping_payload_before,
+                    dma->chopping_headers_before, false);
+                psx_dma_refresh_queue(dma);
+                psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(dma));
+                if (!psx_bus_drain_write_queue(bus)) return false;
+                break;
+            }
+            {
+                const uint64_t accepted =
+                    dma->manual_words_transferred - accepted_before;
+                dma->chopping_window_words_remaining -= (uint32_t)accepted;
+            }
+            if (completed) dma->chopping_completion_pending = true;
+            if (dma->chopping_window_words_remaining != 0u) {
+                dma->gpu_manual_fifo_waiting = true;
+                break;
+            }
+            dma->gpu_manual_fifo_waiting = false;
+            dma->chopping_dma_cycles_remaining =
+                dma->chopping_window_words_total + 6u;
+        }
+
         /* The W-buffer flush occupies the main RAM bus after a chopped DMA
          * burst. Its measured cost is advanced on the shared machine clock. */
         if (bus->write_queue_drain_cycles_remaining != 0u) {
