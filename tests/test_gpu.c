@@ -593,6 +593,7 @@ int main(void)
     assert(pixel == 0x1234u);
 
     /* 24h modulates a white texel by the command's red vertex color. */
+    assert(psx_gpu_gp0_write(&gpu, 0x01000000u));
     vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x7fffu;
     assert(psx_gpu_gp0_write(&gpu, 0x240000ffu));
     assert(psx_gpu_gp0_write(&gpu, 750u | (450u << 16u)));
@@ -605,6 +606,7 @@ int main(void)
     assert(pixel == 0x001fu);
 
     /* Semi-transparency mode 0: average background and foreground. */
+    assert(psx_gpu_gp0_write(&gpu, 0x01000000u));
     vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0xffffu;
     vram[461u * PSX_GPU_VRAM_WIDTH + 461u] = 0u;
     assert(psx_gpu_gp0_write(&gpu, 0xe1000000u));
