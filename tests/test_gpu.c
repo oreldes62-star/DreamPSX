@@ -1927,6 +1927,52 @@ int main(void)
     assert(pixel == 0x001fu);
     assert(gpu.texture_cache_data[8u][0] == 0x001fu);
 
+
+
+    /* Flat GP0(20h) triangles must use the shared mask-bit write path.
+     * Their VRAM writes also leave an already resident texture snapshot
+     * untouched until the explicit GP0(01h) cache invalidation. */
+    assert(psx_gpu_gp1_write(&gpu, 0x01000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0xe1000100u)); /* Direct 15bpp page. */
+    vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x001fu; /* Red source texel. */
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 950u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 950u, 200u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(gpu.texture_cache_valid[8u]);
+
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000001u)); /* Force destination mask. */
+    assert(psx_gpu_gp0_write(&gpu, 0x2000ff00u)); /* Green flat triangle. */
+    assert(psx_gpu_gp0_write(&gpu, 0u | (0u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 4u | (0u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0u | (4u << 16u)));
+    assert(vram[1u * PSX_GPU_VRAM_WIDTH + 1u] == 0x83e0u);
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 951u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 951u, 200u, &pixel));
+    assert(pixel == 0x001fu); /* The resident texture snapshot is still red. */
+    assert(psx_gpu_gp0_write(&gpu, 0x01000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 952u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 952u, 200u, &pixel));
+    assert(pixel == 0x03e0u);
+
+    /* With check-mask enabled, a flat triangle must preserve a marked
+     * destination instead of overwriting its RGB or mask bit. */
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000002u));
+    assert(psx_gpu_gp0_write(&gpu, 0x200000ffu)); /* Red flat triangle. */
+    assert(psx_gpu_gp0_write(&gpu, 0u));
+    assert(psx_gpu_gp0_write(&gpu, 4u));
+    assert(psx_gpu_gp0_write(&gpu, 4u << 16u));
+    assert(vram[1u * PSX_GPU_VRAM_WIDTH + 1u] == 0x83e0u);
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000000u));
+
     assert(gpu.texture_cache_hits > 0u);
     assert(gpu.texture_cache_misses > 0u);
     puts("GPU tests passed");
