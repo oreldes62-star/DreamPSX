@@ -1464,6 +1464,73 @@ int main(void)
 
     assert(gpu.force_mask_bit);
 
+    /* A textured triangle can overwrite the VRAM texel it just sampled.
+     * FIFO execution must keep the sampled cache snapshot until GP0(01h). */
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x001fu; /* Red texture texel. */
+    vram[11u * PSX_GPU_VRAM_WIDTH + 11u] = 0x5555u;
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x2400ff00u)); /* Modulate red by green. */
+    assert(psx_gpu_gp0_enqueue(&gpu, 0u | (0u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 4u | (0u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x01000000u | 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0u | (4u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 7u, &serviced));
+        assert(serviced == 7u);
+        assert(gpu.gp0_textured_triangle_busy);
+    }
+    assert(psx_gpu_advance_cycles_x100(&gpu, gpu.gp0_busy_cycles_x100));
+    assert(!gpu.gp0_textured_triangle_busy);
+    assert(vram[1u * PSX_GPU_VRAM_WIDTH + 1u] == 0u);
+    assert(gpu.texture_cache_valid[8u]);
+    assert(gpu.texture_cache_data[8u][1] == 0x001fu);
+
+    /* The next FIFO draw still samples the cached red texel, even though
+     * the first triangle changed its backing VRAM word to transparent black. */
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x2400ff00u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 10u | (10u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 14u | (10u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x01000000u | 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 10u | (14u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 7u, &serviced));
+        assert(serviced == 7u);
+        assert(gpu.gp0_textured_triangle_busy);
+    }
+    assert(psx_gpu_advance_cycles_x100(&gpu, gpu.gp0_busy_cycles_x100));
+    assert(!gpu.gp0_textured_triangle_busy);
+    assert(vram[11u * PSX_GPU_VRAM_WIDTH + 11u] == 0u);
+    assert(gpu.texture_cache_last_draw_misses == 0u);
+    assert(gpu.texture_cache_last_draw_hits == 6u);
+
+    /* A FIFO-ordered GP0(01h) exposes the updated VRAM texel: transparent
+     * source pixels leave the destination untouched and reload as zero. */
+    vram[21u * PSX_GPU_VRAM_WIDTH + 21u] = 0x5555u;
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x01000000u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x2400ff00u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 20u | (20u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 24u | (20u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x01000000u | 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 20u | (24u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 8u, &serviced));
+        assert(serviced == 8u);
+        assert(gpu.gp0_textured_triangle_busy);
+    }
+    assert(psx_gpu_advance_cycles_x100(&gpu, gpu.gp0_busy_cycles_x100));
+    assert(!gpu.gp0_textured_triangle_busy);
+    assert(vram[21u * PSX_GPU_VRAM_WIDTH + 21u] == 0x5555u);
+    assert(gpu.texture_cache_data[8u][1] == 0u);
+
     /* Gouraud textured GP0(34h): verify the eight-word interleaved
      * color/XY/UV layout is also deferred through the same GPU pipeline. */
     assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
