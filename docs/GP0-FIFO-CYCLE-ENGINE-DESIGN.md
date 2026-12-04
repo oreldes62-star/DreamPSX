@@ -160,3 +160,16 @@ Implemented in the GPU core:
 
 Host CI passed after this implementation (51/51 tests). This is a CLUT cache model only: the 2 KiB texel cache, its entry/block replacement behavior, and timing derived from measured texel hits/misses remain unimplemented. Automatic cache invalidation after all possible framebuffer access paths also remains a hardware-validation item.
 
+
+
+### 2 KiB texture cache status
+
+Implemented in the GPU core:
+- Fixed-size 2 KiB storage: 256 entries × 4 VRAM halfwords (8 bytes), with no dynamic allocation.
+- Per-entry identity uses the documented shared entry number plus a texture-block tag and pixel depth. A miss replaces only that entry; no guessed LRU queue is used.
+- Address mapping follows the documented cache block and entry geometry: 4bpp blocks are 64×64 texels (4×4 blocks/page), 8bpp blocks are 64×32 (4×8), and 15bpp blocks are 32×32 (8×8). Each entry fetches four consecutive VRAM halfwords.
+- Sampling returns the cached packed texel/index; indexed modes then use the independent CLUT cache.
+- GP0(01h) clears both caches in FIFO order. GPU reset clears texture-cache validity. GP1(01h) continues to reset the command parser and CLUT state; it is not treated as GP0(01h).
+- Regression coverage checks a resident entry remains stale after backing VRAM is modified, and that GP0(01h) invalidates it so the next sample reloads the changed data.
+
+Mapping references: https://psx.wiki/hardware/gpu/texture-cache/ and https://psx-spx.consoledev.net/ps1/gpu/texture-caching/. The 8bpp block geometry follows the PSX.Wiki 64×32 table; PSX-SPX's page describes the same footprint with its axes transposed. Entry replacement is modeled by the documented per-entry block tag. Timing calibration from measured hit/miss counts, hardware-revision differences, and automatic invalidation after all framebuffer access paths remain separate follow-up work. The cache's presence alone does not yet justify switching every textured primitive to cached timing coefficients.
