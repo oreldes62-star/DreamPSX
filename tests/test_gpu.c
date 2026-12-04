@@ -1368,6 +1368,29 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 13u, 10u, &pixel));
     assert(pixel == 0x0000u);
 
+    /* Reversing triangle winding must preserve both pixel-center coverage
+     * and the incremental-edge timing estimate. */
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x200000ffu));
+    assert(psx_gpu_gp0_enqueue(&gpu, 10u | (10u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 10u | (14u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 14u | (10u << 16u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 4u, &serviced));
+        assert(serviced == 4u);
+        assert(gpu.gp0_triangle_busy);
+        assert(gpu.gp0_busy_cycles_x100 == 8306u);
+    }
+    assert(psx_gpu_advance_cycles_x100(&gpu, 8306u));
+    assert(!gpu.gp0_triangle_busy);
+    assert(psx_gpu_vram_read(&gpu, 10u, 10u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(psx_gpu_vram_read(&gpu, 11u, 11u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(psx_gpu_vram_read(&gpu, 13u, 10u, &pixel));
+    assert(pixel == 0u);
+
     /* Gouraud triangle GP0(30h): the five interleaved color/XY
      * parameters are retained while the primitive is busy. */
     assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
