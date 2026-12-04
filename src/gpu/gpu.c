@@ -897,6 +897,57 @@ uint64_t psx_gpu_estimate_gouraud_triangle_cycles_x100(const PsxGpu *gpu)
     return 5000u + (uint64_t)rows * 600u + pixels * 51u;
 }
 
+uint64_t psx_gpu_estimate_textured_triangle_cycles_x100(const PsxGpu *gpu,
+                                                         bool gouraud)
+{
+    const unsigned i0 = 0u;
+    const unsigned i1 = gouraud ? 3u : 2u;
+    const unsigned i2 = gouraud ? 6u : 4u;
+    int x0, y0, x1, y1, x2, y2;
+    int min_x, max_x, min_y, max_y;
+    int start_x, end_x, start_y, end_y;
+    int64_t area;
+    uint64_t pixels = 0u;
+    unsigned rows;
+    if (!gpu || !gpu->initialized) return 0u;
+    x0 = sign_extend_11(gpu->parameters[i0]) + gpu->draw_offset_x;
+    y0 = sign_extend_11(gpu->parameters[i0] >> 16u) + gpu->draw_offset_y;
+    x1 = sign_extend_11(gpu->parameters[i1]) + gpu->draw_offset_x;
+    y1 = sign_extend_11(gpu->parameters[i1] >> 16u) + gpu->draw_offset_y;
+    x2 = sign_extend_11(gpu->parameters[i2]) + gpu->draw_offset_x;
+    y2 = sign_extend_11(gpu->parameters[i2] >> 16u) + gpu->draw_offset_y;
+    min_x = x0 < x1 ? (x0 < x2 ? x0 : x2) : (x1 < x2 ? x1 : x2);
+    max_x = x0 > x1 ? (x0 > x2 ? x0 : x2) : (x1 > x2 ? x1 : x2);
+    min_y = y0 < y1 ? (y0 < y2 ? y0 : y2) : (y1 < y2 ? y1 : y2);
+    max_y = y0 > y1 ? (y0 > y2 ? y0 : y2) : (y1 > y2 ? y1 : y2);
+    area = triangle_edge(x0, y0, x1, y1, 2 * x2, 2 * y2);
+    if (area == 0 || max_x < (int)gpu->draw_area_left ||
+        max_y < (int)gpu->draw_area_top ||
+        min_x > (int)gpu->draw_area_right ||
+        min_y > (int)gpu->draw_area_bottom) return 0u;
+    start_x = min_x < (int)gpu->draw_area_left ? (int)gpu->draw_area_left : min_x;
+    end_x = max_x > (int)gpu->draw_area_right ? (int)gpu->draw_area_right : max_x;
+    start_y = min_y < (int)gpu->draw_area_top ? (int)gpu->draw_area_top : min_y;
+    end_y = max_y > (int)gpu->draw_area_bottom ? (int)gpu->draw_area_bottom : max_y;
+    rows = (unsigned)(end_y - start_y + 1);
+    for (int y = start_y; y <= end_y; ++y) {
+        for (int x = start_x; x <= end_x; ++x) {
+            const int px2 = 2 * x + 1, py2 = 2 * y + 1;
+            const int64_t e0 = triangle_edge(x0, y0, x1, y1, px2, py2);
+            const int64_t e1 = triangle_edge(x1, y1, x2, y2, px2, py2);
+            const int64_t e2 = triangle_edge(x2, y2, x0, y0, px2, py2);
+            if (triangle_edge_inside(e0, x0, y0, x1, y1, area > 0, area > 0) &&
+                triangle_edge_inside(e1, x1, y1, x2, y2, area > 0, area > 0) &&
+                triangle_edge_inside(e2, x2, y2, x0, y0, area > 0, area > 0))
+                ++pixels;
+        }
+    }
+    if (pixels == 0u) return 0u;
+    /* Provisional v2 raster-work floor: texture fetch, CLUT and blend
+     * throughput still require dedicated hardware timing measurements. */
+    return 5000u + (uint64_t)rows * 600u + pixels * 51u;
+}
+
 static void begin_image_transfer(PsxGpu *gpu, PsxGpuTransferMode mode)
 {
     const uint32_t xy = gpu->parameters[0];
@@ -1027,6 +1078,7 @@ void psx_gpu_reset(PsxGpu *gpu)
     gpu->gp0_rectangle_busy = false;
     gpu->gp0_triangle_busy = false;
     gpu->gp0_gouraud_triangle_busy = false;
+    gpu->gp0_textured_triangle_busy = false;
     gpu->gp0_busy_cycles_x100 = 0u;
     gpu->gp0_fill_command = 0u;
     gpu->gp0_fill_xy = 0u;
@@ -1043,6 +1095,9 @@ void psx_gpu_reset(PsxGpu *gpu)
     gpu->gp0_gouraud_triangle_command = 0u;
     memset(gpu->gp0_gouraud_triangle_parameters, 0,
            sizeof(gpu->gp0_gouraud_triangle_parameters));
+    gpu->gp0_textured_triangle_command = 0u;
+    memset(gpu->gp0_textured_triangle_parameters, 0,
+           sizeof(gpu->gp0_textured_triangle_parameters));
     gpu->status = GPU_STATUS_RESET;
     gpu->dma_direction = 0u;
     gpu->command = 0u;
@@ -1306,22 +1361,31 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
                     }
                 }
             }
-            else if (opcode == 0x24u)
-                execute_textured_triangle(gpu, true, false, false);
-            else if (opcode == 0x25u)
-                execute_textured_triangle(gpu, false, false, false);
-            else if (opcode == 0x26u)
-                execute_textured_triangle(gpu, true, true, false);
-            else if (opcode == 0x27u)
-                execute_textured_triangle(gpu, false, true, false);
-            else if (opcode == 0x34u)
-                execute_textured_triangle(gpu, true, false, true);
-            else if (opcode == 0x35u)
-                execute_textured_triangle(gpu, false, false, true);
-            else if (opcode == 0x36u)
-                execute_textured_triangle(gpu, true, true, true);
-            else if (opcode == 0x37u)
-                execute_textured_triangle(gpu, false, true, true);
+            else if ((opcode >= 0x24u && opcode <= 0x27u) ||
+                     (opcode >= 0x34u && opcode <= 0x37u)) {
+                const bool gouraud = (opcode & 0x10u) != 0u;
+                if (!gpu->gp0_servicing_fifo) {
+                    execute_textured_triangle(
+                        gpu, (opcode & 1u) == 0u,
+                        (opcode & 2u) != 0u, gouraud);
+                } else {
+                    const uint64_t cost =
+                        psx_gpu_estimate_textured_triangle_cycles_x100(
+                            gpu, gouraud);
+                    if (cost != 0u) {
+                        gpu->gp0_textured_triangle_command = gpu->command;
+                        memcpy(gpu->gp0_textured_triangle_parameters,
+                               gpu->parameters,
+                               sizeof(gpu->gp0_textured_triangle_parameters));
+                        gpu->gp0_busy_cycles_x100 = cost;
+                        gpu->gp0_textured_triangle_busy = true;
+                    } else {
+                        execute_textured_triangle(
+                            gpu, (opcode & 1u) == 0u,
+                            (opcode & 2u) != 0u, gouraud);
+                    }
+                }
+            }
             gpu->parameter_count = 0u;
             gpu->parameter_expected = 0u;
         }
@@ -1483,7 +1547,8 @@ bool psx_gpu_gp0_service(PsxGpu *gpu, size_t max_words, size_t *serviced)
     while (count < max_words && gpu->gp0_fifo_count != 0u &&
            !gpu->gp0_fill_busy && !gpu->gp0_copy_busy &&
            !gpu->gp0_rectangle_busy && !gpu->gp0_triangle_busy &&
-           !gpu->gp0_gouraud_triangle_busy) {
+           !gpu->gp0_gouraud_triangle_busy &&
+           !gpu->gp0_textured_triangle_busy) {
         const uint32_t value = gpu->gp0_fifo[gpu->gp0_fifo_read];
         gpu->gp0_servicing_fifo = true;
         if (!gpu_consume_gp0_word(gpu, value)) {
@@ -1513,7 +1578,8 @@ bool psx_gpu_advance_cycles_x100(PsxGpu *gpu, uint64_t elapsed_cycles_x100)
     if (!gpu || !gpu->initialized) return false;
     if ((!gpu->gp0_fill_busy && !gpu->gp0_copy_busy &&
          !gpu->gp0_rectangle_busy && !gpu->gp0_triangle_busy &&
-         !gpu->gp0_gouraud_triangle_busy) ||
+         !gpu->gp0_gouraud_triangle_busy &&
+         !gpu->gp0_textured_triangle_busy) ||
         elapsed_cycles_x100 == 0u)
         return true;
     if (elapsed_cycles_x100 < gpu->gp0_busy_cycles_x100) {
@@ -1545,12 +1611,21 @@ bool psx_gpu_advance_cycles_x100(PsxGpu *gpu, uint64_t elapsed_cycles_x100)
         gpu->parameters[1] = gpu->gp0_triangle_xy[1];
         gpu->parameters[2] = gpu->gp0_triangle_xy[2];
         execute_flat_triangle(gpu);
-    } else {
+    } else if (gpu->gp0_gouraud_triangle_busy) {
         gpu->gp0_gouraud_triangle_busy = false;
         gpu->command = gpu->gp0_gouraud_triangle_command;
         memcpy(gpu->parameters, gpu->gp0_gouraud_triangle_parameters,
                sizeof(gpu->gp0_gouraud_triangle_parameters));
         execute_gouraud_triangle(gpu);
+    } else {
+        const unsigned opcode = gpu->gp0_textured_triangle_command >> 24u;
+        const bool gouraud = (opcode & 0x10u) != 0u;
+        gpu->gp0_textured_triangle_busy = false;
+        gpu->command = gpu->gp0_textured_triangle_command;
+        memcpy(gpu->parameters, gpu->gp0_textured_triangle_parameters,
+               sizeof(gpu->gp0_textured_triangle_parameters));
+        execute_textured_triangle(gpu, (opcode & 1u) == 0u,
+                                  (opcode & 2u) != 0u, gouraud);
     }
     return true;
 }
@@ -1671,7 +1746,8 @@ bool psx_gpu_read_status(const PsxGpu *gpu, uint32_t *value)
     can_receive_command =
         !gpu->gp0_fill_busy && !gpu->gp0_copy_busy &&
         !gpu->gp0_rectangle_busy && !gpu->gp0_triangle_busy &&
-        !gpu->gp0_gouraud_triangle_busy && psx_gpu_gp0_pending(gpu) < PSX_GPU_GP0_FIFO_CAPACITY &&
+        !gpu->gp0_gouraud_triangle_busy &&
+        !gpu->gp0_textured_triangle_busy && psx_gpu_gp0_pending(gpu) < PSX_GPU_GP0_FIFO_CAPACITY &&
         gpu->parameter_expected == 0u &&
         gpu->transfer_mode == PSX_GPU_TRANSFER_IDLE;
     /* During A0h image upload, GP0 is occupied by pixel data rather than
@@ -1679,7 +1755,8 @@ bool psx_gpu_read_status(const PsxGpu *gpu, uint32_t *value)
     can_receive_dma_block =
         !gpu->gp0_fill_busy && !gpu->gp0_copy_busy &&
         !gpu->gp0_rectangle_busy && !gpu->gp0_triangle_busy &&
-        !gpu->gp0_gouraud_triangle_busy && psx_gpu_gp0_pending(gpu) < PSX_GPU_GP0_FIFO_CAPACITY &&
+        !gpu->gp0_gouraud_triangle_busy &&
+        !gpu->gp0_textured_triangle_busy && psx_gpu_gp0_pending(gpu) < PSX_GPU_GP0_FIFO_CAPACITY &&
         (can_receive_command ||
          gpu->transfer_mode == PSX_GPU_TRANSFER_CPU_TO_VRAM);
     can_send_vram =
