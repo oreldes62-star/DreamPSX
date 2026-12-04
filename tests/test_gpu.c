@@ -1444,6 +1444,25 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 22u, 22u, &pixel));
     assert(pixel == 0x5aa5u);
 
+    /* A triangle fully outside the draw area is discarded immediately. */
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0xe3000000u | 10u | (10u << 10u)));
+    assert(psx_gpu_gp0_write(&gpu, 0xe4000000u | 12u | (12u << 10u)));
+    vram[11u * PSX_GPU_VRAM_WIDTH + 11u] = 0x4bb4u;
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x200000ffu));
+    assert(psx_gpu_gp0_enqueue(&gpu, 30u | (30u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 34u | (30u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 30u | (34u << 16u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 4u, &serviced));
+        assert(serviced == 4u);
+        assert(!gpu.gp0_triangle_busy);
+        assert(gpu.gp0_busy_cycles_x100 == 0u);
+    }
+    assert(psx_gpu_vram_read(&gpu, 11u, 11u, &pixel));
+    assert(pixel == 0x4bb4u);
+
     /* Gouraud triangle GP0(30h): the five interleaved color/XY
      * parameters are retained while the primitive is busy. */
     assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
