@@ -556,6 +556,9 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
             if (dma->chopping_completion_pending) {
                 dma->chopping_completion_pending = false;
                 dma->chopping_in_progress = false;
+                dma->chopping_window_words_remaining = 0u;
+                dma->chopping_window_words_total = 0u;
+                dma->gpu_manual_fifo_waiting = false;
                 if ((dma->chopping_control & 1u) != 0u)
                     (void)psx_dma_complete_channel(dma, 2u);
                 psx_dma_record_transfer_event(
@@ -589,6 +592,9 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
             if (dma->chopping_completion_pending) {
                 dma->chopping_completion_pending = false;
                 dma->chopping_in_progress = false;
+                dma->chopping_window_words_remaining = 0u;
+                dma->chopping_window_words_total = 0u;
+                dma->gpu_manual_fifo_waiting = false;
                 if ((dma->chopping_control & 1u) != 0u)
                     (void)psx_dma_complete_channel(dma, 2u);
                 psx_dma_record_transfer_event(
