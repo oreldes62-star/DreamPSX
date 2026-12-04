@@ -1074,15 +1074,22 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
                 const unsigned y = (xy >> 16u) & 0x1ffu;
                 const unsigned width = ((wh & 0x3ffu) + 15u) & ~15u;
                 const unsigned height = (wh >> 16u) & 0x1ffu;
-                gpu->gp0_fill_command = gpu->command;
-                gpu->gp0_fill_xy = xy;
-                gpu->gp0_fill_wh = wh;
-                gpu->gp0_busy_cycles_x100 =
-                    psx_gpu_estimate_fill_cycles_x100(x, y, wh & 0x3ffu,
-                                                      height);
-                gpu->gp0_fill_busy = gpu->gp0_busy_cycles_x100 != 0u;
-                if (!gpu->gp0_fill_busy)
+                if (!gpu->gp0_servicing_fifo) {
+                    /* Preserve the legacy direct-device API used by isolated
+                     * tests and internal callers; only staged FIFO execution
+                     * participates in the timed busy pipeline. */
                     execute_fill_rectangle(gpu, gpu->command, xy, wh);
+                } else {
+                    gpu->gp0_fill_command = gpu->command;
+                    gpu->gp0_fill_xy = xy;
+                    gpu->gp0_fill_wh = wh;
+                    gpu->gp0_busy_cycles_x100 =
+                        psx_gpu_estimate_fill_cycles_x100(
+                            x, y, wh & 0x3ffu, height);
+                    gpu->gp0_fill_busy = gpu->gp0_busy_cycles_x100 != 0u;
+                    if (!gpu->gp0_fill_busy)
+                        execute_fill_rectangle(gpu, gpu->command, xy, wh);
+                }
                 (void)width;
             }
             else if (opcode == 0x60u)
@@ -1295,10 +1302,13 @@ bool psx_gpu_gp0_service(PsxGpu *gpu, size_t max_words, size_t *serviced)
     while (count < max_words && gpu->gp0_fifo_count != 0u &&
            !gpu->gp0_fill_busy) {
         const uint32_t value = gpu->gp0_fifo[gpu->gp0_fifo_read];
+        gpu->gp0_servicing_fifo = true;
         if (!gpu_consume_gp0_word(gpu, value)) {
+            gpu->gp0_servicing_fifo = false;
             *serviced = count;
             return false;
         }
+        gpu->gp0_servicing_fifo = false;
         gpu->gp0_fifo_read =
             (gpu->gp0_fifo_read + 1u) %
             (unsigned)(sizeof(gpu->gp0_fifo) / sizeof(gpu->gp0_fifo[0]));
