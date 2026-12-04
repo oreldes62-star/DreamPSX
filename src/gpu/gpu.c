@@ -524,6 +524,7 @@ static uint16_t sample_texture_cache(PsxGpu *gpu, unsigned page_x,
         gpu->texture_cache_depth[entry] != depth ||
         gpu->texture_cache_page_x[entry] != page_x ||
         gpu->texture_cache_page_y[entry] != page_y) {
+        ++gpu->texture_cache_misses;
         const unsigned row = (page_y + v) % PSX_GPU_VRAM_HEIGHT;
         const unsigned base_x = word_x % PSX_GPU_VRAM_WIDTH;
         for (unsigned i = 0u; i < 4u; ++i) {
@@ -536,6 +537,8 @@ static uint16_t sample_texture_cache(PsxGpu *gpu, unsigned page_x,
         gpu->texture_cache_page_x[entry] = (uint16_t)page_x;
         gpu->texture_cache_page_y[entry] = (uint16_t)page_y;
         gpu->texture_cache_valid[entry] = true;
+    } else {
+        ++gpu->texture_cache_hits;
     }
 
     if (depth == 0u) {
@@ -1181,6 +1184,8 @@ void psx_gpu_reset(PsxGpu *gpu)
     gpu->gp0_fifo_count = 0u;
     invalidate_clut_cache(gpu);
     invalidate_texture_cache(gpu);
+    gpu->texture_cache_hits = 0u;
+    gpu->texture_cache_misses = 0u;
     gpu->gp0_fill_busy = false;
     gpu->gp0_copy_busy = false;
     gpu->gp0_rectangle_busy = false;
