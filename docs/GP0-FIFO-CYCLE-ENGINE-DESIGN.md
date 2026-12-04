@@ -19,7 +19,7 @@ Still open:
 - Full CDI/Flycast execution and physical Dreamcast validation remain separate milestones.
 
 Latest verified host validation:
-- GitHub Actions run 47280654284 built the host targets and passed all 51 CTest cases (100%, 0 failures).
+- GitHub Actions run 47281909564 built the host targets and passed all 51 CTest cases (100%, 0 failures).
 - The separate KallistiOS/Dreamcast audio smoke-build workflow has passed; this is not a complete bootable CDI validation.
 
 ## Current integration points
@@ -107,7 +107,7 @@ Initial v2 reference coefficients (CPU/master-clock cycles; not yet implemented)
 
 These are a v2/SCPH-5501 baseline, not universal constants for every PS1 GPU revision. The timing model must retain fractional cycle costs (fixed-point or rational arithmetic), account for display scanout where the reference says it matters, and avoid using bounding-box area as a substitute for actually covered pixels when the primitive's measured cost depends on drawn pixels.
 
-Implemented first timing primitive: `psx_gpu_estimate_fill_cycles_x100()` calculates GP0(02h) cost in hundredths of master-clock cycles, preserves the 0.08-cycle pixel coefficient, applies the fill's 16-pixel width alignment, and clips the estimated pixel count at the VRAM right/bottom edges. This is a pure estimator only: it does not yet delay VRAM writes or change GPUSTAT. Runtime busy scheduling and deferred side effects remain the next integration gate.
+Implemented first timing primitive: `psx_gpu_estimate_fill_cycles_x100()` calculates GP0(02h) cost in hundredths of master-clock cycles, preserves the 0.08-cycle pixel coefficient, applies the fill's 16-pixel width alignment, and clips the estimated pixel count at the VRAM right/bottom edges. The first runtime integration now captures the fill descriptor when its final FIFO word is parsed, blocks further FIFO execution, clears GPUSTAT command/DMA-block readiness while busy, and commits the VRAM fill only when the fixed-point master-clock countdown expires. This is an atomic command-completion model: it does not yet expose partial pixel progress, and the SCPH-5501 v2 timing coefficients remain a calibration baseline rather than universal hardware constants. Runtime busy scheduling and deferred side effects remain the next integration gate.
 
 The second pure timing primitive, `psx_gpu_estimate_vram_copy_cycles_x100()`, models GP0(80h) using the v2 reference coefficients (50 setup, 21 per row, 1.26 per pixel). Unlike fill, VRAM copy wraps around the 1024x512 VRAM edges; encoded zero width and height therefore represent full 1024-pixel and 512-row extents. It still does not defer the copy or alter GPUSTAT.
 
