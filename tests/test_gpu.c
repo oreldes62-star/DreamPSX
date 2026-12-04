@@ -2141,7 +2141,7 @@ int main(void)
     }
     assert(psx_gpu_gp0_enqueue(&gpu, 0xa0000000u));
     assert(psx_gpu_gp0_enqueue(&gpu, 300u | (300u << 16u)));
-    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 2u | (1u << 16u)));
     assert(psx_gpu_gp0_enqueue(&gpu, 0x1234abcdu));
     {
         size_t serviced = 99u;
