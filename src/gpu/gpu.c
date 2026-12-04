@@ -775,6 +775,7 @@ static void execute_textured_triangle(PsxGpu *gpu, bool modulate,
                         semi_transparent && (texel & 0x8000u) != 0u,
                         (tpage >> 5u) & 3u);
                 }
+            }
                 e0 += step_x0;
                 e1 += step_x1;
                 e2 += step_x2;
