@@ -111,6 +111,8 @@ Implemented first timing primitive: `psx_gpu_estimate_fill_cycles_x100()` calcul
 
 The second pure timing primitive, `psx_gpu_estimate_vram_copy_cycles_x100()`, models GP0(80h) using the v2 reference coefficients (50 setup, 21 per row, 1.26 per pixel). Unlike fill, VRAM copy wraps around the 1024x512 VRAM edges; encoded zero width and height therefore represent full 1024-pixel and 512-row extents. It still does not defer the copy or alter GPUSTAT.
 
+The third pure timing primitive, `psx_gpu_estimate_flat_rectangle_cycles_x100()`, estimates an untextured flat rectangle with the v2 coefficients (50 setup, 2 per row, 0.53 per pixel). It applies the GPU drawing offset, draw-area clipping, and VRAM bounds before counting visible rows and pixels. It is an estimator only; the rectangle rasterizer still executes immediately.
+
 Implementation order:
 1. Introduce a GPU busy-cycle accumulator in the machine's master-clock domain, independent of FIFO occupancy.
 2. Keep accepting words while the hardware FIFO has room, but prevent command execution from advancing while a prior rendering operation remains busy.
