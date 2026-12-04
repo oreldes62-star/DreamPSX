@@ -1466,7 +1466,7 @@ int main(void)
     vram[5u * PSX_GPU_VRAM_WIDTH + 81u] = 0x7c00u;
     assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
     assert(psx_gpu_gp0_write(&gpu, 901u | (200u << 16u)));
-    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u) | (5u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u) | ((5u | (5u << 6u)) << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
     assert(psx_gpu_vram_read(&gpu, 901u, 200u, &pixel));
     assert(pixel == 0x001fu);
@@ -1502,8 +1502,7 @@ int main(void)
     assert(psx_gpu_gp0_write(&gpu, 0xe1000000u));
     assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
     assert(psx_gpu_gp0_write(&gpu, 904u | (200u << 16u)));
-    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u) | (2u << 16u) |
-                                  (5u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u) | ((6u | (5u << 6u)) << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
     assert(psx_gpu_vram_read(&gpu, 904u, 200u, &pixel));
     assert(pixel == 0x03e0u);
