@@ -14,10 +14,10 @@ Implemented:
 - Bus-level and machine-level tests cover pause/resume and staged parser execution.
 
 Still open:
-- Chopped RAM-to-GP0 DMA requires a FIFO-aware burst/CPU-gap model.
-- GP0 byte/halfword stores and SWL/SWR lane semantics require explicit hardware behavior; the CPU FIFO path currently targets aligned word stores.
+- Chopped RAM-to-GP0 DMA now stages each burst through the FIFO, retains a partial-burst cursor under backpressure, and defers timing/completion until the full burst is accepted and its modeled window drains.
+- GP0 byte/halfword stores and SWL/SWR lane semantics still require explicit hardware behavior; the CPU FIFO path currently targets aligned word stores only.
 - FIFO service cadence and GPU command/rasterization latency need calibration against hardware and/or trusted reference traces.
-- Full CDI/Flycast and physical Dreamcast validation remain separate milestones.
+- Host CI currently passes all 51 tests, and the KallistiOS/Dreamcast audio smoke-build workflow passes. Full CDI/Flycast execution and physical Dreamcast validation remain separate milestones.
 
 ## Current integration points
 
@@ -27,7 +27,7 @@ Still open:
 - `psx_bus_cpu_write32()` routes CPU-originated GP0 word stores into the FIFO. A full FIFO rejects the attempt; CPU execution returns a dedicated wait result and retries the same instruction after shared-clock progress.
 - `psx_bus_write32()` remains the direct bus/device API and retains immediate GP0 behavior for compatibility with existing direct tests and non-CPU callers.
 - Request/block, unchopped manual and linked-list channel-2 DMA use FIFO-backed acceptance windows. A word cursor advances only after successful enqueue.
-- Chopped DMA remains on its legacy immediate path pending a coherent bus-window and CPU-gap model.
+- Chopped RAM-to-GP0 DMA uses FIFO-backed burst staging and a persistent partial-burst cursor. The bus waits for complete burst acceptance before starting its modeled DMA window; completion and IRQ are deferred until that window and the write-buffer flush finish. This timing remains an approximation, not cycle-accurate hardware timing.
 - `psx_machine_advance_system_cycles()` converts master cycles to GPU clocks, services queued words, and refreshes the GPU IRQ line after execution.
 
 ## Required separation
@@ -80,9 +80,10 @@ This first implementation deliberately does not claim support for sub-word store
 3. **Clock determinism**: one N-cycle advance equals irregular chunks totaling N cycles.
 4. **GPUSTAT**: command-ready and DMA request flags fall at full capacity and recover after draining.
 5. **DMA backpressure**: request/block, manual, linked-list and chopped manual bursts preserve accepted-word progress and completion/IRQ timing.
-6. **CPU backpressure**: a full FIFO stalls an aligned SW without changing PC or raising a bus exception; after GPU service, the same store is accepted exactly once.
-7. **Regression**: full host CTest suite passes with warnings enabled.
-8. **Target build**: KallistiOS/Dreamcast build and audio smoke test are validated separately from host tests.
+6. **CPU backpressure**: a full FIFO stalls an aligned SW without changing PC or raising a bus exception; after GPU service, the same store is accepted exactly once. Extend coverage to SWC2 and retry boundaries.
+7. **Sub-word CPU stores**: SB/SH and SWL/SWR behavior at GP0 must be resolved from hardware documentation or trusted traces before implementation; test normal RAM behavior separately.
+8. **Regression**: full host CTest suite passes with warnings enabled (latest verified run: 51/51).
+9. **Target build**: KallistiOS/Dreamcast audio smoke-build workflow passes; this does not yet prove a complete bootable CDI or gameplay in Flycast.
 
 ## Calibration and release criteria
 
