@@ -163,6 +163,49 @@ static int sign_extend_11(uint32_t value)
     return (bits & 0x400u) != 0u ? (int)bits - 0x800 : (int)bits;
 }
 
+uint64_t psx_gpu_estimate_flat_rectangle_cycles_x100(
+    const PsxGpu *gpu, uint32_t xy, unsigned width, unsigned height)
+{
+    int x, y;
+    int64_t right, bottom;
+    int start_x, start_y, end_x, end_y;
+    uint64_t rows, pixels;
+
+    if (!gpu || !gpu->initialized || width == 0u || height == 0u)
+        return 0u;
+
+    x = (int)(xy & 0x7ffu);
+    y = (int)((xy >> 16u) & 0x7ffu);
+    if ((x & 0x400) != 0) x -= 0x800;
+    if ((y & 0x400) != 0) y -= 0x800;
+    x += gpu->draw_offset_x;
+    y += gpu->draw_offset_y;
+    right = (int64_t)x + (int64_t)width - 1;
+    bottom = (int64_t)y + (int64_t)height - 1;
+
+    start_x = x < (int)gpu->draw_area_left ?
+              (int)gpu->draw_area_left : x;
+    start_y = y < (int)gpu->draw_area_top ?
+              (int)gpu->draw_area_top : y;
+    end_x = right > (int64_t)gpu->draw_area_right ?
+            (int)gpu->draw_area_right : (int)right;
+    end_y = bottom > (int64_t)gpu->draw_area_bottom ?
+            (int)gpu->draw_area_bottom : (int)bottom;
+    if (start_x < 0) start_x = 0;
+    if (start_y < 0) start_y = 0;
+    if (end_x >= (int)PSX_GPU_VRAM_WIDTH)
+        end_x = (int)PSX_GPU_VRAM_WIDTH - 1;
+    if (end_y >= (int)PSX_GPU_VRAM_HEIGHT)
+        end_y = (int)PSX_GPU_VRAM_HEIGHT - 1;
+    if (end_x < start_x || end_y < start_y)
+        return 0u;
+
+    rows = (uint64_t)(end_y - start_y + 1);
+    pixels = rows * (uint64_t)(end_x - start_x + 1);
+    /* SCPH-5501 v2 baseline: 50 setup + 2/row + 0.53/pixel. */
+    return 5000u + rows * 200u + pixels * 53u;
+}
+
 static void execute_rectangle(PsxGpu *gpu, unsigned width,
                               unsigned height)
 {
