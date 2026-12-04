@@ -2274,6 +2274,52 @@ int main(void)
     assert(vram[401u * PSX_GPU_VRAM_WIDTH + 700u] == 0x3103u);
     assert(vram[401u * PSX_GPU_VRAM_WIDTH + 701u] == 0x3104u);
 
+    /* Mask-bit controls apply to CPU uploads even when the transfer wraps
+     * from the final VRAM column to column zero. */
+    vram[70u * PSX_GPU_VRAM_WIDTH + 1023u] = 0x8123u;
+    vram[70u * PSX_GPU_VRAM_WIDTH] = 0x0456u;
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000003u));
+    assert(psx_gpu_gp0_write(&gpu, 0xa0000000u));
+    assert(psx_gpu_gp0_write(&gpu, 1023u | (70u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 2u | (1u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0x22221111u));
+    assert(vram[70u * PSX_GPU_VRAM_WIDTH + 1023u] == 0x8123u);
+    assert(vram[70u * PSX_GPU_VRAM_WIDTH] == 0xa222u);
+    assert(gpu.transfer_mode == PSX_GPU_TRANSFER_IDLE);
+    assert(psx_gpu_gp0_write(&gpu, 0xe6000000u));
+
+    /* Horizontal overlap across X=1023 must preserve the wrapped source
+     * pixel at X=0 before the destination overwrites it. */
+    vram[80u * PSX_GPU_VRAM_WIDTH + 1022u] = 0x4101u;
+    vram[80u * PSX_GPU_VRAM_WIDTH + 1023u] = 0x4102u;
+    vram[80u * PSX_GPU_VRAM_WIDTH] = 0x4103u;
+    vram[80u * PSX_GPU_VRAM_WIDTH + 1u] = 0x4104u;
+    assert(psx_gpu_gp0_write(&gpu, 0x80000000u));
+    assert(psx_gpu_gp0_write(&gpu, 1022u | (80u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1023u | (80u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 4u | (1u << 16u)));
+    assert(vram[80u * PSX_GPU_VRAM_WIDTH + 1023u] == 0x4101u);
+    assert(vram[80u * PSX_GPU_VRAM_WIDTH] == 0x4102u);
+    assert(vram[80u * PSX_GPU_VRAM_WIDTH + 1u] == 0x4103u);
+    assert(vram[80u * PSX_GPU_VRAM_WIDTH + 2u] == 0x4104u);
+
+    /* Vertical overlap across Y=511 must traverse the wrapped rows in
+     * reverse order, preserving the original pixels from rows 0 and 1. */
+    for (unsigned row = 0u; row < 4u; ++row) {
+        const unsigned y = (510u + row) % PSX_GPU_VRAM_HEIGHT;
+        vram[y * PSX_GPU_VRAM_WIDTH + 90u] =
+            (uint16_t)(0x4200u + row);
+    }
+    assert(psx_gpu_gp0_write(&gpu, 0x80000000u));
+    assert(psx_gpu_gp0_write(&gpu, 90u | (510u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 90u | (511u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (4u << 16u)));
+    for (unsigned row = 0u; row < 4u; ++row) {
+        const unsigned y = (511u + row) % PSX_GPU_VRAM_HEIGHT;
+        assert(vram[y * PSX_GPU_VRAM_WIDTH + 90u] ==
+               (uint16_t)(0x4200u + row));
+    }
+
     assert(gpu.texture_cache_hits > 0u);
     assert(gpu.texture_cache_misses > 0u);
     puts("GPU tests passed");
