@@ -1486,24 +1486,30 @@ int main(void)
     psx_cpu_reset(&machine.cpu);
     psx_cpu_write_gpr(&machine.cpu, 8u, 0xbf801810u); /* KSEG1 alias */
     psx_cpu_write_gpr(&machine.cpu, 9u, 0xe6000000u);
-    put_word(ram, 0x7a0u, (0x2bu << 26) | (8u << 21) | (9u << 16));
+    put_word(ram, 0x7a0u, 0x10000002u); /* BEQ zero,zero: target 0x7ac */
+    put_word(ram, 0x7a4u, (0x2bu << 26) | (8u << 21) | (9u << 16)); /* delay-slot SW */
     machine.cpu.pc = 0x7a0u;
     machine.cpu.next_pc = 0x7a4u;
+    assert(psx_machine_step(&machine));
+    assert(machine.cpu.pc == 0x7a4u && machine.cpu.next_pc == 0x7acu);
+    assert(machine.cpu.delay_slot_pending);
     for (unsigned fifo_i = 0u; fifo_i < PSX_GPU_GP0_FIFO_CAPACITY; ++fifo_i)
         assert(psx_gpu_gp0_enqueue(&machine.gpu, 0xe6000000u));
     {
         const uint32_t cause_before = machine.cop0_cause;
         assert(psx_machine_step(&machine));
-        assert(machine.cpu.pc == 0x7a0u);
+        assert(machine.cpu.pc == 0x7a4u);
+        assert(machine.cpu.delay_slot_pending);
         assert(machine.cop0_cause == cause_before);
         /* The shared clock may already have drained one word while
-         * returning from the stalled instruction. */
+         * returning from the stalled delay-slot instruction. */
         assert(psx_gpu_gp0_pending(&machine.gpu) >=
                PSX_GPU_GP0_FIFO_CAPACITY - 1u);
         for (unsigned retry = 0u; retry < 64u &&
-             machine.cpu.pc == 0x7a0u; ++retry)
+             machine.cpu.pc == 0x7a4u; ++retry)
             assert(psx_machine_step(&machine));
-        assert(machine.cpu.pc == 0x7a4u);
+        assert(machine.cpu.pc == 0x7acu);
+        assert(!machine.cpu.delay_slot_pending);
         assert(machine.cop0_cause == cause_before);
         /* The accepted store may be followed by another GPU service
          * tick before this instruction boundary is observed. */
