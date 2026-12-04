@@ -2320,6 +2320,43 @@ int main(void)
                (uint16_t)(0x4200u + row));
     }
 
+    /* A wrapped VRAM copy updates backing memory but preserves the
+     * resident texture snapshot until the explicit GP0(01h) cache flush. */
+    assert(psx_gpu_gp1_write(&gpu, 0x01000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0xe1000100u)); /* 15bpp, page origin 0,0. */
+    vram[511u * PSX_GPU_VRAM_WIDTH + 1023u] = 0x001fu;
+    vram[1u * PSX_GPU_VRAM_WIDTH] = 0x03e0u;
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 940u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u << 8u)); /* U=0, V=1. */
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 940u, 200u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(gpu.texture_cache_valid[8u]);
+    assert(gpu.texture_cache_data[8u][0] == 0x001fu);
+
+    assert(psx_gpu_gp0_write(&gpu, 0x80000000u));
+    assert(psx_gpu_gp0_write(&gpu, 1023u | (511u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 0u | (1u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(vram[1u * PSX_GPU_VRAM_WIDTH] == 0x001fu);
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 941u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u << 8u));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 941u, 200u, &pixel));
+    assert(pixel == 0x001fu); /* Old cached texel remains visible. */
+    assert(gpu.texture_cache_data[8u][0] == 0x001fu);
+
+    assert(psx_gpu_gp0_write(&gpu, 0x01000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 942u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u << 8u));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 942u, 200u, &pixel));
+    assert(pixel == 0x001fu); /* Wrapped copy wrote the original source. */
+    assert(gpu.texture_cache_data[8u][0] == 0x001fu);
+
     assert(gpu.texture_cache_hits > 0u);
     assert(gpu.texture_cache_misses > 0u);
     puts("GPU tests passed");
