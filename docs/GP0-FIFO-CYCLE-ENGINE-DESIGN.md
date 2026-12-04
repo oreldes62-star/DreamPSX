@@ -19,7 +19,8 @@ Still open:
 - Full CDI/Flycast execution and physical Dreamcast validation remain separate milestones.
 
 Latest verified host validation:
-- GitHub Actions run 47281909564 built the host targets and passed all 51 CTest cases (100%, 0 failures).
+- GitHub Actions run 47282907381 built the host targets and passed all 51 CTest cases (100%, 0 failures).
+- GitHub Actions run 47282548881 passed the KallistiOS/Dreamcast audio smoke build on the deferred-fill implementation; this is not a complete bootable CDI validation.
 - The separate KallistiOS/Dreamcast audio smoke-build workflow has passed; this is not a complete bootable CDI validation.
 
 ## Current integration points
@@ -85,7 +86,7 @@ This first implementation deliberately does not claim support for sub-word store
 5. **DMA backpressure**: request/block, manual, linked-list and chopped manual bursts preserve accepted-word progress and completion/IRQ timing.
 6. **CPU backpressure**: a full FIFO stalls an aligned SW without changing PC or raising a bus exception; after GPU service, the same store is accepted exactly once. Extend coverage to SWC2 and retry boundaries.
 7. **Sub-word CPU stores**: SB/SH and SWL/SWR behavior at GP0 must be resolved from GP0/VBUS-specific hardware documentation or trusted traces before implementation. Existing CPU tests already cover normal RAM lane semantics. PSX-SPX partial-MMIO research is useful context but explicitly leaves GPU GP0/GP1 untested: https://psx-spx.consoledev.net/partialwordwrites/ ; independent on-die register measurements are documented at https://psx.wiki/tests/partial-register-writes/.
-8. **Regression**: full host CTest suite passes with warnings enabled (latest verified run: 51/51).
+8. **Regression**: full host CTest suite passes with warnings enabled (latest verified run: 51/51, run 47282907381).
 9. **Target build**: KallistiOS/Dreamcast audio smoke-build workflow passes; this does not yet prove a complete bootable CDI or gameplay in Flycast.
 
 ## Hardware timing reference baseline
@@ -114,11 +115,11 @@ The second pure timing primitive, `psx_gpu_estimate_vram_copy_cycles_x100()`, mo
 The third pure timing primitive, `psx_gpu_estimate_flat_rectangle_cycles_x100()`, estimates an untextured flat rectangle with the v2 coefficients (50 setup, 2 per row, 0.53 per pixel). It applies the GPU drawing offset, draw-area clipping, and VRAM bounds before counting visible rows and pixels. It is an estimator only; the rectangle rasterizer still executes immediately.
 
 Implementation order:
-1. Introduce a GPU busy-cycle accumulator in the machine's master-clock domain, independent of FIFO occupancy.
-2. Keep accepting words while the hardware FIFO has room, but prevent command execution from advancing while a prior rendering operation remains busy.
-3. Defer VRAM side effects until the corresponding operation completes; do not merely set a busy flag after drawing has already happened.
-4. Start with fill and VRAM copy timing, whose work geometry is explicit, then add rectangle and triangle coverage accounting.
-5. Add reference-based tests for GPUSTAT bit 26/28 transitions, FIFO accumulation during rendering, fractional timing, and scheduler chunking.
+1. **Implemented first slice:** advance a deferred GP0(02h) fill countdown in the machine's PS1 master-clock domain using hundredths of a cycle.
+2. FIFO ingress remains separate: words may continue to be accepted while slots are free, but parser execution stops while the fill is busy.
+3. **Implemented first side-effect deferral:** the fill descriptor is captured at command completion and VRAM is updated atomically only when its countdown expires. Direct legacy `psx_gpu_gp0_write()` remains immediate for compatibility; the staged machine FIFO is the timed path.
+4. Next: defer GP0(80h) VRAM copy, then add flat rectangle and triangle execution timing/coverage. Do not infer raster cost from bounding-box area when actual coverage is needed.
+5. Extend reference-based tests for GPUSTAT bit 26/28 transitions, FIFO accumulation during rendering, fractional timing and whole-vs-sliced machine scheduler advances. Current fill tests cover the fractional 16.28-cycle boundary and FIFO pause/resume; a dedicated machine-level chunking regression is still outstanding.
 
 ## Calibration and release criteria
 
