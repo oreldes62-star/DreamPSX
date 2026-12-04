@@ -1440,6 +1440,28 @@ int main(void)
     assert(gpu.texture_cache_last_draw_misses == 0u);
     assert(gpu.texture_cache_last_draw_hits == 6u);
 
+    /* GP0(01h) must invalidate the resident entry in FIFO order. The next
+     * draw returns to one cold miss followed by five hits; cumulative
+     * counters remain useful while the per-draw counters report this draw. */
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x01000000u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x25000000u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 30u | (30u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 34u | (30u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x01000000u | 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 30u | (34u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 8u, &serviced));
+        assert(serviced == 8u);
+        assert(gpu.gp0_textured_triangle_busy);
+    }
+    assert(psx_gpu_advance_cycles_x100(&gpu, 17088u));
+    assert(!gpu.gp0_textured_triangle_busy);
+    assert(gpu.texture_cache_last_draw_misses == 1u);
+    assert(gpu.texture_cache_last_draw_hits == 5u);
+
     assert(gpu.force_mask_bit);
 
     /* Gouraud textured GP0(34h): verify the eight-word interleaved
