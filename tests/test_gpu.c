@@ -1324,6 +1324,42 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 13u, 10u, &pixel));
     assert(pixel == 0x0000u);
 
+    /* Gouraud triangle GP0(30h): the five interleaved color/XY
+     * parameters are retained while the primitive is busy. */
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    vram[10u * PSX_GPU_VRAM_WIDTH + 10u] = 0x5555u;
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x300000ffu)); /* red vertex 0 */
+    assert(psx_gpu_gp0_enqueue(&gpu, 10u | (10u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x0000ff00u)); /* green vertex 1 */
+    assert(psx_gpu_gp0_enqueue(&gpu, 14u | (10u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x00ff0000u)); /* blue vertex 2 */
+    assert(psx_gpu_gp0_enqueue(&gpu, 10u | (14u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0xe6000001u)); /* later state command */
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 7u, &serviced));
+        assert(serviced == 6u);
+        assert(gpu.gp0_gouraud_triangle_busy);
+        assert(gpu.gp0_busy_cycles_x100 == 8306u);
+        assert(psx_gpu_gp0_pending(&gpu) == 1u);
+        assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
+        assert(serviced == 0u);
+    }
+    assert(psx_gpu_vram_read(&gpu, 10u, 10u, &pixel));
+    assert(pixel == 0x5555u);
+    assert(psx_gpu_advance_cycles_x100(&gpu, 8305u));
+    assert(gpu.gp0_gouraud_triangle_busy);
+    assert(psx_gpu_advance_cycles_x100(&gpu, 1u));
+    assert(!gpu.gp0_gouraud_triangle_busy);
+    assert(psx_gpu_vram_read(&gpu, 10u, 10u, &pixel));
+    assert(pixel != 0x5555u);
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
+        assert(serviced == 1u);
+    }
+    assert(gpu.force_mask_bit);
+
     puts("GPU tests passed");
     return 0;
 }
