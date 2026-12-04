@@ -432,11 +432,17 @@ static void execute_gouraud_triangle(PsxGpu *gpu)
         const int64_t step_y1 = -4LL * (x2 - x1);
         const int64_t step_y2 = -4LL * (x0 - x2);
         const int first_px2 = 2 * start_x + 1;
+        const int first_py2 = 2 * start_y + 1;
+        int64_t row_e0 = triangle_edge(x0, y0, x1, y1,
+                                       first_px2, first_py2);
+        int64_t row_e1 = triangle_edge(x1, y1, x2, y2,
+                                       first_px2, first_py2);
+        int64_t row_e2 = triangle_edge(x2, y2, x0, y0,
+                                       first_px2, first_py2);
         for (int y = start_y; y <= end_y; ++y) {
-            const int py2 = 2 * y + 1;
-            int64_t e0 = triangle_edge(x0, y0, x1, y1, first_px2, py2);
-            int64_t e1 = triangle_edge(x1, y1, x2, y2, first_px2, py2);
-            int64_t e2 = triangle_edge(x2, y2, x0, y0, first_px2, py2);
+            int64_t e0 = row_e0;
+            int64_t e1 = row_e1;
+            int64_t e2 = row_e2;
             for (int x = start_x; x <= end_x; ++x) {
             const bool inside =
                 triangle_edge_inside(e0, x0, y0, x1, y1,
@@ -759,9 +765,9 @@ static void execute_textured_triangle(PsxGpu *gpu, bool modulate,
                 e1 += step_x1;
                 e2 += step_x2;
             }
-            (void)step_y0;
-            (void)step_y1;
-            (void)step_y2;
+            row_e0 += step_y0;
+            row_e1 += step_y1;
+            row_e2 += step_y2;
         }
     }
 }
