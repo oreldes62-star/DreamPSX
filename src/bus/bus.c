@@ -338,19 +338,52 @@ static bool bus_try_dma(PsxBus *bus)
     } else if (sync_mode == 0u &&
                psx_dma_chopping_enabled(control)) {
         bool completed = false;
-        const uint32_t window_cycles = psx_bus_chopping_window_cycles(
-            bus->dma, control);
-        transfer_ok = psx_dma_execute_gpu_manual_window(
-            bus->dma, bus->memory, bus->gpu, &completed);
-        if (transfer_ok) {
-            bus->dma->chopping_in_progress = true;
-            bus->dma->chopping_completion_pending = completed;
-            bus->dma->chopping_dma_cycles_remaining = window_cycles;
-            bus->dma->chopping_control = control;
-            bus->dma->chopping_payload_before = payload_before;
-            bus->dma->chopping_headers_before = headers_before;
-            bus->dma->chopping_cpu_cycles_remaining = 0u;
-            return true;
+        if ((control & 1u) != 0u) {
+            uint32_t remaining = bus->dma->channel[2].bcr & 0xffffu;
+            const uint32_t window = psx_dma_chopping_dma_window(control);
+            uint32_t burst_words;
+            uint64_t accepted_before = bus->dma->manual_words_transferred;
+            if (remaining == 0u) remaining = 0x10000u;
+            burst_words = remaining < window ? remaining : window;
+            bus->dma->chopping_window_words_total = burst_words;
+            bus->dma->chopping_window_words_remaining = burst_words;
+            transfer_ok = psx_dma_execute_gpu_manual_fifo_window(
+                bus->dma, bus->memory, bus->gpu, burst_words, &completed);
+            if (transfer_ok) {
+                const uint64_t accepted =
+                    bus->dma->manual_words_transferred - accepted_before;
+                bus->dma->chopping_window_words_remaining -=
+                    (uint32_t)accepted;
+                bus->dma->gpu_manual_fifo_waiting =
+                    bus->dma->chopping_window_words_remaining != 0u;
+                bus->dma->chopping_in_progress = true;
+                bus->dma->chopping_completion_pending = completed;
+                bus->dma->chopping_dma_cycles_remaining =
+                    bus->dma->chopping_window_words_remaining == 0u
+                    ? burst_words + 6u : 0u;
+                bus->dma->chopping_control = control;
+                bus->dma->chopping_payload_before = payload_before;
+                bus->dma->chopping_headers_before = headers_before;
+                bus->dma->chopping_cpu_cycles_remaining = 0u;
+                return true;
+            }
+        } else {
+            const uint32_t window_cycles = psx_bus_chopping_window_cycles(
+                bus->dma, control);
+            transfer_ok = psx_dma_execute_gpu_manual_window(
+                bus->dma, bus->memory, bus->gpu, &completed);
+            if (transfer_ok) {
+                bus->dma->chopping_in_progress = true;
+                bus->dma->chopping_completion_pending = completed;
+                bus->dma->chopping_dma_cycles_remaining = window_cycles;
+                bus->dma->chopping_window_words_remaining = 0u;
+                bus->dma->chopping_window_words_total = 0u;
+                bus->dma->chopping_control = control;
+                bus->dma->chopping_payload_before = payload_before;
+                bus->dma->chopping_headers_before = headers_before;
+                bus->dma->chopping_cpu_cycles_remaining = 0u;
+                return true;
+            }
         }
     } else if (sync_mode == 0u && (control & 1u) != 0u) {
         bool completed = false;
@@ -482,6 +515,8 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
             if (dma->chopping_completion_pending) {
                 dma->chopping_completion_pending = false;
                 dma->chopping_in_progress = false;
+                if ((dma->chopping_control & 1u) != 0u)
+                    (void)psx_dma_complete_channel(dma, 2u);
                 psx_dma_record_transfer_event(
                     dma, 2u, dma->chopping_control,
                     dma->chopping_payload_before,
@@ -513,6 +548,8 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
             if (dma->chopping_completion_pending) {
                 dma->chopping_completion_pending = false;
                 dma->chopping_in_progress = false;
+                if ((dma->chopping_control & 1u) != 0u)
+                    (void)psx_dma_complete_channel(dma, 2u);
                 psx_dma_record_transfer_event(
                     dma, 2u, dma->chopping_control,
                     dma->chopping_payload_before,
@@ -537,11 +574,39 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
         }
 
         {
-            const uint32_t window_cycles = psx_bus_chopping_window_cycles(
-                dma, dma->chopping_control);
             bool completed = false;
-            const bool transfer_ok = psx_dma_execute_gpu_manual_window(
-                dma, bus->memory, bus->gpu, &completed);
+            bool transfer_ok;
+            uint32_t window_cycles;
+            if ((dma->chopping_control & 1u) != 0u) {
+                uint32_t remaining = dma->channel[2].bcr & 0xffffu;
+                const uint32_t window =
+                    psx_dma_chopping_dma_window(dma->chopping_control);
+                uint32_t burst_words;
+                uint64_t accepted_before = dma->manual_words_transferred;
+                if (remaining == 0u) remaining = 0x10000u;
+                burst_words = remaining < window ? remaining : window;
+                dma->chopping_window_words_total = burst_words;
+                dma->chopping_window_words_remaining = burst_words;
+                transfer_ok = psx_dma_execute_gpu_manual_fifo_window(
+                    dma, bus->memory, bus->gpu, burst_words, &completed);
+                if (transfer_ok) {
+                    const uint64_t accepted =
+                        dma->manual_words_transferred - accepted_before;
+                    dma->chopping_window_words_remaining -=
+                        (uint32_t)accepted;
+                    dma->gpu_manual_fifo_waiting =
+                        dma->chopping_window_words_remaining != 0u;
+                    window_cycles = dma->chopping_window_words_remaining == 0u
+                        ? burst_words + 6u : 0u;
+                } else {
+                    window_cycles = 0u;
+                }
+            } else {
+                window_cycles = psx_bus_chopping_window_cycles(
+                    dma, dma->chopping_control);
+                transfer_ok = psx_dma_execute_gpu_manual_window(
+                    dma, bus->memory, bus->gpu, &completed);
+            }
             if (!transfer_ok) {
                 psx_dma_abort_channel(dma, 2u);
                 dma->chopping_in_progress = false;
@@ -559,6 +624,7 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
             }
             dma->chopping_dma_cycles_remaining = window_cycles;
             if (completed) dma->chopping_completion_pending = true;
+            if (dma->chopping_window_words_remaining != 0u) break;
         }
         if (cpu_cycles == 0u) break;
     }
