@@ -1,7 +1,6 @@
 #include "dreampsx/machine.h"
 
 #include <assert.h>
-#include <stdio.h>
 #include <stdlib.h>
 
 typedef struct {
@@ -140,7 +139,6 @@ static void test_machine_gp0_fill_busy_chunking(void)
         remaining -= step;
     }
 
-    fprintf(stderr, "whole pending=%zu busy=%d rem=%llu phase=%u gpuclock=%u elapsed=%llu; sliced pending=%zu busy=%d rem=%llu phase=%u gpuclock=%u elapsed=%llu\\n", psx_gpu_gp0_pending(&whole.machine.gpu), whole.machine.gpu.gp0_fill_busy, (unsigned long long)whole.machine.gpu.gp0_busy_cycles_x100, whole.machine.gpu_gp0_service_phase, whole.machine.gpu_clock_phase, (unsigned long long)whole.machine.elapsed_system_cycles, psx_gpu_gp0_pending(&sliced.machine.gpu), sliced.machine.gpu.gp0_fill_busy, (unsigned long long)sliced.machine.gpu.gp0_busy_cycles_x100, sliced.machine.gpu_gp0_service_phase, sliced.machine.gpu_clock_phase, (unsigned long long)sliced.machine.elapsed_system_cycles);
     assert(!whole.machine.gpu.gp0_fill_busy);
     assert(!sliced.machine.gpu.gp0_fill_busy);
     assert(psx_gpu_gp0_pending(&whole.machine.gpu) == 0u);
