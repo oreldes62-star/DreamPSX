@@ -1517,6 +1517,33 @@ int main(void)
                PSX_GPU_GP0_FIFO_CAPACITY - 1u);
     }
 
+    /* SWC2 to GP0 follows the same bounded-FIFO wait/retry contract as SW.
+     * CU2 is enabled and D12 supplies a deterministic nonzero payload. */
+    psx_cpu_reset(&machine.cpu);
+    psx_gte_reset(&machine.gte);
+    machine.cop0_status = 0x40000000u;
+    machine.cop0_cause = 0u;
+    assert(psx_gte_write_data(&machine.gte, 12u, 0x12345678u));
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0xbf801810u);
+    put_word(ram, 0x7b0u, (0x3au << 26) | (8u << 21) | (12u << 16));
+    machine.cpu.pc = 0x7b0u;
+    machine.cpu.next_pc = 0x7b4u;
+    machine.cpu.delay_slot_pending = false;
+    machine.cpu.load_delay_pending = false;
+    for (unsigned fifo_i = 0u; fifo_i < PSX_GPU_GP0_FIFO_CAPACITY; ++fifo_i)
+        assert(psx_gpu_gp0_enqueue(&machine.gpu, 0xe6000000u));
+    {
+        const uint32_t cause_before = machine.cop0_cause;
+        assert(psx_machine_step(&machine));
+        assert(machine.cpu.pc == 0x7b0u);
+        assert(machine.cop0_cause == cause_before);
+        for (unsigned retry = 0u; retry < 64u &&
+             machine.cpu.pc == 0x7b0u; ++retry)
+            assert(psx_machine_step(&machine));
+        assert(machine.cpu.pc == 0x7b4u);
+        assert(machine.cop0_cause == cause_before);
+    }
+
     free(bios); free(ram);
     puts("DreamPSX R3000A execution tests: OK");
     return 0;
