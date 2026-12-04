@@ -1711,8 +1711,8 @@ int main(void)
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
     assert(psx_gpu_vram_read(&gpu, 914u, 200u, &pixel));
     assert(pixel == 0x001fu);
-    assert(gpu.texture_cache_valid[0u]);
-    assert(gpu.texture_cache_block[0u] == 0u);
+    assert(gpu.texture_cache_valid[8u]);
+    assert(gpu.texture_cache_block[8u] == 0u);
 
     assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
     assert(psx_gpu_gp0_write(&gpu, 915u | (200u << 16u)));
@@ -1721,9 +1721,9 @@ int main(void)
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
     assert(psx_gpu_vram_read(&gpu, 915u, 200u, &pixel));
     assert(pixel == 0x03e0u);
-    assert(gpu.texture_cache_valid[0u]);
-    assert(gpu.texture_cache_block[0u] == 1u);
-    assert(gpu.texture_cache_data[0u][0] == 0x0002u);
+    assert(gpu.texture_cache_valid[8u]);
+    assert(gpu.texture_cache_block[8u] == 1u);
+    assert(gpu.texture_cache_data[8u][0] == 0x0002u);
 
     /* 4bpp U=0 and U=64 also alias cache entry four at V=1.
      * Their block tags must distinguish the packed-nibble source words. */
