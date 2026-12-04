@@ -88,6 +88,32 @@ This first implementation deliberately does not claim support for sub-word store
 8. **Regression**: full host CTest suite passes with warnings enabled (latest verified run: 51/51).
 9. **Target build**: KallistiOS/Dreamcast audio smoke-build workflow passes; this does not yet prove a complete bootable CDI or gameplay in Flycast.
 
+## Hardware timing reference baseline
+
+The first command-cost model must be based on measured hardware data, not a single guessed delay for every GP0 word.
+
+Reference data:
+- The psx-spx drawing-timings page reports v2 GPU timings in PS1 CPU/master-clock cycles, measured from the final command word until GPUSTAT bits 26 and 28 are both ready. It gives separate setup, per-row and per-pixel costs: https://psx-spx.consoledev.net/dev/ps1/gpu/drawing-timings/
+- The SCPH-5501 GPU command timing tests independently measure GPUSTAT bit 26 returning after fills, rectangles, triangles and VRAM copies: https://psx.wiki/tests/gpu-command-timing/
+- FIFO occupancy tests show that FIFO acceptance and command completion are distinct; queued rendering commands can remain pending while the GPU is busy: https://psx.wiki/tests/gpu-fifo/
+
+Initial v2 reference coefficients (CPU/master-clock cycles; not yet implemented):
+- GP0(02h) fill: setup 10, per row 5, per pixel 0.08.
+- Flat untextured rectangle: setup 50, per row 2, per pixel 0.53.
+- Flat triangle: setup 50, per row 6, per pixel 0.51.
+- GP0(80h) VRAM copy: setup 50, per row 21, per pixel 1.26.
+- GP0(A0h) DMA upload: setup 80, per row 1, per pixel 0.87.
+- GP0(C0h) DMA readback: setup 40, per row 2, per pixel 1.09.
+
+These are a v2/SCPH-5501 baseline, not universal constants for every PS1 GPU revision. The timing model must retain fractional cycle costs (fixed-point or rational arithmetic), account for display scanout where the reference says it matters, and avoid using bounding-box area as a substitute for actually covered pixels when the primitive's measured cost depends on drawn pixels.
+
+Implementation order:
+1. Introduce a GPU busy-cycle accumulator in the machine's master-clock domain, independent of FIFO occupancy.
+2. Keep accepting words while the hardware FIFO has room, but prevent command execution from advancing while a prior rendering operation remains busy.
+3. Defer VRAM side effects until the corresponding operation completes; do not merely set a busy flag after drawing has already happened.
+4. Start with fill and VRAM copy timing, whose work geometry is explicit, then add rectangle and triangle coverage accounting.
+5. Add reference-based tests for GPUSTAT bit 26/28 transitions, FIFO accumulation during rendering, fractional timing, and scheduler chunking.
+
 ## Calibration and release criteria
 
 Do not call the FIFO cycle-accurate until throughput and command/rasterization costs have been calibrated. Do not call the GPU FIFO integration complete until chopped DMA and the documented sub-word CPU-store behavior are resolved. Host test success does not replace Flycast/CDI or physical Dreamcast testing.
