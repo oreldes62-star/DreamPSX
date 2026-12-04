@@ -1148,7 +1148,7 @@ int main(void)
     vram[200u * PSX_GPU_VRAM_WIDTH] = 0x2468u;
     vram[201u * PSX_GPU_VRAM_WIDTH + 1023u] = 0x369au;
     vram[201u * PSX_GPU_VRAM_WIDTH] = 0x48bcu;
-    vram[210u * PSX_GPU_VRAM_WIDTH + 10u] = 0xaaaa u;
+    vram[210u * PSX_GPU_VRAM_WIDTH + 10u] = 0xaaaau;
     assert(psx_gpu_gp0_enqueue(&gpu, 0x80000000u));
     assert(psx_gpu_gp0_enqueue(&gpu, 1023u | (200u << 16u)));
     assert(psx_gpu_gp0_enqueue(&gpu, 10u | (210u << 16u)));
