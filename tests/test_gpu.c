@@ -22,6 +22,13 @@ int main(void)
     assert(psx_gpu_estimate_vram_copy_cycles_x100(2u, 1u) == 7352u);
     assert(psx_gpu_estimate_vram_copy_cycles_x100(0u, 1u) == 136124u);
     assert(psx_gpu_estimate_vram_copy_cycles_x100(1u, 0u) == 1144712u);
+    /* Flat rectangle estimate applies draw-area clipping and fractional cost. */
+    assert(psx_gpu_estimate_flat_rectangle_cycles_x100(
+               &gpu, 0u, 1u, 2u) == 5506u);
+    assert(psx_gpu_estimate_flat_rectangle_cycles_x100(
+               &gpu, 1023u, 2u, 2u) == 5253u);
+    assert(psx_gpu_estimate_flat_rectangle_cycles_x100(
+               &gpu, 0u, 0u, 2u) == 0u);
     assert(psx_gpu_read_status(&gpu, &status));
     assert((status & 0x1c000000u) == 0x14000000u); /* ready cmd + DMA block */
     assert((status & (1u << 27u)) == 0u);
