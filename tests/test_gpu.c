@@ -726,6 +726,7 @@ int main(void)
     assert(pixel == 0x4210u);
 
     /* Modulated textured rectangle: half intensity in all RGB channels. */
+    assert(psx_gpu_gp0_write(&gpu, 0x01000000u));
     vram[9u * PSX_GPU_VRAM_WIDTH + 9u] = 0x7fffu;
     assert(psx_gpu_gp0_write(&gpu, 0x64404040u));
     assert(psx_gpu_gp0_write(&gpu, 890u | (100u << 16u)));
@@ -735,6 +736,7 @@ int main(void)
     assert(pixel == 0x3defu);
 
     /* Modulation must happen before STP semi-transparency blending. */
+    assert(psx_gpu_gp0_write(&gpu, 0x01000000u));
     vram[9u * PSX_GPU_VRAM_WIDTH + 9u] = 0xffffu;
     vram[100u * PSX_GPU_VRAM_WIDTH + 900u] = 0x001fu;
     assert(psx_gpu_gp0_write(&gpu, 0x66404040u));
