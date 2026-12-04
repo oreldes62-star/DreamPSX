@@ -70,6 +70,8 @@ typedef struct {
     uint32_t chopping_control;
     uint32_t chopping_cpu_cycles_remaining;
     uint32_t chopping_dma_cycles_remaining;
+    uint32_t chopping_window_words_remaining;
+    uint32_t chopping_window_words_total;
     bool chopping_in_progress;
     bool chopping_completion_pending;
     PsxDmaTransferEvent last_transfer;
