@@ -1507,6 +1507,31 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 904u, 200u, &pixel));
     assert(pixel == 0x03e0u);
 
+    /* The 2 KiB texel cache keeps the four-word entry snapshot after VRAM
+     * is modified. GP0(01h) invalidates it and the next sample reloads it. */
+    assert(gpu.texture_cache_valid[4u]);
+    assert(gpu.texture_cache_block[4u] == 0u);
+    assert(gpu.texture_cache_data[4u][0] == 0x0010u);
+    vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0020u;
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 905u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u) | ((6u | (5u << 6u)) << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(gpu.texture_cache_data[4u][0] == 0x0010u);
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x01000000u));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
+        assert(serviced == 1u);
+    }
+    assert(!gpu.texture_cache_valid[4u]);
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 906u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u) | ((6u | (5u << 6u)) << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(gpu.texture_cache_valid[4u]);
+    assert(gpu.texture_cache_data[4u][0] == 0x0020u);
+
     puts("GPU tests passed");
     return 0;
 }
