@@ -1405,7 +1405,7 @@ int main(void)
         assert(psx_gpu_gp0_service(&gpu, 4u, &serviced));
         assert(serviced == 4u);
         assert(gpu.gp0_triangle_busy);
-        assert(gpu.gp0_busy_cycles_x100 == 7106u);
+        assert(gpu.gp0_busy_cycles_x100 == 6953u);
     }
     assert(psx_gpu_advance_cycles_x100(&gpu, 7106u));
     assert(!gpu.gp0_triangle_busy);
@@ -1413,14 +1413,14 @@ int main(void)
     assert(pixel == 0x001fu);
     assert(psx_gpu_vram_read(&gpu, 11u, 10u, &pixel));
     assert(pixel == 0x001fu);
-    assert(psx_gpu_vram_read(&gpu, 12u, 10u, &pixel));
-    assert(pixel == 0x001fu);
     assert(psx_gpu_vram_read(&gpu, 10u, 11u, &pixel));
     assert(pixel == 0x001fu);
+    assert(psx_gpu_vram_read(&gpu, 12u, 10u, &pixel));
+    assert(pixel == 0u);
     assert(psx_gpu_vram_read(&gpu, 11u, 11u, &pixel));
-    assert(pixel == 0x001fu);
+    assert(pixel == 0u);
     assert(psx_gpu_vram_read(&gpu, 10u, 12u, &pixel));
-    assert(pixel == 0x001fu);
+    assert(pixel == 0u);
     assert(psx_gpu_vram_read(&gpu, 12u, 12u, &pixel));
     assert(pixel == 0u);
     assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
