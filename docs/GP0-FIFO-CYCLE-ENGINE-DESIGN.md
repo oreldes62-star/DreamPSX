@@ -149,3 +149,14 @@ References:
 - PSX.Wiki texture-cache notes and access-cycle observations: https://psx.wiki/hardware/gpu/texture-cache/
 
 This section records verified behavior and explicit unknowns; it does not claim that a texture cache has already been implemented.
+
+### CLUT cache status
+
+Implemented in the GPU core:
+- One persistent CLUT snapshot with up to 256 15-bit entries, reused across textured draw commands.
+- Cache identity tracks the CLUT index and indexed color depth (4bpp/8bpp); changing either reloads the snapshot from VRAM.
+- GP0(01h) clears the texture/CLUT cache state in FIFO command order. GP1(01h) also invalidates the CLUT snapshot while resetting the command buffer.
+- Tests cover stale palette data on a same-CLUT draw, reload on a different CLUT, GP0(01h) invalidation, and GP1(01h) invalidation.
+
+Host CI passed after this implementation (51/51 tests). This is a CLUT cache model only: the 2 KiB texel cache, its entry/block replacement behavior, and timing derived from measured texel hits/misses remain unimplemented. Automatic cache invalidation after all possible framebuffer access paths also remains a hardware-validation item.
+
