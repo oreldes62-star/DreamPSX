@@ -104,6 +104,8 @@ typedef struct {
     uint16_t texture_cache_page_y[256];
     uint8_t texture_cache_depth[256];
     bool texture_cache_valid[256];
+    uint64_t texture_cache_hits;
+    uint64_t texture_cache_misses;
     uint32_t status;
     unsigned dma_direction;
     uint32_t command;
