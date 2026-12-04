@@ -521,7 +521,9 @@ static uint16_t sample_texture_cache(PsxGpu *gpu, unsigned page_x,
 
     if (!gpu->texture_cache_valid[entry] ||
         gpu->texture_cache_block[entry] != block ||
-        gpu->texture_cache_depth[entry] != depth) {
+        gpu->texture_cache_depth[entry] != depth ||
+        gpu->texture_cache_page_x[entry] != page_x ||
+        gpu->texture_cache_page_y[entry] != page_y) {
         const unsigned row = (page_y + v) % PSX_GPU_VRAM_HEIGHT;
         const unsigned base_x = word_x % PSX_GPU_VRAM_WIDTH;
         for (unsigned i = 0u; i < 4u; ++i) {
@@ -531,6 +533,8 @@ static uint16_t sample_texture_cache(PsxGpu *gpu, unsigned page_x,
         }
         gpu->texture_cache_block[entry] = (uint16_t)block;
         gpu->texture_cache_depth[entry] = (uint8_t)depth;
+        gpu->texture_cache_page_x[entry] = (uint16_t)page_x;
+        gpu->texture_cache_page_y[entry] = (uint16_t)page_y;
         gpu->texture_cache_valid[entry] = true;
     }
 
