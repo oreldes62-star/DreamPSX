@@ -684,6 +684,11 @@ int main(void)
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
     assert(psx_gpu_vram_read(&gpu, 701u, 451u, &pixel));
     assert(pixel == 0x6318u);
+    /* 8bpp cache mapping: U=1,V=1 occupies entry row 1, column 0. */
+    assert(gpu.texture_cache_valid[8u]);
+    assert(gpu.texture_cache_depth[8u] == 1u);
+    assert(gpu.texture_cache_block[8u] == 0u);
+    assert(gpu.texture_cache_data[8u][0] == 0x0500u);
 
 
     /* GP0(E2h) remaps direct 15-bit texture coordinates before sampling. */
@@ -1523,6 +1528,7 @@ int main(void)
     /* The 2 KiB texel cache keeps the four-word entry snapshot after VRAM
      * is modified. GP0(01h) invalidates it and the next sample reloads it. */
     assert(gpu.texture_cache_valid[4u]);
+    assert(gpu.texture_cache_depth[4u] == 0u);
     assert(gpu.texture_cache_block[4u] == 0u);
     assert(gpu.texture_cache_data[4u][0] == 0x0010u);
     vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0020u;
@@ -1558,6 +1564,7 @@ int main(void)
         assert(psx_gpu_gp0_write(&gpu, 0u));
         assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
         assert(gpu.texture_cache_valid[0u]);
+        assert(gpu.texture_cache_depth[0u] == 2u);
         assert(gpu.texture_cache_block[0u] == 0u);
         assert(gpu.texture_cache_data[0u][0] == 0x001fu);
         assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
