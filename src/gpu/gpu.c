@@ -898,11 +898,14 @@ uint64_t psx_gpu_estimate_gouraud_triangle_cycles_x100(const PsxGpu *gpu)
 }
 
 uint64_t psx_gpu_estimate_textured_triangle_cycles_x100(const PsxGpu *gpu,
-                                                         bool gouraud)
+                                                         bool gouraud,
+                                                         bool semi_transparent)
 {
     const unsigned i0 = 0u;
     const unsigned i1 = gouraud ? 3u : 2u;
     const unsigned i2 = gouraud ? 6u : 4u;
+    const unsigned uv1_index = gouraud ? 4u : 3u;
+    unsigned depth, setup, per_row, per_pixel;
     int x0, y0, x1, y1, x2, y2;
     int min_x, max_x, min_y, max_y;
     int start_x, end_x, start_y, end_y;
@@ -910,6 +913,29 @@ uint64_t psx_gpu_estimate_textured_triangle_cycles_x100(const PsxGpu *gpu,
     uint64_t pixels = 0u;
     unsigned rows;
     if (!gpu || !gpu->initialized) return 0u;
+    depth = (gpu->parameters[uv1_index] >> 23u) & 3u;
+    if (depth == 3u) return 0u;
+
+    /* PSX-SPX v2/SCPH-7001 baseline. The implementation currently has no
+     * texture cache, so flat textured triangles use cold/uncached figures.
+     * Gouraud-textured figures are only published for cached textures. */
+    if (gouraud) {
+        setup = 29500u;
+        per_row = 200u;
+        per_pixel = 100u;
+    } else if (depth == 0u) {
+        setup = 17000u;
+        per_row = 700u;
+        per_pixel = 162u;
+    } else if (depth == 1u) {
+        setup = 42000u;
+        per_row = 500u;
+        per_pixel = 225u;
+    } else {
+        setup = semi_transparent ? 16500u : 13000u;
+        per_row = semi_transparent ? 600u : 400u;
+        per_pixel = semi_transparent ? 388u : 348u;
+    }
     x0 = sign_extend_11(gpu->parameters[i0]) + gpu->draw_offset_x;
     y0 = sign_extend_11(gpu->parameters[i0] >> 16u) + gpu->draw_offset_y;
     x1 = sign_extend_11(gpu->parameters[i1]) + gpu->draw_offset_x;
@@ -943,9 +969,10 @@ uint64_t psx_gpu_estimate_textured_triangle_cycles_x100(const PsxGpu *gpu,
         }
     }
     if (pixels == 0u) return 0u;
-    /* Provisional v2 raster-work floor: texture fetch, CLUT and blend
-     * throughput still require dedicated hardware timing measurements. */
-    return 5000u + (uint64_t)rows * 600u + pixels * 51u;
+    /* 4/8bpp semi-transparency and Gouraud cold-cache costs are not
+     * separately published; those combinations retain the closest measured
+     * baseline and remain explicitly provisional. */
+    return setup + (uint64_t)rows * per_row + pixels * per_pixel;
 }
 
 static void begin_image_transfer(PsxGpu *gpu, PsxGpuTransferMode mode)
@@ -1371,7 +1398,7 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
                 } else {
                     const uint64_t cost =
                         psx_gpu_estimate_textured_triangle_cycles_x100(
-                            gpu, gouraud);
+                            gpu, gouraud, (opcode & 2u) != 0u);
                     if (cost != 0u) {
                         gpu->gp0_textured_triangle_command = gpu->command;
                         memcpy(gpu->gp0_textured_triangle_parameters,
