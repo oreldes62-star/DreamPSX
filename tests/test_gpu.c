@@ -1256,6 +1256,42 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 710u, 100u, &pixel));
     assert(pixel == 0x5555u);
 
+    /* Flat 1x1 rectangle is staged as a timed operation. The pixel stays
+     * unchanged until its 52.53-cycle busy interval completes, and later
+     * FIFO commands cannot execute early. */
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    vram[120u * PSX_GPU_VRAM_WIDTH + 800u] = 0x5555u;
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x680000ffu));
+    assert(psx_gpu_gp0_enqueue(&gpu, 800u | (120u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0xe6000001u));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 3u, &serviced));
+        assert(serviced == 2u);
+        assert(gpu.gp0_rectangle_busy);
+        assert(gpu.gp0_busy_cycles_x100 == 5253u);
+        assert(psx_gpu_gp0_pending(&gpu) == 1u);
+        assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
+        assert(serviced == 0u);
+    }
+    assert(psx_gpu_vram_read(&gpu, 800u, 120u, &pixel));
+    assert(pixel == 0x5555u);
+    assert(psx_gpu_read_status(&gpu, &status));
+    assert((status & (1u << 26u)) == 0u);
+    assert((status & (1u << 28u)) == 0u);
+    assert(psx_gpu_advance_cycles_x100(&gpu, 5252u));
+    assert(gpu.gp0_rectangle_busy);
+    assert(psx_gpu_advance_cycles_x100(&gpu, 1u));
+    assert(!gpu.gp0_rectangle_busy);
+    assert(psx_gpu_vram_read(&gpu, 800u, 120u, &pixel));
+    assert(pixel == 0x001fu);
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
+        assert(serviced == 1u);
+    }
+    assert(gpu.force_mask_bit);
+
     puts("GPU tests passed");
     return 0;
 }
