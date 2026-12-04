@@ -44,6 +44,8 @@ void psx_dma_reset(PsxDmaController *dma)
     dma->chopping_control = 0u;
     dma->chopping_cpu_cycles_remaining = 0u;
     dma->chopping_dma_cycles_remaining = 0u;
+    dma->chopping_window_words_remaining = 0u;
+    dma->chopping_window_words_total = 0u;
     dma->chopping_in_progress = false;
     dma->chopping_completion_pending = false;
     dma->last_transfer.sequence = 0u;
@@ -486,7 +488,6 @@ bool psx_dma_execute_gpu_manual_fifo_window(PsxDmaController *dma,
         (control & (1u << 28u)) == 0u ||
         (control & 1u) == 0u ||
         ((control >> 9u) & 3u) != 0u ||
-        psx_dma_chopping_enabled(control) ||
         !psx_dma_channel_enabled(dma, 2u))
         return false;
     if (gpu->dma_direction != 2u) return false;
@@ -517,10 +518,17 @@ bool psx_dma_execute_gpu_manual_fifo_window(PsxDmaController *dma,
 
     if (dma->gpu_manual_words_remaining == 0u) {
         *completed = true;
-        channel->madr = dma->gpu_manual_start_address;
-        channel->bcr &= 0xffff0000u;
         dma->gpu_manual_fifo_active = false;
         dma->gpu_manual_fifo_waiting = false;
+        if (psx_dma_chopping_enabled(control)) {
+            /* Chopped mode retires the channel only after this accepted
+             * burst has consumed its scheduled DMA clocks and W-buffer flush. */
+            channel->madr = dma->gpu_manual_next_address;
+            channel->bcr &= 0xffff0000u;
+            return true;
+        }
+        channel->madr = dma->gpu_manual_start_address;
+        channel->bcr &= 0xffff0000u;
         return psx_dma_complete_channel(dma, 2u);
     }
 
