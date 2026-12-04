@@ -1484,7 +1484,7 @@ int main(void)
     /* CPU SW to GP0 must stall (not raise a bus exception) while the
      * staging FIFO is full, then retry the same instruction after GPU drain. */
     psx_cpu_reset(&machine.cpu);
-    psx_cpu_write_gpr(&machine.cpu, 8u, 0x1f801810u);
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0xbf801810u); /* KSEG1 alias */
     psx_cpu_write_gpr(&machine.cpu, 9u, 0xe6000000u);
     put_word(ram, 0x7a0u, (0x2bu << 26) | (8u << 21) | (9u << 16));
     machine.cpu.pc = 0x7a0u;
