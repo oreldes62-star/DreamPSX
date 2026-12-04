@@ -97,6 +97,11 @@ typedef struct {
     unsigned clut_cache_index;
     unsigned clut_cache_entries;
     bool clut_cache_valid;
+    /* 2 KiB texture cache: 256 independently tagged 8-byte entries. */
+    uint16_t texture_cache_data[256][4];
+    uint16_t texture_cache_block[256];
+    uint8_t texture_cache_depth[256];
+    bool texture_cache_valid[256];
     uint32_t status;
     unsigned dma_direction;
     uint32_t command;
