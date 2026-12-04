@@ -982,6 +982,43 @@ int main(void)
         assert((linked_dma.dicr & (1u << 26u)) != 0u);
     }
 
+    /* A controller reset must discard every in-flight GPU cursor and
+     * retry delay, not merely the visible channel registers. */
+    dma.gpu_request_delay_cycles_remaining = 17u;
+    dma.gpu_request_block_size = 8u;
+    dma.gpu_request_blocks_remaining = 3u;
+    dma.gpu_manual_start_address = 0x100u;
+    dma.gpu_manual_next_address = 0x120u;
+    dma.gpu_manual_words_remaining = 4u;
+    dma.gpu_manual_fifo_active = true;
+    dma.gpu_manual_fifo_waiting = true;
+    dma.gpu_linked_header_address = 0x200u;
+    dma.gpu_linked_payload_address = 0x204u;
+    dma.gpu_linked_next_header = 0x300u;
+    dma.gpu_linked_payload_remaining = 5u;
+    dma.gpu_linked_packet_count = 2u;
+    dma.gpu_linked_total_words = 9u;
+    dma.gpu_linked_fifo_active = true;
+    dma.gpu_linked_fifo_waiting = true;
+    dma.chopping_in_progress = true;
+    dma.chopping_completion_pending = true;
+    psx_dma_reset(&dma);
+    assert(dma.gpu_request_delay_cycles_remaining == 0u);
+    assert(dma.gpu_request_block_size == 0u);
+    assert(dma.gpu_request_blocks_remaining == 0u);
+    assert(dma.gpu_manual_start_address == 0u);
+    assert(dma.gpu_manual_next_address == 0u);
+    assert(dma.gpu_manual_words_remaining == 0u);
+    assert(!dma.gpu_manual_fifo_active && !dma.gpu_manual_fifo_waiting);
+    assert(dma.gpu_linked_header_address == 0u);
+    assert(dma.gpu_linked_payload_address == 0u);
+    assert(dma.gpu_linked_next_header == 0u);
+    assert(dma.gpu_linked_payload_remaining == 0u);
+    assert(dma.gpu_linked_packet_count == 0u);
+    assert(dma.gpu_linked_total_words == 0u);
+    assert(!dma.gpu_linked_fifo_active && !dma.gpu_linked_fifo_waiting);
+    assert(!dma.chopping_in_progress && !dma.chopping_completion_pending);
+
     puts("dma register tests passed");
     return 0;
 }
