@@ -479,9 +479,16 @@ static unsigned apply_texture_window(unsigned coordinate, unsigned mask,
     return (coordinate & ~window_mask) | window_offset;
 }
 
+static void invalidate_clut_cache(PsxGpu *gpu)
+{
+    gpu->clut_cache_valid = false;
+    gpu->clut_cache_index = 0u;
+    gpu->clut_cache_entries = 0u;
+}
+
 static uint16_t sample_texture(PsxGpu *gpu, unsigned page_x,
-                                  unsigned page_y, unsigned depth,
-                                  unsigned u, unsigned v, unsigned clut)
+                               unsigned page_y, unsigned depth,
+                               unsigned u, unsigned v, unsigned clut)
 {
     unsigned packed_x;
     unsigned shift;
@@ -489,6 +496,8 @@ static uint16_t sample_texture(PsxGpu *gpu, unsigned page_x,
     unsigned index;
     unsigned clut_x;
     unsigned clut_y;
+    unsigned clut_index;
+    unsigned clut_entries;
 
     if (depth == 2u) {
         return gpu->vram[((page_y + v) % PSX_GPU_VRAM_HEIGHT) *
@@ -499,9 +508,11 @@ static uint16_t sample_texture(PsxGpu *gpu, unsigned page_x,
     if (depth == 0u) {
         packed_x = page_x + (u >> 2u);
         shift = (u & 3u) * 4u;
+        clut_entries = 16u;
     } else if (depth == 1u) {
         packed_x = page_x + (u >> 1u);
         shift = (u & 1u) * 8u;
+        clut_entries = 256u;
     } else {
         return 0u;
     }
@@ -510,10 +521,26 @@ static uint16_t sample_texture(PsxGpu *gpu, unsigned page_x,
                        PSX_GPU_VRAM_WIDTH +
                        (packed_x % PSX_GPU_VRAM_WIDTH)];
     index = (packed >> shift) & (depth == 0u ? 0x0fu : 0xffu);
+    clut_index = clut & 0x7fffu;
     clut_x = (clut & 0x3fu) * 16u;
     clut_y = (clut >> 6u) & 0x1ffu;
-    return gpu->vram[(clut_y * PSX_GPU_VRAM_WIDTH +
-                      ((clut_x + index) % PSX_GPU_VRAM_WIDTH))];
+
+    /* The GPU retains one CLUT between drawing commands. A new CLUT
+     * selection replaces it; GP0(01h) and GP1(01h) invalidate it. */
+    if (!gpu->clut_cache_valid ||
+        gpu->clut_cache_index != clut_index) {
+        for (unsigned i = 0u; i < clut_entries; ++i) {
+            gpu->clut_cache[i] =
+                gpu->vram[clut_y * PSX_GPU_VRAM_WIDTH +
+                          ((clut_x + i) % PSX_GPU_VRAM_WIDTH)];
+        }
+        gpu->clut_cache_index = clut_index;
+        gpu->clut_cache_entries = clut_entries;
+        gpu->clut_cache_valid = true;
+    }
+
+    if (index >= gpu->clut_cache_entries) return 0u;
+    return gpu->clut_cache[index];
 }
 
 static uint16_t blend_semitransparent(uint16_t background,
@@ -1100,6 +1127,7 @@ void psx_gpu_reset(PsxGpu *gpu)
     gpu->gp0_fifo_read = 0u;
     gpu->gp0_fifo_write = 0u;
     gpu->gp0_fifo_count = 0u;
+    invalidate_clut_cache(gpu);
     gpu->gp0_fill_busy = false;
     gpu->gp0_copy_busy = false;
     gpu->gp0_rectangle_busy = false;
@@ -1421,6 +1449,9 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
 
     gpu->command = value;
     switch (value >> 24u) {
+    case 0x01u: /* GP0(01h): clear texture and CLUT caches. */
+        invalidate_clut_cache(gpu);
+        break;
     case 0x1fu: /* GP0(1Fh): request GPU interrupt (IRQ1). */
         gpu->status |= 1u << 24u;
         break;
@@ -1705,6 +1736,7 @@ bool psx_gpu_gp1_write(PsxGpu *gpu, uint32_t value)
         gpu->status &= ~(1u << 10u);
         break;
     case 0x01u: /* GP1(01h): reset command buffer and pending transfer. */
+        invalidate_clut_cache(gpu);
         gpu->command = 0u;
         gpu->parameter_count = 0u;
         gpu->parameter_expected = 0u;
