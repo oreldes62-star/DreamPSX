@@ -90,6 +90,32 @@ int main(void)
     }
     assert(psx_gpu_gp1_write(&gpu, 0x04000002u));
 
+    /* Exercise FIFO ring wrap-around: partially drain a full queue, refill
+     * the freed slots, then verify the final state command remains last. */
+    assert(psx_gpu_gp1_write(&gpu, 0x04000001u));
+    for (unsigned i = 0u; i < PSX_GPU_GP0_FIFO_CAPACITY - 1u; ++i)
+        assert(psx_gpu_gp0_enqueue(&gpu,
+                                   (i & 1u) != 0u ? 0xe6000001u :
+                                                    0xe6000000u));
+    {
+        const size_t first_batch = PSX_GPU_GP0_FIFO_CAPACITY / 2u;
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, first_batch, &serviced));
+        assert(serviced == first_batch);
+        for (size_t i = 0u; i < first_batch; ++i)
+            assert(psx_gpu_gp0_enqueue(&gpu, 0xe6000002u));
+        assert(psx_gpu_gp0_pending(&gpu) ==
+               PSX_GPU_GP0_FIFO_CAPACITY - 1u);
+        assert(psx_gpu_gp0_service(&gpu, PSX_GPU_GP0_FIFO_CAPACITY,
+                                   &serviced));
+        assert(serviced == PSX_GPU_GP0_FIFO_CAPACITY - 1u);
+    }
+    assert(psx_gpu_gp0_pending(&gpu) == 0u);
+    assert(!gpu.force_mask_bit);
+    assert(gpu.check_mask_bit);
+    assert(psx_gpu_gp1_write(&gpu, 0x01000000u));
+    assert(psx_gpu_gp1_write(&gpu, 0x04000002u));
+
     /* An incomplete command is waiting for parameters, not a new command. */
     assert(psx_gpu_gp0_write(&gpu, 0x020000ffu));
     assert(psx_gpu_read_status(&gpu, &status));
