@@ -2118,10 +2118,10 @@ int main(void)
         assert(psx_gpu_gp0_service(&gpu, 7u, &serviced));
         assert(serviced == 7u);
         assert(gpu.gp0_textured_triangle_busy);
-        assert(gpu.clut_cache_index == (6u | (5u << 6u)));
     }
     assert(psx_gpu_advance_cycles_x100(&gpu, gpu.gp0_busy_cycles_x100));
     assert(!gpu.gp0_textured_triangle_busy);
+    assert(gpu.clut_cache_index == (6u | (5u << 6u)));
     assert(psx_gpu_vram_read(&gpu, 111u, 101u, &pixel));
     assert(pixel == 0x03e0u);
     assert(psx_gpu_gp0_pending(&gpu) == 0u);
