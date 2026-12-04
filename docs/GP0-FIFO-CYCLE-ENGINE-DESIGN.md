@@ -192,3 +192,8 @@ Implemented in the GPU core:
 - Regression coverage checks a resident entry remains stale after backing VRAM is modified, and that GP0(01h) invalidates it so the next sample reloads the changed data.
 
 Mapping references: https://psx.wiki/hardware/gpu/texture-cache/ and https://psx-spx.consoledev.net/ps1/gpu/texture-caching/. The 8bpp block geometry follows the PSX.Wiki 64×32 table; PSX-SPX's page describes the same footprint with its axes transposed. Entry replacement is modeled by the documented per-entry block tag. The counters are diagnostic only and do not yet alter timing estimates. Hardware-revision differences and automatic invalidation after all framebuffer access paths remain separate follow-up work. The cache's presence alone does not yet justify switching every textured primitive to cached timing coefficients.
+
+
+## Per-draw texture-cache diagnostics
+
+The GPU records `texture_cache_last_draw_hits` and `texture_cache_last_draw_misses` when a deferred textured triangle completes. These are deltas from the cumulative lookup counters for that single draw, allowing cold/warm access patterns to be tested independently of earlier primitives. A six-pixel triangle whose UV coordinates all select one cache entry is expected to report one miss followed by five hits. The counters are diagnostic only: the current cycle estimator still uses published reference coefficients and does not infer a timing correction from hit/miss counts. This separation is intentional until the hardware timing relationship between cache lookups, cache-line fills, texture depth, and raster work is calibrated.
