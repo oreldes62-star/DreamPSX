@@ -442,6 +442,7 @@ int main(void)
             assert(psx_gpu_gp0_service(&gpu, 2u, &serviced));
             assert(serviced == 2u);
         }
+        assert(psx_gpu_advance_cycles_x100(&gpu, 1628u));
         assert(gpu.parameter_expected == 0u);
         assert(gpu.parameter_count == 0u);
         assert(psx_bus_read32(&bus, 0x1f801814u, &word));
