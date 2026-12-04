@@ -1483,7 +1483,7 @@ bool psx_gpu_read_status(const PsxGpu *gpu, uint32_t *value)
     status = gpu->status & ~((1u << 25u) | (7u << 26u) |
                              (3u << 29u));
     can_receive_command =
-        !gpu->gp0_fill_busy &&
+        !gpu->gp0_fill_busy && !gpu->gp0_copy_busy &&
         psx_gpu_gp0_pending(gpu) < PSX_GPU_GP0_FIFO_CAPACITY &&
         gpu->parameter_expected == 0u &&
         gpu->transfer_mode == PSX_GPU_TRANSFER_IDLE;
