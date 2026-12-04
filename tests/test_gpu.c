@@ -1588,6 +1588,24 @@ int main(void)
         assert(pixel == 0x03e0u);
     }
 
+    /* 8bpp texture sampling uses byte lanes within the cached VRAM word.
+     * U=1 selects the high byte (index 1), and the cache entry is tagged
+     * with depth 1 rather than reusing the 4bpp interpretation. */
+    assert(psx_gpu_gp1_write(&gpu, 0x01000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0xe1000080u)); /* 8bpp texture page. */
+    vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0100u;
+    vram[5u * PSX_GPU_VRAM_WIDTH + 6u] = 0x03e0u; /* CLUT[1]. */
+    assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
+    assert(psx_gpu_gp0_write(&gpu, 910u | (200u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu,
+        1u | (1u << 8u) | ((5u | (5u << 6u)) << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(psx_gpu_vram_read(&gpu, 910u, 200u, &pixel));
+    assert(pixel == 0x03e0u);
+    assert(gpu.texture_cache_valid[8u]);
+    assert(gpu.texture_cache_depth[8u] == 1u);
+    assert(gpu.texture_cache_data[8u][0] == 0x0100u);
+
     assert(gpu.texture_cache_hits > 0u);
     assert(gpu.texture_cache_misses > 0u);
     puts("GPU tests passed");
