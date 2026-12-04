@@ -121,6 +121,20 @@ uint64_t psx_gpu_estimate_fill_cycles_x100(unsigned x, unsigned y,
     return 1000u + (uint64_t)rows * 500u + (uint64_t)pixels * 8u;
 }
 
+uint64_t psx_gpu_estimate_vram_copy_cycles_x100(unsigned encoded_width,
+                                                        unsigned encoded_height)
+{
+    const unsigned width = (encoded_width & 0x3ffu) != 0u ?
+        (encoded_width & 0x3ffu) : PSX_GPU_VRAM_WIDTH;
+    const unsigned height = (encoded_height & 0x1ffu) != 0u ?
+        (encoded_height & 0x1ffu) : PSX_GPU_VRAM_HEIGHT;
+    const uint64_t pixels = (uint64_t)width * height;
+
+    /* GP0(80h) wraps in both VRAM dimensions. SCPH-5501 v2 reference:
+     * 50 cycles setup, 21 per row and 1.26 per pixel. */
+    return 5000u + (uint64_t)height * 2100u + pixels * 126u;
+}
+
 static void execute_fill_rectangle(PsxGpu *gpu)
 {
     const uint32_t xy = gpu->parameters[0];
