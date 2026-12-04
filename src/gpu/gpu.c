@@ -929,10 +929,14 @@ void psx_gpu_reset(PsxGpu *gpu)
     gpu->gp0_fifo_write = 0u;
     gpu->gp0_fifo_count = 0u;
     gpu->gp0_fill_busy = false;
+    gpu->gp0_copy_busy = false;
     gpu->gp0_busy_cycles_x100 = 0u;
     gpu->gp0_fill_command = 0u;
     gpu->gp0_fill_xy = 0u;
     gpu->gp0_fill_wh = 0u;
+    gpu->gp0_copy_source = 0u;
+    gpu->gp0_copy_destination = 0u;
+    gpu->gp0_copy_size = 0u;
     gpu->status = GPU_STATUS_RESET;
     gpu->dma_direction = 0u;
     gpu->command = 0u;
@@ -1111,8 +1115,23 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
                 execute_textured_rectangle(
                     gpu, 16u, 16u, (opcode & 1u) == 0u,
                     (opcode & 2u) != 0u);
-            else if (opcode == 0x80u)
-                execute_vram_copy(gpu);
+            else if (opcode == 0x80u) {
+                if (!gpu->gp0_servicing_fifo) {
+                    execute_vram_copy(gpu);
+                } else {
+                    gpu->gp0_copy_source = gpu->parameters[0];
+                    gpu->gp0_copy_destination = gpu->parameters[1];
+                    gpu->gp0_copy_size = gpu->parameters[2];
+                    gpu->gp0_busy_cycles_x100 =
+                        psx_gpu_estimate_vram_copy_cycles_x100(
+                            gpu->gp0_copy_size & 0x3ffu,
+                            (gpu->gp0_copy_size >> 16u) & 0x1ffu);
+                    gpu->gp0_copy_busy =
+                        gpu->gp0_busy_cycles_x100 != 0u;
+                    if (!gpu->gp0_copy_busy)
+                        execute_vram_copy(gpu);
+                }
+            }
             else if (opcode == 0xa0u)
                 begin_image_transfer(gpu, PSX_GPU_TRANSFER_CPU_TO_VRAM);
             else if (opcode == 0xc0u)
@@ -1300,7 +1319,7 @@ bool psx_gpu_gp0_service(PsxGpu *gpu, size_t max_words, size_t *serviced)
     if (!gpu || !gpu->initialized || !serviced) return false;
 
     while (count < max_words && gpu->gp0_fifo_count != 0u &&
-           !gpu->gp0_fill_busy) {
+           !gpu->gp0_fill_busy && !gpu->gp0_copy_busy) {
         const uint32_t value = gpu->gp0_fifo[gpu->gp0_fifo_read];
         gpu->gp0_servicing_fifo = true;
         if (!gpu_consume_gp0_word(gpu, value)) {
@@ -1328,16 +1347,25 @@ size_t psx_gpu_gp0_pending(const PsxGpu *gpu)
 bool psx_gpu_advance_cycles_x100(PsxGpu *gpu, uint64_t elapsed_cycles_x100)
 {
     if (!gpu || !gpu->initialized) return false;
-    if (!gpu->gp0_fill_busy || elapsed_cycles_x100 == 0u) return true;
+    if ((!gpu->gp0_fill_busy && !gpu->gp0_copy_busy) ||
+        elapsed_cycles_x100 == 0u) return true;
     if (elapsed_cycles_x100 < gpu->gp0_busy_cycles_x100) {
         gpu->gp0_busy_cycles_x100 -= elapsed_cycles_x100;
         return true;
     }
 
     gpu->gp0_busy_cycles_x100 = 0u;
-    gpu->gp0_fill_busy = false;
-    execute_fill_rectangle(gpu, gpu->gp0_fill_command,
-                           gpu->gp0_fill_xy, gpu->gp0_fill_wh);
+    if (gpu->gp0_fill_busy) {
+        gpu->gp0_fill_busy = false;
+        execute_fill_rectangle(gpu, gpu->gp0_fill_command,
+                               gpu->gp0_fill_xy, gpu->gp0_fill_wh);
+    } else {
+        gpu->gp0_copy_busy = false;
+        gpu->parameters[0] = gpu->gp0_copy_source;
+        gpu->parameters[1] = gpu->gp0_copy_destination;
+        gpu->parameters[2] = gpu->gp0_copy_size;
+        execute_vram_copy(gpu);
+    }
     return true;
 }
 
