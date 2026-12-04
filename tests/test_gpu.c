@@ -1451,11 +1451,11 @@ int main(void)
     assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
     assert(psx_gpu_gp0_write(&gpu, 0xe1000000u)); /* 4bpp texture page. */
     vram[1u * PSX_GPU_VRAM_WIDTH] = 0x0001u; /* texel index 1 */
-    vram[5u * PSX_GPU_VRAM_WIDTH + 16u] = 0x001fu; /* CLUT A[1] */
-    vram[5u * PSX_GPU_VRAM_WIDTH + 32u] = 0x03e0u; /* CLUT B[1] */
+    vram[5u * PSX_GPU_VRAM_WIDTH + 81u] = 0x001fu; /* CLUT A[1], X=5 */
+    vram[5u * PSX_GPU_VRAM_WIDTH + 97u] = 0x03e0u; /* CLUT B[1], X=6 */
     assert(psx_gpu_gp0_write(&gpu, 0x65000000u)); /* Raw textured rectangle. */
     assert(psx_gpu_gp0_write(&gpu, 900u | (200u << 16u)));
-    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u) | (5u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u) | ((5u | (5u << 6u)) << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
     assert(psx_gpu_vram_read(&gpu, 900u, 200u, &pixel));
     assert(pixel == 0x001fu);
@@ -1463,7 +1463,7 @@ int main(void)
 
     /* A write to the CLUT backing VRAM is not visible while the same
      * CLUT remains cached. */
-    vram[5u * PSX_GPU_VRAM_WIDTH + 16u] = 0x7c00u;
+    vram[5u * PSX_GPU_VRAM_WIDTH + 81u] = 0x7c00u;
     assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
     assert(psx_gpu_gp0_write(&gpu, 901u | (200u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u) | (5u << 16u)));
@@ -1474,14 +1474,13 @@ int main(void)
     /* Selecting a different CLUT reloads the one-entry CLUT cache. */
     assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
     assert(psx_gpu_gp0_write(&gpu, 902u | (200u << 16u)));
-    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u) | (5u << 16u) |
-                                  (2u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u) | ((6u | (5u << 6u)) << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
     assert(psx_gpu_vram_read(&gpu, 902u, 200u, &pixel));
     assert(pixel == 0x03e0u);
 
     /* GP0(01h) clears the CLUT cache in FIFO order. */
-    vram[5u * PSX_GPU_VRAM_WIDTH + 32u] = 0x7c00u;
+    vram[5u * PSX_GPU_VRAM_WIDTH + 97u] = 0x7c00u;
     assert(psx_gpu_gp0_enqueue(&gpu, 0x01000000u));
     {
         size_t serviced = 0u;
@@ -1491,14 +1490,13 @@ int main(void)
     assert(!gpu.clut_cache_valid);
     assert(psx_gpu_gp0_write(&gpu, 0x65000000u));
     assert(psx_gpu_gp0_write(&gpu, 903u | (200u << 16u)));
-    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u) | (2u << 16u) |
-                                  (5u << 16u)));
+    assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u) | ((6u | (5u << 6u)) << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
     assert(psx_gpu_vram_read(&gpu, 903u, 200u, &pixel));
     assert(pixel == 0x7c00u);
 
     /* GP1(01h) also invalidates the CLUT cache. */
-    vram[5u * PSX_GPU_VRAM_WIDTH + 32u] = 0x03e0u;
+    vram[5u * PSX_GPU_VRAM_WIDTH + 97u] = 0x03e0u;
     assert(psx_gpu_gp1_write(&gpu, 0x01000000u));
     assert(!gpu.clut_cache_valid);
     assert(psx_gpu_gp0_write(&gpu, 0xe1000000u));
