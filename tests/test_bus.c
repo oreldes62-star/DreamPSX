@@ -231,6 +231,7 @@ int main(void)
             assert(psx_gpu_gp0_service(&gpu, 16u, &serviced));
             assert(serviced == 3u);
         }
+        assert(psx_gpu_advance_cycles_x100(&gpu, 1628u));
 
         assert(psx_gpu_vram_read(&gpu, 20u, 30u, &pixel));
         assert(pixel == 0x001fu);
