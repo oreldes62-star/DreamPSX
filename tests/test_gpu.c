@@ -687,6 +687,7 @@ int main(void)
 
 
     /* GP0(E2h) remaps direct 15-bit texture coordinates before sampling. */
+    assert(psx_gpu_gp0_write(&gpu, 0x01000000u));
     vram[9u * PSX_GPU_VRAM_WIDTH + 9u] = 0x4210u;
     assert(psx_gpu_gp0_write(&gpu, 0xe2000000u | 1u | (1u << 5u) |
                              (1u << 10u) | (1u << 15u)));
@@ -727,11 +728,14 @@ int main(void)
 
     /* Modulated textured rectangle: half intensity in all RGB channels. */
     assert(psx_gpu_gp0_write(&gpu, 0x01000000u));
+    assert(!gpu.texture_cache_valid[74u]);
     vram[9u * PSX_GPU_VRAM_WIDTH + 9u] = 0x7fffu;
     assert(psx_gpu_gp0_write(&gpu, 0x64404040u));
     assert(psx_gpu_gp0_write(&gpu, 890u | (100u << 16u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 8u)));
     assert(psx_gpu_gp0_write(&gpu, 1u | (1u << 16u)));
+    assert(gpu.texture_cache_valid[74u]);
+    assert(gpu.texture_cache_data[74u][1] == 0x7fffu);
     assert(psx_gpu_vram_read(&gpu, 890u, 100u, &pixel));
     assert(pixel == 0x3defu);
 
