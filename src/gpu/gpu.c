@@ -422,13 +422,22 @@ static void execute_gouraud_triangle(PsxGpu *gpu)
     end_y = max_y > (int)gpu->draw_area_bottom ?
             (int)gpu->draw_area_bottom : max_y;
 
-    for (int y = start_y; y <= end_y; ++y) {
-        for (int x = start_x; x <= end_x; ++x) {
-            const int px2 = 2 * x + 1;
+    /* Edge functions are affine: advance them by constant deltas
+     * across each scanline instead of recomputing three products per pixel. */
+    {
+        const int64_t step_x0 = 4LL * (y1 - y0);
+        const int64_t step_x1 = 4LL * (y2 - y1);
+        const int64_t step_x2 = 4LL * (y0 - y2);
+        const int64_t step_y0 = -4LL * (x1 - x0);
+        const int64_t step_y1 = -4LL * (x2 - x1);
+        const int64_t step_y2 = -4LL * (x0 - x2);
+        const int first_px2 = 2 * start_x + 1;
+        for (int y = start_y; y <= end_y; ++y) {
             const int py2 = 2 * y + 1;
-            const int64_t e0 = triangle_edge(x0, y0, x1, y1, px2, py2);
-            const int64_t e1 = triangle_edge(x1, y1, x2, y2, px2, py2);
-            const int64_t e2 = triangle_edge(x2, y2, x0, y0, px2, py2);
+            int64_t e0 = triangle_edge(x0, y0, x1, y1, first_px2, py2);
+            int64_t e1 = triangle_edge(x1, y1, x2, y2, first_px2, py2);
+            int64_t e2 = triangle_edge(x2, y2, x0, y0, first_px2, py2);
+            for (int x = start_x; x <= end_x; ++x) {
             const bool inside =
                 triangle_edge_inside(e0, x0, y0, x1, y1,
                                      reverse, area > 0) &&
@@ -746,6 +755,13 @@ static void execute_textured_triangle(PsxGpu *gpu, bool modulate,
                         (tpage >> 5u) & 3u);
                 }
             }
+                e0 += step_x0;
+                e1 += step_x1;
+                e2 += step_x2;
+            }
+            (void)step_y0;
+            (void)step_y1;
+            (void)step_y2;
         }
     }
 }
