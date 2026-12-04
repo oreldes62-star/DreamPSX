@@ -148,7 +148,7 @@ References:
 - PSX.Wiki GP0 transfer and GP0(01h) clear-cache command: https://psx.wiki/hardware/gpu/gp0-transfer/
 - PSX.Wiki texture-cache notes and access-cycle observations: https://psx.wiki/hardware/gpu/texture-cache/
 
-This section records verified behavior and explicit unknowns; it does not claim that a texture cache has already been implemented.
+This section records verified behavior and explicit unknowns.
 
 ### CLUT cache status
 
@@ -158,7 +158,7 @@ Implemented in the GPU core:
 - GP0(01h) clears the texture/CLUT cache state in FIFO command order. GP1(01h) also invalidates the CLUT snapshot while resetting the command buffer.
 - Tests cover stale palette data on a same-CLUT draw, reload on a different CLUT, GP0(01h) invalidation, and GP1(01h) invalidation.
 
-Host CI passed after this implementation (51/51 tests). This is a CLUT cache model only: the 2 KiB texel cache, its entry/block replacement behavior, and timing derived from measured texel hits/misses remain unimplemented. Automatic cache invalidation after all possible framebuffer access paths also remains a hardware-validation item.
+Host CI passed after this implementation (51/51 tests). The independent 2 KiB texel cache is implemented below. Timing derived from measured texel hits/misses remains unimplemented. Automatic cache invalidation after all possible framebuffer access paths also remains a hardware-validation item.
 
 
 
@@ -169,7 +169,8 @@ Implemented in the GPU core:
 - Per-entry identity uses the documented shared entry number plus a texture-block tag and pixel depth. A miss replaces only that entry; no guessed LRU queue is used.
 - Address mapping follows the documented cache block and entry geometry: 4bpp blocks are 64×64 texels (4×4 blocks/page), 8bpp blocks are 64×32 (4×8), and 15bpp blocks are 32×32 (8×8). Each entry fetches four consecutive VRAM halfwords.
 - Sampling returns the cached packed texel/index; indexed modes then use the independent CLUT cache.
+- Cumulative `texture_cache_hits` and `texture_cache_misses` counters track entry reuse and reloads. They reset with the GPU reset and are not cleared by GP0(01h), allowing measurements across cache flushes.
 - GP0(01h) clears both caches in FIFO order. GPU reset clears texture-cache validity. GP1(01h) continues to reset the command parser and CLUT state; it is not treated as GP0(01h).
 - Regression coverage checks a resident entry remains stale after backing VRAM is modified, and that GP0(01h) invalidates it so the next sample reloads the changed data.
 
-Mapping references: https://psx.wiki/hardware/gpu/texture-cache/ and https://psx-spx.consoledev.net/ps1/gpu/texture-caching/. The 8bpp block geometry follows the PSX.Wiki 64×32 table; PSX-SPX's page describes the same footprint with its axes transposed. Entry replacement is modeled by the documented per-entry block tag. Timing calibration from measured hit/miss counts, hardware-revision differences, and automatic invalidation after all framebuffer access paths remain separate follow-up work. The cache's presence alone does not yet justify switching every textured primitive to cached timing coefficients.
+Mapping references: https://psx.wiki/hardware/gpu/texture-cache/ and https://psx-spx.consoledev.net/ps1/gpu/texture-caching/. The 8bpp block geometry follows the PSX.Wiki 64×32 table; PSX-SPX's page describes the same footprint with its axes transposed. Entry replacement is modeled by the documented per-entry block tag. The counters are diagnostic only and do not yet alter timing estimates. Hardware-revision differences and automatic invalidation after all framebuffer access paths remain separate follow-up work. The cache's presence alone does not yet justify switching every textured primitive to cached timing coefficients.
