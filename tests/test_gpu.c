@@ -1184,6 +1184,44 @@ int main(void)
     assert(gpu.force_mask_bit);
     assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
 
+    /* A deferred copy whose destination overlaps the source vertically
+     * must retain memmove-like row ordering: bottom rows are copied first. */
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    vram[300u * PSX_GPU_VRAM_WIDTH + 100u] = 0x1111u;
+    vram[300u * PSX_GPU_VRAM_WIDTH + 101u] = 0x2222u;
+    vram[300u * PSX_GPU_VRAM_WIDTH + 102u] = 0x3333u;
+    vram[301u * PSX_GPU_VRAM_WIDTH + 100u] = 0x4444u;
+    vram[301u * PSX_GPU_VRAM_WIDTH + 101u] = 0x5555u;
+    vram[301u * PSX_GPU_VRAM_WIDTH + 102u] = 0x6666u;
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x80000000u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 100u | (300u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 100u | (301u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 3u | (2u << 16u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 4u, &serviced));
+        assert(serviced == 4u);
+        assert(gpu.gp0_copy_busy);
+    }
+    assert(psx_gpu_vram_read(&gpu, 100u, 301u, &pixel) &&
+           pixel == 0x4444u);
+    assert(psx_gpu_advance_cycles_x100(&gpu, 9955u));
+    assert(gpu.gp0_copy_busy);
+    assert(psx_gpu_advance_cycles_x100(&gpu, 1u));
+    assert(!gpu.gp0_copy_busy);
+    assert(psx_gpu_vram_read(&gpu, 100u, 301u, &pixel) &&
+           pixel == 0x1111u);
+    assert(psx_gpu_vram_read(&gpu, 101u, 301u, &pixel) &&
+           pixel == 0x2222u);
+    assert(psx_gpu_vram_read(&gpu, 102u, 301u, &pixel) &&
+           pixel == 0x3333u);
+    assert(psx_gpu_vram_read(&gpu, 100u, 302u, &pixel) &&
+           pixel == 0x4444u);
+    assert(psx_gpu_vram_read(&gpu, 101u, 302u, &pixel) &&
+           pixel == 0x5555u);
+    assert(psx_gpu_vram_read(&gpu, 102u, 302u, &pixel) &&
+           pixel == 0x6666u);
+
     /* Queued A0 upload changes VRAM only when the GPU services its words. */
     vram[100u * PSX_GPU_VRAM_WIDTH + 700u] = 0x7777u;
     assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
