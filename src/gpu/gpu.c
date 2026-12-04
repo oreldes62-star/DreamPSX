@@ -528,7 +528,8 @@ static uint16_t sample_texture(PsxGpu *gpu, unsigned page_x,
     /* The GPU retains one CLUT between drawing commands. A new CLUT
      * selection replaces it; GP0(01h) and GP1(01h) invalidate it. */
     if (!gpu->clut_cache_valid ||
-        gpu->clut_cache_index != clut_index) {
+        gpu->clut_cache_index != clut_index ||
+        gpu->clut_cache_entries != clut_entries) {
         for (unsigned i = 0u; i < clut_entries; ++i) {
             gpu->clut_cache[i] =
                 gpu->vram[clut_y * PSX_GPU_VRAM_WIDTH +
