@@ -110,6 +110,11 @@ int main(void)
         PsxXaAdpcmState before[2];
         size_t unchanged_count = 123u;
         before[0] = states[0]; before[1] = states[1];
+        /* Failed sectors must not publish partial PCM into caller buffers. */
+        for (size_t i = 0u; i < PSX_XA_ADPCM_MAX_SECTOR_SAMPLES; ++i) {
+            sector_left[i] = (int16_t)0x5a5a;
+            sector_right[i] = (int16_t)0x5a5a;
+        }
         assert(!psx_xa_adpcm_decode_sector(
             sector, sizeof(sector) - 1u, &format, states, sector_left,
             sector_right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES, &unchanged_count));
@@ -120,6 +125,10 @@ int main(void)
         assert(!psx_xa_adpcm_decode_sector(
             sector, sizeof(sector), &format, states, sector_left,
             sector_right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES, &unchanged_count));
+        for (size_t i = 0u; i < PSX_XA_ADPCM_MAX_SECTOR_SAMPLES; ++i) {
+            assert(sector_left[i] == (int16_t)0x5a5a);
+            assert(sector_right[i] == (int16_t)0x5a5a);
+        }
         assert(states[0].history_1 == before[0].history_1);
         assert(states[0].history_2 == before[0].history_2);
         assert(states[1].history_1 == before[1].history_1);
