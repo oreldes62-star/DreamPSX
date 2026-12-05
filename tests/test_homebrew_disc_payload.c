@@ -5,6 +5,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+typedef struct {
+    const uint8_t *bytes;
+    size_t size;
+} ImageReader;
+
 static uint8_t ram[PSX_RAM_SIZE];
 static uint8_t bios[PSX_BIOS_SIZE];
 static uint16_t vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
@@ -13,10 +18,7 @@ static PsxMachine machine;
 static bool read_at(void *context, size_t offset,
                     void *destination, size_t length)
 {
-    const struct {
-        const uint8_t *bytes;
-        size_t size;
-    } *image = context;
+    const ImageReader *image = (const ImageReader *)context;
     if (!image || offset > image->size || length > image->size - offset)
         return false;
     memcpy(destination, image->bytes + offset, length);
@@ -57,10 +59,7 @@ int main(int argc, char **argv)
     uint8_t *cue = NULL;
     uint8_t *bin = NULL;
     size_t cue_size = 0u, bin_size = 0u;
-    struct {
-        const uint8_t *bytes;
-        size_t size;
-    } image;
+    ImageReader image;
     PsxBootConfig config;
     uint16_t pixel = 0u;
 
