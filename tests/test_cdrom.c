@@ -179,8 +179,8 @@ int main(void)
             uint8_t *raw = stream + sector * 2352u;
             for (i = 1u; i <= 10u; ++i) raw[i] = 0xffu;
             raw[15] = 2u;
-            raw[16] = 1u;
-            raw[17] = (uint8_t)(2u + sector);
+            raw[16] = sector == 2u ? 2u : 1u;
+            raw[17] = sector == 1u ? 3u : 2u;
             raw[18] = 0x64u;
             raw[19] = 0x04u;
             memcpy(raw + 20u, raw + 16u, 4u);
