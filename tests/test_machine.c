@@ -168,8 +168,7 @@ int main(void)
     }
     psx_machine_reset(&machine);
 
-    /* 37.8 kHz XA deadlines are twice as frequent: one frame every
-       448 PS1 system cycles, independent of scheduler chunking. */
+    /* 37.8 kHz XA deadlines advance at the measured 896-cycle cadence. */
     {
         int16_t left[2] = {0, 0};
         int16_t right[2] = {0, 0};
@@ -182,11 +181,11 @@ int main(void)
         machine.cdrom.xa_pcm_right[0] = -789;
         machine.cdrom.xa_pcm_left[1] = 987;
         machine.cdrom.xa_pcm_right[1] = -987;
-        assert(psx_machine_advance_system_cycles(&machine, 447u));
+        assert(psx_machine_advance_system_cycles(&machine, 895u));
         assert(machine.cdrom.xa_audio_due_frames == 0u);
         assert(psx_machine_advance_system_cycles(&machine, 1u));
         assert(machine.cdrom.xa_audio_due_frames == 1u);
-        assert(psx_machine_advance_system_cycles(&machine, 448u));
+        assert(psx_machine_advance_system_cycles(&machine, 896u));
         assert(machine.cdrom.xa_audio_due_frames == 2u);
         assert(psx_cdrom_read_xa_audio_timed(
             &machine.cdrom, left, right, 2u, &frames, &rate));
