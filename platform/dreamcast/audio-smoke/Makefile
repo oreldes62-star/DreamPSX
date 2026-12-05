@@ -12,6 +12,7 @@ CORE_SOURCES = \
     ../../../src/bus/sio.c \
     ../../../src/audio/spu_adpcm.c \
     ../../../src/audio/audio_buffer.c \
+    ../../../src/audio/xa_resampler.c \
     ../../../src/audio/dreamcast_audio_stream.c \
     ../../../src/cpu/cop0.c \
     ../../../src/cpu/cop0_irq.c \
