@@ -206,6 +206,46 @@ static void test_machine_xa_audio_clock_chunking(void)
     test_machine_destroy(&whole);
 }
 
+static void test_machine_xa_resampler_machine_path(void)
+{
+    TestMachine test;
+    int16_t output[16u];
+    size_t queued = 0u;
+    size_t read_frames;
+
+    test_machine_create(&test);
+    assert(psx_spu_write16(&test.machine.spu,
+        PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+    assert(psx_spu_write16(&test.machine.spu,
+        PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
+    assert(psx_spu_write16(&test.machine.spu,
+        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x0080u));
+    assert(psx_spu_write16(&test.machine.spu,
+        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x0080u));
+
+    test.machine.cdrom.xa_pcm_sample_rate = 18900u;
+    test.machine.cdrom.xa_audio_clock_rate_hz = 18900u;
+    test.machine.cdrom.xa_pcm_count = 16u;
+    test.machine.cdrom.xa_audio_due_frames = 16u;
+    for (unsigned i = 0u; i < 16u; ++i) {
+        test.machine.cdrom.xa_pcm_left[i] = (int16_t)(i * 1000u);
+        test.machine.cdrom.xa_pcm_right[i] = (int16_t)(-(int)i * 1000);
+    }
+
+    assert(psx_machine_render_audio(&test.machine, 8u, &queued));
+    assert(queued == 8u);
+    read_frames = psx_machine_read_audio(&test.machine, output, 8u);
+    assert(read_frames == 8u);
+    assert(output[0] == 0 && output[1] == 0);
+    for (unsigned frame = 1u; frame < 8u; ++frame) {
+        assert(output[frame * 2u] > output[(frame - 1u) * 2u]);
+        assert(output[frame * 2u + 1u] < output[(frame - 1u) * 2u + 1u]);
+    }
+    assert(test.machine.cdrom.xa_pcm_count == 11u);
+    assert(test.machine.cdrom.xa_audio_due_frames == 11u);
+    test_machine_destroy(&test);
+}
+
 static void test_machine_cdrom_pause_chunking(void)
 {
     TestMachine whole;
@@ -405,6 +445,7 @@ int main(void)
     test_machine_destroy(&sliced);
     test_machine_destroy(&whole);
     test_machine_cdrom_pause_chunking();
+    test_machine_xa_resampler_machine_path();
     test_machine_xa_audio_clock_chunking();
     test_machine_gp0_fill_busy_chunking();
     return 0;
