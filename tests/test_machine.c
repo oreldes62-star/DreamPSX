@@ -232,6 +232,45 @@ int main(void)
     }
     psx_machine_reset(&machine);
 
+    /* The lower XA source rate must also produce a continuous 44.1 kHz
+     * stream through the same CD-ROM -> resampler -> SPU path. */
+    {
+        int16_t output[8] = {0};
+        size_t queued = 0u;
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x0080u));
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x0080u));
+        assert(psx_xa_resampler_init(&machine.xa_resampler, 18900u));
+        machine.cdrom.xa_audio_clock_rate_hz = 18900u;
+        machine.cdrom.xa_pcm_sample_rate = 18900u;
+        machine.cdrom.xa_pcm_count = 3u;
+        machine.cdrom.xa_audio_due_frames = 3u;
+        machine.cdrom.xa_pcm_left[0] = 1000;
+        machine.cdrom.xa_pcm_right[0] = -1000;
+        machine.cdrom.xa_pcm_left[1] = 3000;
+        machine.cdrom.xa_pcm_right[1] = -3000;
+        machine.cdrom.xa_pcm_left[2] = 5000;
+        machine.cdrom.xa_pcm_right[2] = -5000;
+        assert(psx_machine_render_audio(&machine, 4u, &queued));
+        assert(queued == 4u);
+        assert(machine.cdrom.xa_pcm_count == 0u);
+        assert(psx_machine_read_audio(&machine, output, 4u) == 4u);
+        assert(output[0] > 0 && output[1] < 0);
+        assert(output[2] > output[0] && output[2] < output[4]);
+        assert(output[4] > output[2] && output[4] < output[6]);
+        assert(output[6] > output[4]);
+        assert(output[1] == -output[0]);
+        assert(output[3] == -output[2]);
+        assert(output[5] == -output[4]);
+        assert(output[7] == -output[6]);
+    }
+    psx_machine_reset(&machine);
+
     /* DMA IRQ source 3 is delivered through the machine's IRQ controller
      * into the R3000A external-interrupt exception path. */
     {
