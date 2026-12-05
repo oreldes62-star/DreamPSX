@@ -2,6 +2,12 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+static bool raw_reader(void *context, size_t offset,
+                       void *destination, size_t length) {
+ const uint8_t *bytes=(const uint8_t *)context;
+ if (!bytes || offset > 25u*2352u || length > 25u*2352u-offset) return false;
+ memcpy(destination,bytes+offset,length); return true;
+}
 static void put32(uint8_t *p,uint32_t v) {
  p[0]=(uint8_t)v; p[1]=(uint8_t)(v>>8u); p[2]=(uint8_t)(v>>16u); p[3]=(uint8_t)(v>>24u);
 }
@@ -71,6 +77,14 @@ int main(void) {
    assert(psx_cdrom_read_data32(&machine.cdrom,&sector_word));
    assert(sector_word==0x78563412u);
  }
- puts("machine raw CUE BIN boot and first instruction tests: OK");
+ /* Repeat the same boot through random-access storage: no full BIN pointer
+  * is retained, and later CD-ROM reads still call the backing reader. */
+ psx_cdrom_unmount(&machine.cdrom);
+ assert(psx_machine_boot_from_cue_reader(&machine,cue,sizeof(cue)-1u,
+        sizeof(raw_disc),raw_reader,raw_disc,&config));
+ assert(machine.cdrom.disc.mounted && machine.cdrom.disc.source==NULL);
+ assert(machine.cdrom.disc.read_at==raw_reader);
+ assert(machine.cpu.pc==0x80010000u);
+ puts("machine raw CUE BIN and streamed-reader boot tests: OK");
  return 0;
 }
