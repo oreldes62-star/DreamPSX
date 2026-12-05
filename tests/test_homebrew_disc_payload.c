@@ -88,6 +88,7 @@ int main(int argc, char **argv)
     /* Execute the generated PS-X EXE's GP0 fill command sequence. */
     for (unsigned step = 0u; step < 32u; ++step)
         assert(psx_machine_step(&machine));
+    assert(psx_machine_advance_system_cycles(&machine, 100000u));
     assert(psx_gpu_vram_read(&machine.gpu, 40u, 40u, &pixel));
     if (pixel != 0x001fu)
         fprintf(stderr, "homebrew pixel at 40,40 = 0x%04x, PC=0x%08x, GPU status=0x%08x\\n",
