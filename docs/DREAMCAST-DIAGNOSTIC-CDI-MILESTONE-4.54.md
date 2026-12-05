@@ -25,7 +25,7 @@ https://github.com/oreldes62-star/DreamPSX/actions/runs/46770072759/artifacts/15
 
 The diagnostic application initializes the PS1 machine core, executes R3000A instruction and machine-loop checks, exercises RAM bus access, GPU MMIO, VRAM upload/readback, GPU DMA, triangle rasterization, textured rendering and semi-transparency paths, then starts the 44.1 kHz stereo AICA diagnostic tone.
 
-It is a bootable Dreamcast diagnostic, not yet a playable PS1 emulator frontend. It does not load a user-supplied PlayStation BIOS or game image, and it has no finished controller-driven game interface.
+It is a bootable Dreamcast diagnostic, not yet a playable PS1 emulator frontend. The frontend can load a user-supplied 512 KiB `PSXBIOS.BIN` from the Dreamcast disc root and execute from the PS1 reset vector, but it does not yet mount a PS1 game image or complete BIOS-to-game boot. Controller input is wired to the PS1 SIO0 digital-pad state, but a finished game-launching interface is not present.
 
 ## Validation scope
 
@@ -41,5 +41,6 @@ The CDI has not yet been launched in Flycast or on a physical Dreamcast. Success
 
 1. Download the CDI artifact and launch it in Flycast; confirm that the KallistiOS application boots, diagnostics run, and the AICA tone is audible.
 2. Fix any runtime-specific startup or audio issues.
-3. Build the first actual emulator frontend: Dreamcast video presentation of PS1 GPU output, controller mapping, and safe user-provided BIOS/disc loading.
-4. Only then begin testing a simple PS1 homebrew program and later a small 2D game.
+3. Add a memory-bounded, file-backed PS1 disc reader so game images can be accessed without copying a full BIN/ISO into Dreamcast RAM.
+4. Connect that reader to the CD-ROM controller and the BIOS boot flow, then verify BIOS-to-game boot with a small homebrew image.
+5. Validate XA/CDDA audio and game video/input pacing in Flycast before attempting commercial titles.
