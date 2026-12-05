@@ -781,6 +781,10 @@ bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
                         &xa_frames_read, &xa_sample_rate))
                     return false;
                 if (xa_frames_read == 0u) break;
+                /* The CD queue reports rate zero when this read drains its
+                 * final frame. The active XA clock retains that frame's rate. */
+                if (xa_sample_rate == 0u)
+                    xa_sample_rate = machine->cdrom.xa_audio_clock_rate_hz;
                 if (machine->xa_resampler.input_rate_hz != xa_sample_rate &&
                     !psx_xa_resampler_init(&machine->xa_resampler,
                                            xa_sample_rate))
