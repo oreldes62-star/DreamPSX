@@ -1388,6 +1388,43 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 13u, 10u, &pixel));
     assert(pixel == 0x0000u);
 
+    /* Two flat triangles queued back-to-back must execute in FIFO order.
+     * Servicing stops at the first timed draw, then resumes at the second. */
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x200000ffu));
+    assert(psx_gpu_gp0_enqueue(&gpu, 40u | (40u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 44u | (40u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 40u | (44u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x2000ff00u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 50u | (50u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 54u | (50u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 50u | (54u << 16u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 8u, &serviced));
+        assert(serviced == 4u);
+        assert(gpu.gp0_triangle_busy);
+        assert(psx_gpu_gp0_pending(&gpu) == 4u);
+    }
+    assert(psx_gpu_advance_cycles_x100(&gpu, gpu.gp0_busy_cycles_x100));
+    assert(!gpu.gp0_triangle_busy);
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 4u, &serviced));
+        assert(serviced == 4u);
+        assert(gpu.gp0_triangle_busy);
+        assert(psx_gpu_gp0_pending(&gpu) == 0u);
+    }
+    assert(psx_gpu_advance_cycles_x100(&gpu, gpu.gp0_busy_cycles_x100));
+    assert(!gpu.gp0_triangle_busy);
+    assert(psx_gpu_vram_read(&gpu, 40u, 40u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(psx_gpu_vram_read(&gpu, 50u, 50u, &pixel));
+    assert(pixel == 0x03e0u);
+    assert(psx_gpu_read_status(&gpu, &status));
+    assert((status & (1u << 26u)) != 0u);
+    assert((status & (1u << 28u)) != 0u);
+
     /* Reversing triangle winding must preserve both pixel-center coverage
      * and the incremental-edge timing estimate. */
     assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
