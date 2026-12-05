@@ -199,10 +199,13 @@ int main(void)
                 memset(sound + 16u, 0x11u, PSX_XA_ADPCM_GROUP_SIZE - 16u);
             }
         }
-        /* Sector four is malformed; sector five changes to stereo 8-bit XA. */
+        /* Sector four recovers as stereo 8-bit/37.8 kHz; sector five
+           switches only the sampling rate to 18.9 kHz. */
         stream[3u * 2352u + 24u + 4u] = 0x1du;
-        stream[4u * 2352u + 19u] = 0x15u;
-        stream[4u * 2352u + 23u] = 0x15u;
+        stream[4u * 2352u + 19u] = 0x11u;
+        stream[4u * 2352u + 23u] = 0x11u;
+        stream[5u * 2352u + 19u] = 0x15u;
+        stream[5u * 2352u + 23u] = 0x15u;
         assert(psx_cdrom_mount_cue(&stream_cdrom, stream_cue,
                                    sizeof(stream_cue) - 1u,
                                    stream, sizeof(stream)));
@@ -284,7 +287,8 @@ int main(void)
         assert(stream_cdrom.xa_decoder_format_valid);
         assert(psx_cdrom_get_xa_audio_format(&stream_cdrom, &fresh_format));
         assert(fresh_format.channels == 2u &&
-               fresh_format.bits_per_sample == 8u);
+               fresh_format.bits_per_sample == 8u &&
+               fresh_format.sample_rate_hz == 37800u);
         assert(psx_cdrom_read_xa_audio(
             &stream_cdrom, left, right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES,
             &frames, &rate));
@@ -304,6 +308,35 @@ int main(void)
                fresh_state[1].history_1);
         assert(stream_cdrom.xa_decoder_state[1].history_2 ==
                fresh_state[1].history_2);
+        assert(psx_cdrom_read_xa_audio(
+            &stream_cdrom, left, right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES,
+            &frames, &rate));
+        assert(frames == 1008u && rate == 0u);
+        assert(psx_cdrom_advance_sector(&stream_cdrom));
+        assert(stream_cdrom.xa_pcm_count == 1008u);
+        assert(psx_cdrom_get_xa_audio_format(&stream_cdrom, &fresh_format));
+        assert(fresh_format.channels == 2u &&
+               fresh_format.bits_per_sample == 8u &&
+               fresh_format.sample_rate_hz == 18900u);
+        psx_xa_adpcm_reset(&fresh_state[0]);
+        psx_xa_adpcm_reset(&fresh_state[1]);
+        assert(psx_xa_adpcm_decode_sector(
+            stream + 5u * 2352u + 24u, PSX_XA_ADPCM_SECTOR_PAYLOAD_SIZE,
+            &fresh_format, fresh_state, fresh_left, fresh_right,
+            PSX_XA_ADPCM_MAX_SECTOR_SAMPLES, &fresh_frames));
+        assert(fresh_frames == 1008u);
+        assert(stream_cdrom.xa_decoder_state[0].history_1 ==
+               fresh_state[0].history_1);
+        assert(stream_cdrom.xa_decoder_state[0].history_2 ==
+               fresh_state[0].history_2);
+        assert(stream_cdrom.xa_decoder_state[1].history_1 ==
+               fresh_state[1].history_1);
+        assert(stream_cdrom.xa_decoder_state[1].history_2 ==
+               fresh_state[1].history_2);
+        assert(psx_cdrom_read_xa_audio(
+            &stream_cdrom, left, right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES,
+            &frames, &rate));
+        assert(frames == 1008u && rate == 0u);
         psx_cdrom_unmount(&stream_cdrom);
     }
 
