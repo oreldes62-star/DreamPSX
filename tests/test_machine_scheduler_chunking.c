@@ -194,8 +194,9 @@ static void test_machine_xa_audio_clock_chunking(void)
            sliced.machine.cdrom.xa_audio_underrun_frames);
     assert(whole.machine.cdrom.xa_pcm_count ==
            sliced.machine.cdrom.xa_pcm_count);
-    assert(whole.machine.cdrom.xa_audio_due_frames == 5u);
+    assert(whole.machine.cdrom.xa_audio_due_frames == 0u);
     assert(whole.machine.cdrom.xa_audio_underrun_frames == 0u);
+    assert(whole.machine.cdrom.xa_pcm_count == 123u);
     assert(whole.machine.cdrom.xa_audio_clock_phase ==
            (uint64_t)10000u * 18900u % PSX_CDROM_SYSTEM_CLOCK_HZ);
 
