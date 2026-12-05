@@ -16,6 +16,12 @@ void psx_xa_resampler_reset(PsxXaResampler *resampler)
     if (resampler) memset(resampler, 0, sizeof(*resampler));
 }
 
+bool psx_xa_resampler_needs_input(const PsxXaResampler *resampler)
+{
+    return resampler && resampler->input_rate_hz != 0u &&
+           (!resampler->have_previous || !resampler->have_next);
+}
+
 bool psx_xa_resampler_push(PsxXaResampler *resampler,
                            int16_t left, int16_t right)
 {
