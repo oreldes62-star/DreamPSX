@@ -33,6 +33,8 @@
 #define PSX_SPU_REVERB_REGISTER_END_OFFSET 0x1feu
 #define PSX_SPU_MASTER_VOLUME_LEFT_OFFSET 0x180u
 #define PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET 0x182u
+#define PSX_SPU_CD_VOLUME_LEFT_OFFSET 0x1b0u
+#define PSX_SPU_CD_VOLUME_RIGHT_OFFSET 0x1b2u
 #define PSX_SPU_REVERB_OUTPUT_VOLUME_LEFT_OFFSET 0x084u
 #define PSX_SPU_REVERB_OUTPUT_VOLUME_RIGHT_OFFSET 0x086u
 #define PSX_SPU_REVERB_ENABLE_LOW_OFFSET 0x198u
@@ -143,6 +145,9 @@ typedef struct {
     uint8_t reverb_input_history_index;
     uint8_t reverb_output_history_index;
     uint16_t control;
+    int16_t cd_audio_left;
+    int16_t cd_audio_right;
+    bool cd_audio_pending;
     PsxSpuVolumeSweep master_volume_sweep_left;
     PsxSpuVolumeSweep master_volume_sweep_right;
     uint16_t fifo[PSX_SPU_FIFO_CAPACITY];
@@ -188,6 +193,7 @@ int16_t psx_spu_gaussian_interpolate(const int16_t samples[4], uint16_t pitch_ph
 int16_t psx_spu_gaussian_interpolate(const int16_t samples[4], uint16_t pitch_phase);
 bool psx_spu_noise_tick(PsxSpu *spu, int16_t *sample);
 bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right);
+bool psx_spu_push_cd_audio_sample(PsxSpu *spu, int16_t left, int16_t right);
 int16_t psx_spu_reverb_saturate(int32_t value);
 int32_t psx_spu_reverb_multiply_q15(int16_t lhs, int16_t rhs);
 bool psx_spu_reverb_process_reflections(PsxSpu *spu, int16_t left_input,
