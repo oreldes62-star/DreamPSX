@@ -308,10 +308,6 @@ int main(void)
                fresh_state[1].history_1);
         assert(stream_cdrom.xa_decoder_state[1].history_2 ==
                fresh_state[1].history_2);
-        assert(psx_cdrom_read_xa_audio(
-            &stream_cdrom, left, right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES,
-            &frames, &rate));
-        assert(frames == 1008u && rate == 0u);
         assert(psx_cdrom_advance_sector(&stream_cdrom));
         assert(stream_cdrom.xa_pcm_count == 1008u);
         assert(psx_cdrom_get_xa_audio_format(&stream_cdrom, &fresh_format));
@@ -333,6 +329,10 @@ int main(void)
                fresh_state[1].history_1);
         assert(stream_cdrom.xa_decoder_state[1].history_2 ==
                fresh_state[1].history_2);
+        assert(psx_cdrom_read_xa_audio(
+            &stream_cdrom, left, right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES,
+            &frames, &rate));
+        assert(frames == 1008u && rate == 0u);
         assert(psx_cdrom_read_xa_audio(
             &stream_cdrom, left, right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES,
             &frames, &rate));
