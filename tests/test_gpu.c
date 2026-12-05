@@ -1460,6 +1460,25 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 26u, 26u, &pixel));
     assert(pixel == 0x3cc3u);
 
+    /* Gouraud triangles with duplicate vertices must also be discarded
+     * without entering the timed FIFO busy state. */
+    vram[36u * PSX_GPU_VRAM_WIDTH + 36u] = 0x6996u;
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x30ff0000u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 36u | (36u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x0000ff00u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 36u | (36u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x000000ffu));
+    assert(psx_gpu_gp0_enqueue(&gpu, 42u | (36u << 16u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 6u, &serviced));
+        assert(serviced == 6u);
+        assert(!gpu.gp0_gouraud_triangle_busy);
+        assert(gpu.gp0_busy_cycles_x100 == 0u);
+    }
+    assert(psx_gpu_vram_read(&gpu, 36u, 36u, &pixel));
+    assert(pixel == 0x6996u);
+
     /* A triangle fully outside the draw area is discarded immediately. */
     assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
     assert(psx_gpu_gp0_write(&gpu, 0xe3000000u | 10u | (10u << 10u)));
