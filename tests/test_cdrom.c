@@ -435,9 +435,9 @@ int main(void)
     {
         static uint8_t raw_track[2352u];
         static const char cue[] =
-            "FILE \"disc.bin\" BINARY\\n"
-            "TRACK 01 MODE1/2352\\n"
-            "INDEX 01 00:00:00\\n";
+            "FILE \"disc.bin\" BINARY\n"
+            "TRACK 01 MODE1/2352\n"
+            "INDEX 01 00:00:00\n";
         CdromReaderFixture fixture = {raw_track, sizeof(raw_track), 0u};
         PsxDiscImage disc;
         uint32_t word = 0u;
