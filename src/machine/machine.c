@@ -142,6 +142,9 @@ void psx_machine_reset(PsxMachine *machine)
     machine->gpu_scanline_cycle_phase = 0u;
     machine->cdrom_sector_cycle_phase = 0u;
     machine->spu_audio_cycle_phase = 0u;
+    machine->xa_audio_sample_left = 0;
+    machine->xa_audio_sample_right = 0;
+    machine->xa_audio_sample_valid = false;
     machine->elapsed_system_cycles = 0u;
     machine->cop0_status = 0u;
     machine->cop0_cause = 0u;
@@ -759,20 +762,55 @@ bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
 
     while (frame_count != 0u) {
         const size_t chunk = frame_count > 128u ? 128u : frame_count;
-        size_t rendered = 0u;
-        if (!psx_spu_mix_block(&machine->spu, block, chunk, &rendered) ||
-            rendered != chunk)
-            return false;
-        queued += psx_audio_buffer_write(&machine->audio_output, block,
-                                         rendered);
-        if (psx_spu_take_irq_event(&machine->spu)) {
-            /* Voice playback can cross IRQA while fetching ADPCM blocks.
-             * Pulse IRQ9 so the interrupt controller latches each event. */
-            psx_irq_set_line(&machine->irq, 9u, true);
-            psx_irq_set_line(&machine->irq, 9u, false);
-            psx_machine_refresh_interrupts(machine);
+        for (size_t frame = 0u; frame < chunk; ++frame) {
+            int16_t xa_left = 0;
+            int16_t xa_right = 0;
+            size_t xa_frames_read = 0u;
+            uint16_t xa_sample_rate = 0u;
+            int16_t mixed_left = 0;
+            int16_t mixed_right = 0;
+
+            /* Consume XA only when its PS1-clock deadline has elapsed.
+             * Holding the latest source sample gives a deterministic first
+             * 18.9/37.8 kHz -> 44.1 kHz conversion without floating point.
+             */
+            if (!psx_cdrom_read_xa_audio_timed(
+                    &machine->cdrom, &xa_left, &xa_right, 1u,
+                    &xa_frames_read, &xa_sample_rate))
+                return false;
+            if (xa_frames_read != 0u) {
+                machine->xa_audio_sample_left = xa_left;
+                machine->xa_audio_sample_right = xa_right;
+                machine->xa_audio_sample_valid = true;
+            } else if (machine->cdrom.xa_pcm_count == 0u &&
+                       machine->cdrom.xa_audio_due_frames == 0u) {
+                machine->xa_audio_sample_left = 0;
+                machine->xa_audio_sample_right = 0;
+                machine->xa_audio_sample_valid = false;
+            }
+            (void)xa_sample_rate;
+
+            if (machine->xa_audio_sample_valid &&
+                !psx_spu_push_cd_audio_sample(
+                    &machine->spu, machine->xa_audio_sample_left,
+                    machine->xa_audio_sample_right))
+                return false;
+            if (!psx_spu_mix_sample(&machine->spu, &mixed_left,
+                                    &mixed_right))
+                return false;
+            block[frame * PSX_AUDIO_CHANNEL_COUNT] = mixed_left;
+            block[frame * PSX_AUDIO_CHANNEL_COUNT + 1u] = mixed_right;
+
+            if (psx_spu_take_irq_event(&machine->spu)) {
+                /* Voice playback can cross IRQA while fetching ADPCM blocks.
+                 * Pulse IRQ9 so the interrupt controller latches each event. */
+                psx_irq_set_line(&machine->irq, 9u, true);
+                psx_irq_set_line(&machine->irq, 9u, false);
+                psx_machine_refresh_interrupts(machine);
+            }
         }
-        frame_count -= rendered;
+        queued += psx_audio_buffer_write(&machine->audio_output, block, chunk);
+        frame_count -= chunk;
     }
     *frames_queued = queued;
     return true;
