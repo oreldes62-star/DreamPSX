@@ -1719,6 +1719,28 @@ int main(void)
 
     assert(gpu.force_mask_bit);
 
+    /* A textured triangle with duplicate vertices has zero area: it must
+     * not start a timed draw or touch the destination VRAM. */
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    vram[1u * PSX_GPU_VRAM_WIDTH + 1u] = 0x7fffu;
+    vram[44u * PSX_GPU_VRAM_WIDTH + 44u] = 0x4664u;
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x25000000u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 44u | (44u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 44u | (44u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x01000000u | 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 50u | (44u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 7u, &serviced));
+        assert(serviced == 7u);
+        assert(!gpu.gp0_textured_triangle_busy);
+        assert(gpu.gp0_busy_cycles_x100 == 0u);
+    }
+    assert(psx_gpu_vram_read(&gpu, 44u, 44u, &pixel));
+    assert(pixel == 0x4664u);
+
     /* A textured triangle can overwrite the VRAM texel it just sampled.
      * FIFO execution must keep the sampled cache snapshot until GP0(01h). */
     assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
