@@ -795,9 +795,9 @@ bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
                     &machine->spu, machine->xa_audio_sample_left,
                     machine->xa_audio_sample_right))
                 return false;
-            if (!psx_spu_mix_sample(&machine->spu, &mixed_left,
-                                    &mixed_right))
-                return false;
+            /* A false return means a valid silent frame, not an error. */
+            (void)psx_spu_mix_sample(&machine->spu, &mixed_left,
+                                     &mixed_right);
             block[frame * PSX_AUDIO_CHANNEL_COUNT] = mixed_left;
             block[frame * PSX_AUDIO_CHANNEL_COUNT + 1u] = mixed_right;
 
