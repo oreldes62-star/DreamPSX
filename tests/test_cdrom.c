@@ -215,8 +215,11 @@ int main(void)
                                        4032u, &frames, &rate));
         assert(frames == 4032u && rate == 18900u);
         assert(psx_cdrom_read_xa_audio(&stream_cdrom, left, right,
-                                       4032u, &frames, &rate));
-        assert(frames == 4032u && rate == 18900u);
+                                       4031u, &frames, &rate));
+        assert(frames == 4031u && rate == 18900u);
+        assert(psx_cdrom_read_xa_audio(&stream_cdrom, left, right,
+                                       1u, &frames, &rate));
+        assert(frames == 1u && rate == 0u);
         assert(psx_cdrom_advance_sector(&stream_cdrom));
         assert(stream_cdrom.xa_pcm_count == 0u);
         assert(!stream_cdrom.xa_decoder_format_valid);
