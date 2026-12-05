@@ -1516,6 +1516,52 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 1020u, 400u, &pixel));
     assert(pixel == 0x6cc6u);
 
+    /* Top-edge clipping keeps the first VRAM row and does not wrap. */
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0xe3000000u | 100u));
+    assert(psx_gpu_gp0_write(&gpu, 0xe4000000u | 102u | (1u << 10u)));
+    vram[0u * PSX_GPU_VRAM_WIDTH + 100u] = 0u;
+    vram[0u * PSX_GPU_VRAM_WIDTH + 99u] = 0x6cc6u;
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x200000ffu));
+    assert(psx_gpu_gp0_enqueue(&gpu, 100u | (0x7f6u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 102u | (0x7f6u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 100u | (10u << 16u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 4u, &serviced));
+        assert(serviced == 4u);
+        assert(gpu.gp0_triangle_busy);
+        assert(psx_gpu_advance_cycles_x100(
+            &gpu, gpu.gp0_busy_cycles_x100));
+    }
+    assert(psx_gpu_vram_read(&gpu, 100u, 0u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(psx_gpu_vram_read(&gpu, 99u, 0u, &pixel));
+    assert(pixel == 0x6cc6u);
+
+    /* Bottom-edge clipping retains the final VRAM row without wrapping. */
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    assert(psx_gpu_gp0_write(&gpu, 0xe3000000u | 900u | (510u << 10u)));
+    assert(psx_gpu_gp0_write(&gpu, 0xe4000000u | 902u | (511u << 10u)));
+    vram[511u * PSX_GPU_VRAM_WIDTH + 900u] = 0u;
+    vram[511u * PSX_GPU_VRAM_WIDTH + 899u] = 0x6cc6u;
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x200000ffu));
+    assert(psx_gpu_gp0_enqueue(&gpu, 900u | (501u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 902u | (501u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 900u | (521u << 16u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 4u, &serviced));
+        assert(serviced == 4u);
+        assert(gpu.gp0_triangle_busy);
+        assert(psx_gpu_advance_cycles_x100(
+            &gpu, gpu.gp0_busy_cycles_x100));
+    }
+    assert(psx_gpu_vram_read(&gpu, 900u, 511u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(psx_gpu_vram_read(&gpu, 899u, 511u, &pixel));
+    assert(pixel == 0x6cc6u);
+
     /* Gouraud triangle GP0(30h): the five interleaved color/XY
      * parameters are retained while the primitive is busy. */
     assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
