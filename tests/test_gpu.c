@@ -1866,6 +1866,11 @@ int main(void)
         assert(gpu.gp0_busy_cycles_x100 == 31100u);
         assert(psx_gpu_gp0_pending(&gpu) == 1u);
         assert(!gpu.force_mask_bit);
+        /* GPUSTAT must report that neither GP0 commands nor DMA blocks can
+         * be accepted while the Gouraud-textured rasterizer is occupied. */
+        assert(psx_gpu_read_status(&gpu, &status));
+        assert((status & (1u << 26u)) == 0u);
+        assert((status & (1u << 28u)) == 0u);
         assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
         assert(serviced == 0u);
         assert(!gpu.force_mask_bit);
