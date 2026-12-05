@@ -780,7 +780,15 @@ bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
                         &machine->cdrom, &xa_left, &xa_right, 1u,
                         &xa_frames_read, &xa_sample_rate))
                     return false;
-                if (xa_frames_read == 0u) break;
+                if (xa_frames_read == 0u) {
+                    /* Do not interpolate across an XA underrun. Drop the
+                     * incomplete pair so the next arriving sector starts a
+                     * fresh interpolation window instead of bridging silence. */
+                    if (machine->xa_resampler.have_previous ||
+                        machine->xa_resampler.have_next)
+                        psx_xa_resampler_reset(&machine->xa_resampler);
+                    break;
+                }
                 /* The CD queue reports rate zero when this read drains its
                  * final frame. The active XA clock retains that frame's rate. */
                 if (xa_sample_rate == 0u)
