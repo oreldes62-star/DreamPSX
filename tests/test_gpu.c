@@ -1375,6 +1375,10 @@ int main(void)
         assert(serviced == 1u);
         assert(gpu.force_mask_bit);
     }
+    /* Once the queued state command is consumed, both intake paths recover. */
+    assert(psx_gpu_read_status(&gpu, &status));
+    assert((status & (1u << 26u)) != 0u);
+    assert((status & (1u << 28u)) != 0u);
     assert(psx_gpu_vram_read(&gpu, 10u, 10u, &pixel));
     assert(pixel == 0x001fu);
     assert(psx_gpu_vram_read(&gpu, 12u, 10u, &pixel));
@@ -1652,6 +1656,9 @@ int main(void)
         assert(serviced == 1u);
     }
     assert(gpu.force_mask_bit);
+    assert(psx_gpu_read_status(&gpu, &status));
+    assert((status & (1u << 26u)) != 0u);
+    assert((status & (1u << 28u)) != 0u);
 
     /* Textured GP0(25h): defer texture sampling and preserve the full
      * command descriptor until the busy interval expires. */
@@ -1698,6 +1705,9 @@ int main(void)
         assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
         assert(serviced == 1u);
     }
+    assert(psx_gpu_read_status(&gpu, &status));
+    assert((status & (1u << 26u)) != 0u);
+    assert((status & (1u << 28u)) != 0u);
 
     /* A second draw sampling the same six texels should reuse the resident
      * cache entry completely: six hits and no reload. */
