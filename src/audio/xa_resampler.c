@@ -18,7 +18,7 @@ void psx_xa_resampler_reset(PsxXaResampler *resampler)
 
 bool psx_xa_resampler_needs_input(const PsxXaResampler *resampler)
 {
-    return resampler && resampler->input_rate_hz != 0u &&
+    return resampler &&
            (!resampler->have_previous || !resampler->have_next);
 }
 
