@@ -35,6 +35,13 @@ bool psx_xa_adpcm_decode_unit(PsxXaAdpcmState *state,
         shift > (bits_per_sample == 4u ? 12u : 8u))
         return false;
 
+    /* Validate the complete input before publishing any decoded sample. */
+    if (bits_per_sample == 4u) {
+        for (size_t i = 0u; i < code_count; ++i) {
+            if (codes[i] < -8 || codes[i] > 7) return false;
+        }
+    }
+
     h1 = state->history_1;
     h2 = state->history_2;
     scale = bits_per_sample == 4u ? 12u : 8u;
@@ -43,12 +50,6 @@ bool psx_xa_adpcm_decode_unit(PsxXaAdpcmState *state,
         int32_t residual;
         int32_t predicted;
         int32_t sample;
-
-        /* The input type is int8_t, so the 8-bit range is intrinsic.
-         * Four-bit units still require explicit signed-nibble validation.
-         */
-        if (bits_per_sample == 4u && (codes[i] < -8 || codes[i] > 7))
-            return false;
 
         residual = (int32_t)codes[i] * (1 << scale);
         residual >>= shift;
