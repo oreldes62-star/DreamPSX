@@ -325,7 +325,7 @@ static void test_machine_xa_final_sample_rate(void)
 static void test_machine_xa_sample_rate_transition(void)
 {
     TestMachine test;
-    int16_t output[6u];
+    int16_t output[8u];
     size_t queued = 0u;
 
     test_machine_create(&test);
@@ -372,9 +372,9 @@ static void test_machine_xa_sample_rate_transition(void)
     assert(test.machine.xa_resampler.input_rate_hz == 37800u);
     assert(test.machine.xa_resampler.have_previous);
     assert(test.machine.xa_resampler.have_next);
-    assert(psx_machine_read_audio(&test.machine, output, 3u) == 3u);
-    assert(output[4] < -7500);
-    assert(output[5] > 7500);
+    assert(psx_machine_read_audio(&test.machine, output, 4u) == 4u);
+    assert(output[6] < -7500);
+    assert(output[7] > 7500);
 
     test_machine_destroy(&test);
 }
