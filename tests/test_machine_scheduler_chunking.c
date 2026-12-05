@@ -580,6 +580,7 @@ int main(void)
     test_machine_cdrom_pause_chunking();
     test_machine_xa_resampler_machine_path();
     test_machine_xa_underrun_recovery();
+    test_machine_xa_sample_rate_transition();
     test_machine_xa_final_sample_rate();
     test_machine_xa_audio_clock_chunking();
     test_machine_gp0_fill_busy_chunking();
