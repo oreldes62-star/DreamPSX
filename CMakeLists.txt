@@ -17,6 +17,7 @@ add_library(dreampsx_core STATIC
     src/bus/sio.c
     src/audio/spu_adpcm.c
     src/audio/audio_buffer.c
+    src/audio/xa_resampler.c
     src/audio/dreamcast_audio_stream.c
     src/cpu/cop0.c
     src/cpu/cop0_irq.c
@@ -54,6 +55,7 @@ set(DREAMPSX_TESTS
     test_disc_image
     test_disc_reader_failures
     test_xa_adpcm
+    test_xa_resampler
     test_boot_config
     test_psx_exe
     test_bus
