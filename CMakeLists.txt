@@ -52,6 +52,7 @@ set(DREAMPSX_TESTS
     test_cdrom
     test_iso9660
     test_disc_image
+    test_disc_reader_failures
     test_xa_adpcm
     test_boot_config
     test_psx_exe
