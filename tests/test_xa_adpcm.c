@@ -127,6 +127,58 @@ int main(void)
         assert(unchanged_count == 123u);
     }
 
+    /* Predictor history must carry across consecutive XA sectors.
+       A reset decoder starts the second sector at the unpredicted value. */
+    {
+        PsxXaAdpcmState continuous[2];
+        PsxXaAdpcmState fresh[2];
+        int16_t first_left[PSX_XA_ADPCM_MAX_SECTOR_SAMPLES];
+        int16_t first_right[PSX_XA_ADPCM_MAX_SECTOR_SAMPLES];
+        int16_t second_left[PSX_XA_ADPCM_MAX_SECTOR_SAMPLES];
+        int16_t second_right[PSX_XA_ADPCM_MAX_SECTOR_SAMPLES];
+        int16_t reset_left[PSX_XA_ADPCM_MAX_SECTOR_SAMPLES];
+        int16_t reset_right[PSX_XA_ADPCM_MAX_SECTOR_SAMPLES];
+        size_t first_count = 0u;
+        size_t second_count = 0u;
+        size_t reset_count = 0u;
+
+        memset(sector, 0, sizeof(sector));
+        for (unsigned group_index = 0u;
+             group_index < PSX_XA_ADPCM_SECTOR_GROUPS; ++group_index) {
+            uint8_t *sound_group =
+                sector + group_index * PSX_XA_ADPCM_GROUP_SIZE;
+            for (unsigned unit = 0u; unit < 8u; ++unit)
+                sound_group[4u + unit] = 0x10u; /* predictor 1, shift 0 */
+            for (unsigned byte = 0u; byte < 56u; ++byte)
+                sound_group[16u + byte] = 0x11u; /* two +1 nibbles */
+        }
+
+        format.channels = 1u;
+        format.bits_per_sample = 4u;
+        psx_xa_adpcm_reset(&continuous[0]);
+        psx_xa_adpcm_reset(&continuous[1]);
+        psx_xa_adpcm_reset(&fresh[0]);
+        psx_xa_adpcm_reset(&fresh[1]);
+
+        assert(psx_xa_adpcm_decode_sector(
+            sector, sizeof(sector), &format, continuous,
+            first_left, first_right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES,
+            &first_count));
+        assert(psx_xa_adpcm_decode_sector(
+            sector, sizeof(sector), &format, continuous,
+            second_left, second_right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES,
+            &second_count));
+        assert(psx_xa_adpcm_decode_sector(
+            sector, sizeof(sector), &format, fresh,
+            reset_left, reset_right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES,
+            &reset_count));
+        assert(first_count == 4032u);
+        assert(second_count == first_count && reset_count == first_count);
+        assert(second_left[0] != reset_left[0]);
+        assert(second_left[0] > reset_left[0]);
+        assert(second_right[0] == second_left[0]);
+    }
+
     puts("XA ADPCM tests passed");
     return 0;
 }
