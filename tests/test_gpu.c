@@ -1425,6 +1425,48 @@ int main(void)
     assert((status & (1u << 26u)) != 0u);
     assert((status & (1u << 28u)) != 0u);
 
+    /* A flat draw followed by a Gouraud draw must preserve packet boundaries
+     * and dispatch the second primitive with its own timed pipeline. */
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    vram[60u * PSX_GPU_VRAM_WIDTH + 60u] = 0x5555u;
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x200000ffu));
+    assert(psx_gpu_gp0_enqueue(&gpu, 60u | (60u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 64u | (60u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 60u | (64u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x300000ffu));
+    assert(psx_gpu_gp0_enqueue(&gpu, 70u | (70u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x0000ff00u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 74u | (70u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x00ff0000u));
+    assert(psx_gpu_gp0_enqueue(&gpu, 70u | (74u << 16u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 10u, &serviced));
+        assert(serviced == 4u);
+        assert(gpu.gp0_triangle_busy);
+        assert(!gpu.gp0_gouraud_triangle_busy);
+        assert(psx_gpu_gp0_pending(&gpu) == 6u);
+    }
+    assert(psx_gpu_advance_cycles_x100(&gpu, gpu.gp0_busy_cycles_x100));
+    assert(!gpu.gp0_triangle_busy);
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 6u, &serviced));
+        assert(serviced == 6u);
+        assert(gpu.gp0_gouraud_triangle_busy);
+        assert(!gpu.gp0_triangle_busy);
+        assert(psx_gpu_gp0_pending(&gpu) == 0u);
+    }
+    assert(psx_gpu_advance_cycles_x100(&gpu, gpu.gp0_busy_cycles_x100));
+    assert(!gpu.gp0_gouraud_triangle_busy);
+    assert(psx_gpu_vram_read(&gpu, 60u, 60u, &pixel));
+    assert(pixel == 0x001fu);
+    assert(psx_gpu_vram_read(&gpu, 70u, 70u, &pixel));
+    assert(pixel != 0x5555u);
+    assert(psx_gpu_read_status(&gpu, &status));
+    assert((status & (1u << 26u)) != 0u);
+    assert((status & (1u << 28u)) != 0u);
+
     /* Reversing triangle winding must preserve both pixel-center coverage
      * and the incremental-edge timing estimate. */
     assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
