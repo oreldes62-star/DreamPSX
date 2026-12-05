@@ -125,8 +125,13 @@ static bool queue_xa_sector(PsxCdrom *cdrom)
     if (!psx_xa_adpcm_decode_sector(
             cdrom->sector_data, cdrom->data_count, &format, next_state,
             cdrom->xa_pcm_left + tail, cdrom->xa_pcm_right + tail,
-            PSX_CDROM_XA_PCM_STORAGE_FRAMES - tail, &frames))
-        return false;
+            PSX_CDROM_XA_PCM_STORAGE_FRAMES - tail, &frames)) {
+        /* A malformed XA sector is also a stream discontinuity. Consume it
+           as a dropped audio sector and restart predictors on the next one. */
+        ++cdrom->xa_dropped_sectors;
+        cdrom->xa_decoder_format_valid = false;
+        return true;
+    }
 
     /* The storage arrays include one sector of mirrored tail room, allowing
        a contiguous decode even when the ring write wraps around. */
