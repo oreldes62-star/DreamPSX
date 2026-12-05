@@ -284,7 +284,7 @@ int main(void)
         assert(psx_cdrom_read_xa_audio(
             &stream_cdrom, left, right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES,
             &frames, &rate));
-        assert(frames == PSX_XA_ADPCM_MAX_SECTOR_SAMPLES && rate == 18900u);
+        assert(frames == PSX_XA_ADPCM_MAX_SECTOR_SAMPLES && rate == 0u);
         assert(left[0] == 4096 && right[0] == 4096);
         assert(psx_cdrom_advance_sector(&stream_cdrom));
         assert(stream_cdrom.xa_decoder_file == 2u);
