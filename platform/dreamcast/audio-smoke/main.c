@@ -44,7 +44,7 @@ static bool load_psx_bios_from_disc(void)
 
     file_size = fs_total(file);
     if (file_size != (ssize_t)sizeof(psx_bios)) {
-        printf("BIOS: %s must be exactly %u bytes (found %ld)\\n",
+        printf("BIOS: %s must be exactly %u bytes (found %ld)\n",
                bios_path, (unsigned)sizeof(psx_bios), (long)file_size);
         fs_close(file);
         return false;
@@ -1281,14 +1281,14 @@ int main(int argc, char **argv)
          * every destructive smoke test has completed.
          */
         psx_machine_reset(&psx_machine);
-        printf("BIOS: user BIOS loaded; starting at the PS1 reset vector\\n");
+        printf("BIOS: user BIOS loaded; starting at the PS1 reset vector\n");
     } else {
-        printf("BIOS: no usable /cd/PSXBIOS.BIN found; staying in diagnostic mode\\n");
+        printf("BIOS: no usable /cd/PSXBIOS.BIN found; staying in diagnostic mode\n");
         if (!prepare_spu_audio_demo()) {
-            printf("ERROR: PS1 SPU voice setup failed\\n");
+            printf("ERROR: PS1 SPU voice setup failed\n");
             return 1;
         }
-        printf("SPU: looping ADPCM voice keyed on\\n");
+        printf("SPU: looping ADPCM voice keyed on\n");
     }
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
@@ -1334,14 +1334,20 @@ int main(int argc, char **argv)
                 PSX_MASTER_CYCLES_PER_10MS;
             while (psx_machine.elapsed_system_cycles < target_cycles) {
                 if (!psx_machine_step(&psx_machine)) {
-                    printf("ERROR: PS1 CPU execution failed\\n");
+                    printf("ERROR: PS1 CPU execution failed\n");
                     psx_kos_audio_backend_stop(&audio_backend);
                     return 1;
                 }
             }
         } else if (!psx_machine_advance_system_cycles(&psx_machine,
                        PSX_MASTER_CYCLES_PER_10MS)) {
-            printf("ERROR: PS1 machine/SPU clock advance failed\\n");
+            printf("ERROR: PS1 machine/SPU clock advance failed\n");
+            psx_kos_audio_backend_stop(&audio_backend);
+            return 1;
+        }
+
+        if (bios_loaded && !present_gpu_display_frame()) {
+            printf("ERROR: PS1 GPU framebuffer presentation failed\\n");
             psx_kos_audio_backend_stop(&audio_backend);
             return 1;
         }
