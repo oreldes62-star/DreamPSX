@@ -451,6 +451,10 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
         }
     }
 
+    /* Advance the XA source clock before consuming output frames. This
+     * makes due-sample accounting independent of how callers slice cycles. */
+    psx_cdrom_advance_xa_audio_cycles(&machine->cdrom, cycles);
+
     /* The PS1 master clock is 33.8688 MHz; the SPU output cadence is
      * 44.1 kHz (one stereo frame per 768 master-clock cycles). Preserve
      * fractional phase across calls so instruction-sized chunks do not drift.
@@ -468,7 +472,6 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
     }
 
     psx_cdrom_advance_cycles(&machine->cdrom, cycles);
-    psx_cdrom_advance_xa_audio_cycles(&machine->cdrom, cycles);
     psx_irq_set_line(&machine->irq, 2u,
                      psx_cdrom_irq_output(&machine->cdrom));
     psx_machine_refresh_interrupts(machine);
