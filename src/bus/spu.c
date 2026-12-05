@@ -74,6 +74,9 @@ void psx_spu_reset(PsxSpu *spu)
     spu->reverb_input_history_index = 0u;
     spu->reverb_output_history_index = 0u;
     spu->control = 0u;
+    spu->cd_audio_left = 0;
+    spu->cd_audio_right = 0;
+    spu->cd_audio_pending = false;
     spu->irq_event_pending = false;
     memset(spu->fifo, 0, sizeof(spu->fifo));
     spu->fifo_read_index = 0u;
@@ -830,6 +833,15 @@ bool psx_spu_noise_tick(PsxSpu *spu, int16_t *sample)
     return true;
 }
 
+bool psx_spu_push_cd_audio_sample(PsxSpu *spu, int16_t left, int16_t right)
+{
+    if (!spu || !spu->initialized || spu->cd_audio_pending) return false;
+    spu->cd_audio_left = left;
+    spu->cd_audio_right = right;
+    spu->cd_audio_pending = true;
+    return true;
+}
+
 bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
 {
     int64_t mix_left = 0;
@@ -847,6 +859,16 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
         return false;
 
     (void)psx_spu_noise_tick(spu, &noise_sample);
+    if (spu->cd_audio_pending) {
+        const uint8_t vl = (uint8_t)load_le16(&spu->registers[PSX_SPU_CD_VOLUME_LEFT_OFFSET]);
+        const uint8_t vr = (uint8_t)load_le16(&spu->registers[PSX_SPU_CD_VOLUME_RIGHT_OFFSET]);
+        mix_left += ((int32_t)spu->cd_audio_left * vl) / 0x80;
+        mix_right += ((int32_t)spu->cd_audio_right * vr) / 0x80;
+        spu->cd_audio_left = 0;
+        spu->cd_audio_right = 0;
+        spu->cd_audio_pending = false;
+        if (vl != 0u || vr != 0u) produced = true;
+    }
     for (unsigned i = 0u; i < PSX_SPU_VOICE_COUNT; ++i) {
         PsxSpuVoice *voice = &spu->voices[i];
         int16_t sample;
