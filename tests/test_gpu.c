@@ -1629,6 +1629,10 @@ int main(void)
         assert(psx_gpu_gp0_service(&gpu, 7u, &serviced));
         assert(serviced == 6u);
         assert(gpu.gp0_gouraud_triangle_busy);
+        /* Both GP0 command intake and DMA block intake pause during draw. */
+        assert(psx_gpu_read_status(&gpu, &status));
+        assert((status & (1u << 26u)) == 0u);
+        assert((status & (1u << 28u)) == 0u);
         assert(gpu.gp0_busy_cycles_x100 == 8306u);
         assert(psx_gpu_gp0_pending(&gpu) == 1u);
         assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
@@ -1667,6 +1671,10 @@ int main(void)
         assert(psx_gpu_gp0_service(&gpu, 7u, &serviced));
         assert(serviced == 7u);
         assert(gpu.gp0_textured_triangle_busy);
+        /* Textured rasterization applies the same GPUSTAT backpressure. */
+        assert(psx_gpu_read_status(&gpu, &status));
+        assert((status & (1u << 26u)) == 0u);
+        assert((status & (1u << 28u)) == 0u);
         /* v2 cold 15bpp: 130 + 4*5 + 6*3.48 = 170.88 cycles. */
         assert(gpu.gp0_busy_cycles_x100 == 17088u);
         assert(psx_gpu_gp0_pending(&gpu) == 1u);
