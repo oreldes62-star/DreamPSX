@@ -267,7 +267,7 @@ int main(void)
 
     /* XA audio+realtime sectors are filtered and decoded into the PCM queue. */
     {
-        static uint8_t xa_stream[2u * 2352u];
+        static uint8_t xa_stream[3u * 2352u];
         static const char xa_stream_cue[] =
             "FILE \"stream.bin\" BINARY\n"
             "TRACK 01 MODE2/2352\n"
@@ -277,18 +277,19 @@ int main(void)
         size_t frames = 0u;
         uint16_t rate = 0u;
 
-        for (unsigned sector = 0u; sector < 2u; ++sector) {
+        for (unsigned sector = 0u; sector < 3u; ++sector) {
             uint8_t *raw = xa_stream + sector * 2352u;
             for (i = 1u; i <= 10u; ++i) raw[i] = 0xffu;
             raw[15] = 2u;
             raw[16] = 1u;
-            raw[17] = (uint8_t)(sector == 0u ? 2u : 3u);
+            raw[17] = (uint8_t)(sector == 1u ? 3u : 2u);
             raw[18] = 0x64u; /* Form2 + audio + realtime. */
-            raw[19] = 0x04u; /* 4-bit, mono, 18.9 kHz. */
+            raw[19] = (uint8_t)(sector == 2u ? 0x00u : 0x04u); /* 37.8 kHz on final sector. */
             memcpy(raw + 20u, raw + 16u, 4u);
         }
         xa_stream[24u + 16u] = 0x71u;
         xa_stream[2352u + 24u + 16u] = 0x71u;
+        xa_stream[2u * 2352u + 24u + 16u] = 0x71u;
         assert(psx_cdrom_mount_cue(&cdrom, xa_stream_cue,
                                    sizeof(xa_stream_cue) - 1u,
                                    xa_stream, sizeof(xa_stream)));
@@ -340,6 +341,19 @@ int main(void)
         assert(psx_cdrom_read_xa_audio(&cdrom, left, right, 8u,
                                        &frames, &rate));
         assert(frames == 0u && rate == 0u);
+
+        /* A matching 37.8 kHz sector uses the shorter 896-cycle cadence. */
+        assert(psx_cdrom_advance_sector(&cdrom));
+        assert(cdrom.data_count == 0u && cdrom.xa_pcm_count == 4032u);
+        psx_cdrom_advance_xa_audio_cycles(&cdrom, 895u);
+        assert(psx_cdrom_read_xa_audio_timed(
+            &cdrom, left, right, 8u, &frames, &rate));
+        assert(frames == 0u);
+        psx_cdrom_advance_xa_audio_cycles(&cdrom, 1u);
+        assert(psx_cdrom_read_xa_audio_timed(
+            &cdrom, left, right, 8u, &frames, &rate));
+        assert(frames == 1u && rate == 37800u);
+        assert(left[0] == 4096 && right[0] == 4096);
         psx_cdrom_unmount(&cdrom);
     }
 
