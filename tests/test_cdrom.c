@@ -164,7 +164,7 @@ int main(void)
        start a fresh ADPCM predictor stream. */
     {
         PsxCdrom stream_cdrom;
-        static uint8_t stream[3u * 2352u];
+        static uint8_t stream[4u * 2352u];
         static const char stream_cue[] =
             "FILE \"stream.bin\" BINARY\n"
             "TRACK 01 MODE2/2352\n"
@@ -175,11 +175,11 @@ int main(void)
         uint16_t rate = 0u;
 
         assert(psx_cdrom_init(&stream_cdrom));
-        for (unsigned sector = 0u; sector < 3u; ++sector) {
+        for (unsigned sector = 0u; sector < 4u; ++sector) {
             uint8_t *raw = stream + sector * 2352u;
             for (i = 1u; i <= 10u; ++i) raw[i] = 0xffu;
             raw[15] = 2u;
-            raw[16] = sector == 2u ? 2u : 1u;
+            raw[16] = sector >= 2u ? 2u : 1u;
             raw[17] = sector == 1u ? 3u : 2u;
             raw[18] = 0x64u;
             raw[19] = 0x04u;
@@ -193,6 +193,8 @@ int main(void)
                 memset(sound + 16u, 0x11u, PSX_XA_ADPCM_GROUP_SIZE - 16u);
             }
         }
+        /* An invalid shift in sector three makes the entire XA sector unusable. */
+        stream[2u * 2352u + 24u + 4u] = 0x1du;
         assert(psx_cdrom_mount_cue(&stream_cdrom, stream_cue,
                                    sizeof(stream_cue) - 1u,
                                    stream, sizeof(stream)));
@@ -212,13 +214,18 @@ int main(void)
         assert(psx_cdrom_read_xa_audio(&stream_cdrom, left, right,
                                        4032u, &frames, &rate));
         assert(frames == 4032u && rate == 18900u);
-        assert(psx_cdrom_advance_sector(&stream_cdrom));
-        assert(stream_cdrom.xa_decoder_file == 2u);
-        assert(stream_cdrom.xa_decoder_channel == 2u);
-        assert(stream_cdrom.xa_pcm_count == 8064u);
         assert(psx_cdrom_read_xa_audio(&stream_cdrom, left, right,
                                        4032u, &frames, &rate));
         assert(frames == 4032u && rate == 18900u);
+        assert(psx_cdrom_advance_sector(&stream_cdrom));
+        assert(stream_cdrom.xa_pcm_count == 0u);
+        assert(!stream_cdrom.xa_decoder_format_valid);
+        assert(stream_cdrom.xa_dropped_sectors == 1u);
+        assert(psx_cdrom_advance_sector(&stream_cdrom));
+        assert(stream_cdrom.xa_decoder_file == 2u);
+        assert(stream_cdrom.xa_decoder_channel == 2u);
+        assert(stream_cdrom.xa_pcm_count == 4032u);
+        assert(stream_cdrom.xa_decoder_format_valid);
         assert(psx_cdrom_read_xa_audio(&stream_cdrom, left, right,
                                        1u, &frames, &rate));
         assert(frames == 1u && rate == 18900u);
