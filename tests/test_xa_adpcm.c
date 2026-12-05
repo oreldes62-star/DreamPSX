@@ -36,7 +36,17 @@ int main(void)
     assert(!psx_xa_adpcm_decode_unit(&state, codes, 28u, 4u, 4u, 0u, samples));
     assert(!psx_xa_adpcm_decode_unit(&state, codes, 28u, 4u, 0u, 13u, samples));
     codes[0] = 8;
-    assert(!psx_xa_adpcm_decode_unit(&state, codes, 28u, 4u, 0u, 0u, samples));
+    {
+        PsxXaAdpcmState before = state;
+        for (unsigned i = 0u; i < PSX_XA_ADPCM_SAMPLES_PER_UNIT; ++i)
+            samples[i] = (int16_t)0x5a5a;
+        assert(!psx_xa_adpcm_decode_unit(&state, codes, 28u, 4u, 0u, 0u,
+                                         samples));
+        assert(state.history_1 == before.history_1);
+        assert(state.history_2 == before.history_2);
+        for (unsigned i = 0u; i < PSX_XA_ADPCM_SAMPLES_PER_UNIT; ++i)
+            assert(samples[i] == (int16_t)0x5a5a);
+    }
 
     memset(group, 0, sizeof(group));
     psx_xa_adpcm_reset(&states[0]); psx_xa_adpcm_reset(&states[1]);
