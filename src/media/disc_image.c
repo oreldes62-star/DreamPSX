@@ -256,7 +256,7 @@ bool psx_disc_read_sector(const PsxDiscImage *disc, size_t lba,
                PSX_DISC_SECTOR_DATA_SIZE);
         return true;
     }
-
+}
 
 bool psx_disc_read_sector_form2_ex(
     const PsxDiscImage *disc, size_t lba,
