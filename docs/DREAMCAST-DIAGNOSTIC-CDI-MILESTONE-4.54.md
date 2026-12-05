@@ -12,8 +12,9 @@ The GitHub Actions workflow `.github/workflows/dreamcast-kos-audio.yml` now:
 2. Compiles all 23 DreamPSX core/platform translation units into `libdreampsx_core.a`.
 3. Links the diagnostic application as `dreampsx-audio-smoke.elf`.
 4. Verifies the executable header and archive member count.
-5. Builds `mkdcdisc` and packages a compact self-booting CDI with `mkdcdisc -e ... -N -o ...`.
-6. Uploads the ELF, static archive, and CDI as the `dreampsx-dreamcast-build` artifact.
+5. Generates the redistributable PS-X EXE smoke disc with `tools/create_homebrew_disc.py`.
+6. Builds `mkdcdisc` and packages the ELF plus the smoke disc's root-level files using `mkdcdisc -e ... -D ... -N -o ...`.
+7. Uploads the ELF, static archive, and CDI as the `dreampsx-dreamcast-build` artifact.
 
 Successful build:
 https://github.com/oreldes62-star/DreamPSX/actions/runs/46770072759
@@ -33,15 +34,17 @@ It is a bootable Dreamcast diagnostic, not yet a playable PS1 emulator frontend.
 - The diagnostic ELF was verified as a SuperH executable.
 - The workflow generated the small PS-X EXE ISO/CUE/BIN payload, added its directory contents to the self-booting CDI, and uploaded the artifact.
 - Host CI passed 53/53 tests, including file-backed MODE1/2048 machine boot and CD-ROM ReadN coverage.
-- The latest host CI run on commit `8da7ca3447c9f7f11030037ce44aa5b3ebdcdd47` passed all 50 tests:
-  https://github.com/oreldes62-star/DreamPSX/actions/runs/46770314289
+- Latest validated build and CDI artifact (commit `e446e8b`):
+  https://github.com/oreldes62-star/DreamPSX/actions/runs/47582458220
+
+The host regression run including MODE1/2048 file-backed boot passed all 53 tests:
+  https://github.com/oreldes62-star/DreamPSX/actions/runs/47582544209
 
 The CDI has not yet been launched in Flycast or on a physical Dreamcast. Successful packaging is not proof of runtime boot, video output, audio quality, performance, or game compatibility.
 
 ## Next steps
 
-1. Download the CDI artifact and launch it in Flycast; confirm that the KallistiOS application boots, diagnostics run, and the AICA tone is audible.
-2. Fix any runtime-specific startup or audio issues.
-3. Launch the new CDI in Flycast and confirm the red-square PS1 homebrew program appears and remains stable.
+1. Download the CDI artifact from the latest build run and launch it in Flycast; confirm that the KallistiOS application boots, diagnostics run, the red-square PS1 homebrew program appears, and the AICA tone is audible.
+2. Fix any runtime-specific startup, video, input or audio issues.
 4. Validate BIOS CD-ROM commands and sector reads against a user-supplied BIOS and homebrew disc.
 5. Complete BIOS-to-game boot and handle the executable's CD-ROM filesystem and startup expectations, then validate XA audio and controller/video pacing.
