@@ -8,11 +8,13 @@
 - Integrated the resampler into the machine audio renderer before the SPU CD-audio input.
 - Resets the interpolation window when the XA source sample rate changes.
 - Added deterministic tests for both supported source rates, signed stereo interpolation, startup buffering, and unsupported-rate rejection.
+- Added machine-level coverage through the CD-ROM queue, resampler, SPU mixer, and audio output buffer.
+- Preserved the active XA clock rate when the final queued sample drains the CD-ROM PCM queue.
 
 ## Validation
 
-- Host CMake build and CTest passed after the integration and scheduler fixture were updated.
-- Dreamcast KallistiOS audio smoke build is being checked separately.
+- Host CMake build and CTest passed: 53/53 tests.
+- Dreamcast KallistiOS audio smoke build is being checked separately; its source list was updated to link the new resampler.
 
 ## Scope and limitations
 
