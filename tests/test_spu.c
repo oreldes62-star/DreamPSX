@@ -1551,6 +1551,24 @@ int main(void)
         assert(spu.reverb_buffer_address == 0x110u);
     }
 
+    /* CD/XA stereo input is consumed once and independently attenuated. */
+    {
+        int16_t l = 0, r = 0;
+        psx_spu_reset(&spu);
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x0080u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x0040u));
+        assert(psx_spu_push_cd_audio_sample(&spu, 12000, -12000));
+        assert(!psx_spu_push_cd_audio_sample(&spu, 1, 1));
+        assert(psx_spu_mix_sample(&spu, &l, &r));
+        assert(l > 0 && r < 0 && l > -r);
+        assert(!spu.cd_audio_pending);
+        assert(!psx_spu_mix_sample(&spu, &l, &r));
+        assert(l == 0 && r == 0);
+        assert(!psx_spu_push_cd_audio_sample(NULL, 1, 1));
+    }
+
     /* Reset clears registers, RAM and transfer position. */
     psx_spu_reset(&spu);
     assert(spu.transfer_address == 0u);
