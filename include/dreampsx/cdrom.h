@@ -49,6 +49,8 @@ typedef struct {
     uint8_t xa_filter_file;
     uint8_t xa_filter_channel;
     PsxXaAdpcmState xa_decoder_state[2];
+    PsxDiscXaAudioFormat xa_decoder_format;
+    bool xa_decoder_format_valid;
     int16_t xa_pcm_left[PSX_CDROM_XA_PCM_STORAGE_FRAMES];
     int16_t xa_pcm_right[PSX_CDROM_XA_PCM_STORAGE_FRAMES];
     uint16_t xa_pcm_sample_rate;
