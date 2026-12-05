@@ -61,6 +61,8 @@ static void reset_xa_audio(PsxCdrom *cdrom)
     psx_xa_adpcm_reset(&cdrom->xa_decoder_state[0]);
     psx_xa_adpcm_reset(&cdrom->xa_decoder_state[1]);
     cdrom->xa_decoder_format_valid = false;
+    cdrom->xa_decoder_file = 0u;
+    cdrom->xa_decoder_channel = 0u;
     memset(&cdrom->xa_decoder_format, 0, sizeof(cdrom->xa_decoder_format));
     cdrom->xa_pcm_head = 0u;
     cdrom->xa_pcm_count = 0u;
@@ -107,7 +109,9 @@ static bool queue_xa_sector(PsxCdrom *cdrom)
         cdrom->xa_decoder_format.sample_rate_hz != format.sample_rate_hz ||
         cdrom->xa_decoder_format.channels != format.channels ||
         cdrom->xa_decoder_format.bits_per_sample != format.bits_per_sample ||
-        cdrom->xa_decoder_format.emphasis != format.emphasis;
+        cdrom->xa_decoder_format.emphasis != format.emphasis ||
+        cdrom->xa_decoder_file != cdrom->xa_subheader.file ||
+        cdrom->xa_decoder_channel != cdrom->xa_subheader.channel;
 
     tail = ((size_t)cdrom->xa_pcm_head + cdrom->xa_pcm_count) %
            PSX_CDROM_XA_PCM_QUEUE_FRAMES;
@@ -144,6 +148,8 @@ static bool queue_xa_sector(PsxCdrom *cdrom)
     cdrom->xa_decoder_state[0] = next_state[0];
     cdrom->xa_decoder_state[1] = next_state[1];
     cdrom->xa_decoder_format = format;
+    cdrom->xa_decoder_file = cdrom->xa_subheader.file;
+    cdrom->xa_decoder_channel = cdrom->xa_subheader.channel;
     cdrom->xa_decoder_format_valid = true;
     cdrom->xa_pcm_count = (uint16_t)(cdrom->xa_pcm_count + frames);
     return true;
