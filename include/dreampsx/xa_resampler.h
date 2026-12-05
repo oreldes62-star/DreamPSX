@@ -19,6 +19,7 @@ typedef struct {
 
 bool psx_xa_resampler_init(PsxXaResampler *resampler, uint32_t input_rate_hz);
 void psx_xa_resampler_reset(PsxXaResampler *resampler);
+bool psx_xa_resampler_needs_input(const PsxXaResampler *resampler);
 bool psx_xa_resampler_push(PsxXaResampler *resampler,
                            int16_t left, int16_t right);
 bool psx_xa_resampler_read(PsxXaResampler *resampler,
