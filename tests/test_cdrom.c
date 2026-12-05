@@ -5,6 +5,24 @@
 #include "dreampsx/cdrom.h"
 #include "dreampsx/xa_adpcm.h"
 
+typedef struct {
+    const uint8_t *bytes;
+    size_t size;
+    size_t reads;
+} CdromReaderFixture;
+
+static bool cdrom_memory_read_at(void *context, size_t offset,
+                                 void *destination, size_t length)
+{
+    CdromReaderFixture *fixture = (CdromReaderFixture *)context;
+    if (!fixture || offset > fixture->size ||
+        length > fixture->size - offset)
+        return false;
+    memcpy(destination, fixture->bytes + offset, length);
+    ++fixture->reads;
+    return true;
+}
+
 static void select_bank(PsxCdrom *cdrom, uint8_t bank)
 {
     assert(psx_cdrom_write8(cdrom, PSX_CDROM_BASE_ADDR, bank));
@@ -410,6 +428,42 @@ int main(void)
         assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE - 4u);
         psx_cdrom_unmount(&cdrom);
         assert(!cdrom.disc.mounted && cdrom.iso_data == NULL);
+    }
+
+    /* The same ReadN path must work when sectors are fetched through a
+     * random-access file reader rather than a resident BIN buffer. */
+    {
+        static uint8_t raw_track[2352u];
+        static const char cue[] =
+            "FILE \"disc.bin\" BINARY\\n"
+            "TRACK 01 MODE1/2352\\n"
+            "INDEX 01 00:00:00\\n";
+        CdromReaderFixture fixture = {raw_track, sizeof(raw_track), 0u};
+        PsxDiscImage disc;
+        uint32_t word = 0u;
+
+        memset(raw_track, 0, sizeof(raw_track));
+        for (i = 1u; i <= 10u; ++i) raw_track[i] = 0xffu;
+        raw_track[15] = 1u;
+        raw_track[16] = 0x55u;
+        raw_track[17] = 0x66u;
+        raw_track[18] = 0x77u;
+        raw_track[19] = 0x88u;
+        assert(psx_disc_mount_cue_reader(&disc, cue, sizeof(cue) - 1u,
+            sizeof(raw_track), cdrom_memory_read_at, &fixture));
+        assert(psx_cdrom_mount_disc(&cdrom, &disc));
+        select_bank(&cdrom, 0u);
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+        select_bank(&cdrom, 2u);
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_cdrom_read_data32(&cdrom, &word));
+        assert(word == 0x88776655u);
+        assert(fixture.reads == 1u);
+        psx_cdrom_unmount(&cdrom);
     }
 
     /* MODE2/XA Form2 sectors expose all 2324 payload bytes to the
