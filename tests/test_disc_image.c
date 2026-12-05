@@ -4,6 +4,16 @@
 #include <string.h>
 #include "dreampsx/disc_image.h"
 
+static bool memory_reader(void *context, size_t offset,
+                          void *destination, size_t length)
+{
+    const uint8_t *bytes = (const uint8_t *)context;
+    if (!bytes || offset > 3u * 2048u ||
+        length > 3u * 2048u - offset) return false;
+    memcpy(destination, bytes + offset, length);
+    return true;
+}
+
 static void make_raw(uint8_t *sector, uint8_t mode, uint8_t seed)
 {
     memset(sector, 0, 2352u);
@@ -109,6 +119,14 @@ int main(void)
                               plain, sizeof(plain)));
     assert(psx_disc_read_sector(&disc, 2u, output));
     assert(output[0] == 0xa5u);
+    psx_disc_unmount(&disc);
+    assert(psx_disc_mount_cue_reader(&disc, cue3, sizeof(cue3) - 1u,
+                                     sizeof(plain), memory_reader, plain));
+    assert(disc.source == NULL && disc.read_at == memory_reader);
+    assert(psx_disc_read_sector(&disc, 1u, output));
+    assert(output[0] == 0xa5u && output[2047] == 0xa5u);
+    assert(!psx_disc_read_sector(&disc, 3u, output));
+    psx_disc_unmount(&disc);
     assert(!psx_disc_mount_cue(&disc, cue1, sizeof(cue1) - 1u,
                                raw, 2353u));
     {
