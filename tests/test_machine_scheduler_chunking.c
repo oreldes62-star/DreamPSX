@@ -175,6 +175,8 @@ static void test_machine_xa_audio_clock_chunking(void)
     sliced.machine.cdrom.xa_audio_clock_rate_hz = 18900u;
     whole.machine.cdrom.xa_pcm_count = 128u;
     sliced.machine.cdrom.xa_pcm_count = 128u;
+    whole.machine.cdrom.xa_pcm_sample_rate = 18900u;
+    sliced.machine.cdrom.xa_pcm_sample_rate = 18900u;
 
     assert(psx_machine_advance_system_cycles(&whole.machine, remaining));
     for (size_t i = 0u; remaining != 0u; ++i) {
