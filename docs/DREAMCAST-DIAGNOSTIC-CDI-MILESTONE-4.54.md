@@ -16,11 +16,8 @@ The GitHub Actions workflow `.github/workflows/dreamcast-kos-audio.yml` now:
 6. Builds `mkdcdisc` and packages the ELF plus the smoke disc's root-level files using `mkdcdisc -e ... -D ... -N -o ...`.
 7. Uploads the ELF, static archive, and CDI as the `dreampsx-dreamcast-build` artifact.
 
-Successful build:
-https://github.com/oreldes62-star/DreamPSX/actions/runs/46770072759
-
-Artifact:
-https://github.com/oreldes62-star/DreamPSX/actions/runs/46770072759/artifacts/15550958529
+Latest homebrew CDI build (commit `e446e8b`):
+https://github.com/oreldes62-star/DreamPSX/actions/runs/47582458220
 
 ## What the diagnostic CDI does
 
@@ -46,5 +43,5 @@ The CDI has not yet been launched in Flycast or on a physical Dreamcast. Success
 
 1. Download the CDI artifact from the latest build run and launch it in Flycast; confirm that the KallistiOS application boots, diagnostics run, the red-square PS1 homebrew program appears, and the AICA tone is audible.
 2. Fix any runtime-specific startup, video, input or audio issues.
-4. Validate BIOS CD-ROM commands and sector reads against a user-supplied BIOS and homebrew disc.
-5. Complete BIOS-to-game boot and handle the executable's CD-ROM filesystem and startup expectations, then validate XA audio and controller/video pacing.
+3. Validate BIOS CD-ROM commands and sector reads against a user-supplied BIOS and homebrew disc.
+4. Complete BIOS-to-game boot and handle the executable's CD-ROM filesystem and startup expectations, then validate XA audio and controller/video pacing.
