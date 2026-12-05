@@ -166,7 +166,7 @@ int main(void)
         PsxCdrom stream_cdrom;
         static uint8_t stream[2u * 2352u];
         static const char stream_cue[] =
-            "FILE \\"stream.bin\\" BINARY\\n"
+            "FILE \"stream.bin\" BINARY\n"
             "TRACK 01 MODE2/2352\n"
             "INDEX 01 00:00:00\n";
         int16_t left[PSX_CDROM_XA_PCM_QUEUE_FRAMES];
