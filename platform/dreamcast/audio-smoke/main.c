@@ -6,6 +6,7 @@
 
 #include "dreampsx/audio_buffer.h"
 #include "dreampsx/dreamcast_audio_stream.h"
+#include "dreampsx/disc_image.h"
 #include "dreampsx/kos_audio_backend.h"
 #include "dreampsx/machine.h"
 
@@ -19,6 +20,8 @@ static uint16_t psx_vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
 static PsxMachine psx_machine;
 static PsxDreamcastAudioStream audio_stream;
 static PsxKosAudioBackend audio_backend;
+static PsxDiscImage game_disc;
+static file_t game_bin_file = FILEHND_INVALID;
 
 static void write_le32(uint8_t *destination, uint32_t value)
 {
@@ -61,6 +64,146 @@ static bool load_psx_bios_from_disc(void)
     if (fs_close(file) != 0) success = false;
     if (!success) memset(psx_bios, 0, sizeof(psx_bios));
     return success;
+}
+
+/* Random-access bridge: the BIN stays on the Dreamcast disc and only
+ * individual raw sectors are read into the core's bounded sector buffer. */
+static bool read_game_bin_at(void *context, size_t offset,
+                             void *destination, size_t length)
+{
+    file_t file = *(const file_t *)context;
+    size_t completed = 0u;
+
+    if (file == FILEHND_INVALID || offset > 0x7fffffffu ||
+        length > 0x7fffffffu - offset ||
+        fs_seek(file, (off_t)offset, SEEK_SET) != (off_t)offset)
+        return false;
+
+    while (completed < length) {
+        const ssize_t count = fs_read(file,
+            (uint8_t *)destination + completed, length - completed);
+        if (count <= 0) return false;
+        completed += (size_t)count;
+    }
+    return true;
+}
+
+/* The current frontend intentionally accepts a single BIN file in the
+ * Dreamcast disc root. Reject paths rather than silently resolving them
+ * against an unintended directory. */
+static bool cue_bin_filename(const char *cue, size_t cue_size,
+                             char *filename, size_t filename_capacity)
+{
+    size_t position = 0u;
+
+    while (position < cue_size) {
+        size_t end = position, p;
+        while (end < cue_size && cue[end] != '\n') ++end;
+        p = position;
+        while (p < end && (cue[p] == ' ' || cue[p] == '\t' ||
+                           cue[p] == '\r')) ++p;
+        if (end - p >= 5u &&
+            (cue[p] == 'F' || cue[p] == 'f') &&
+            (cue[p + 1u] == 'I' || cue[p + 1u] == 'i') &&
+            (cue[p + 2u] == 'L' || cue[p + 2u] == 'l') &&
+            (cue[p + 3u] == 'E' || cue[p + 3u] == 'e') &&
+            (cue[p + 4u] == ' ' || cue[p + 4u] == '\t')) {
+            size_t length;
+            p += 5u;
+            while (p < end && (cue[p] == ' ' || cue[p] == '\t')) ++p;
+            if (p >= end || cue[p++] != '"') return false;
+            {
+                const size_t start = p;
+                while (p < end && cue[p] != '"') ++p;
+                length = p - start;
+                if (p >= end || length == 0u ||
+                    length >= filename_capacity ||
+                    memchr(cue + start, '/', length) != NULL ||
+                    memchr(cue + start, '\\', length) != NULL)
+                    return false;
+                memcpy(filename, cue + start, length);
+                filename[length] = '\0';
+                ++p;
+                while (p < end && (cue[p] == ' ' || cue[p] == '\t')) ++p;
+                if (end - p != 6u ||
+                    (cue[p] != 'B' && cue[p] != 'b') ||
+                    (cue[p + 1u] != 'I' && cue[p + 1u] != 'i') ||
+                    (cue[p + 2u] != 'N' && cue[p + 2u] != 'n') ||
+                    (cue[p + 3u] != 'A' && cue[p + 3u] != 'a') ||
+                    (cue[p + 4u] != 'R' && cue[p + 4u] != 'r') ||
+                    (cue[p + 5u] != 'Y' && cue[p + 5u] != 'y'))
+                    return false;
+                return true;
+            }
+        }
+        position = end + (end < cue_size ? 1u : 0u);
+    }
+    return false;
+}
+
+/* Mount GAME.CUE and its referenced root-level BIN for BIOS-driven boot.
+ * The file handle and disc descriptor remain alive for the whole session. */
+static bool mount_psx_game_disc(void)
+{
+    static char cue_text[4096];
+    char bin_name[128];
+    char bin_path[160];
+    file_t cue_file;
+    ssize_t cue_size, bin_size;
+    size_t completed = 0u;
+
+    cue_file = fs_open("/cd/GAME.CUE", O_RDONLY);
+    if (cue_file == FILEHND_INVALID) {
+        printf("DISC: /cd/GAME.CUE not found; BIOS will start without a game disc\n");
+        return false;
+    }
+    cue_size = fs_total(cue_file);
+    if (cue_size <= 0 || (size_t)cue_size > sizeof(cue_text)) {
+        fs_close(cue_file);
+        printf("DISC: GAME.CUE is empty or exceeds 4096 bytes\n");
+        return false;
+    }
+    while (completed < (size_t)cue_size) {
+        const ssize_t count = fs_read(cue_file, cue_text + completed,
+                                      (size_t)cue_size - completed);
+        if (count <= 0) break;
+        completed += (size_t)count;
+    }
+    fs_close(cue_file);
+    if (completed != (size_t)cue_size ||
+        !cue_bin_filename(cue_text, completed, bin_name, sizeof(bin_name))) {
+        printf("DISC: invalid CUE or unsupported BIN path\n");
+        return false;
+    }
+
+    if (snprintf(bin_path, sizeof(bin_path), "/cd/%s", bin_name) >=
+        (int)sizeof(bin_path)) {
+        printf("DISC: BIN filename is too long\n");
+        return false;
+    }
+    game_bin_file = fs_open(bin_path, O_RDONLY);
+    if (game_bin_file == FILEHND_INVALID) {
+        printf("DISC: referenced BIN file not found: %s\n", bin_path);
+        return false;
+    }
+    bin_size = fs_total(game_bin_file);
+    if (bin_size <= 0 ||
+        !psx_disc_mount_cue_reader(&game_disc, cue_text, completed,
+            (size_t)bin_size, read_game_bin_at, &game_bin_file) ||
+        !psx_cdrom_mount_disc(&psx_machine.cdrom, &game_disc)) {
+        printf("DISC: CUE/BIN mount failed; check track mode and file size\n");
+        psx_disc_unmount(&game_disc);
+        fs_close(game_bin_file);
+        game_bin_file = FILEHND_INVALID;
+        return false;
+    }
+
+    psx_irq_set_line(&psx_machine.irq, 2u,
+                     psx_cdrom_irq_output(&psx_machine.cdrom));
+    psx_machine_refresh_interrupts(&psx_machine);
+    printf("DISC: mounted %s (%lu bytes), sector reads remain file-backed\n",
+           bin_path, (unsigned long)bin_size);
+    return true;
 }
 
 /* Execute one known R3000A instruction on the actual Dreamcast target. */
@@ -1311,6 +1454,7 @@ int main(int argc, char **argv)
          */
         psx_machine_reset(&psx_machine);
         printf("BIOS: user BIOS loaded; starting at the PS1 reset vector\n");
+        (void)mount_psx_game_disc();
     } else {
         printf("BIOS: no usable /cd/PSXBIOS.BIN found; staying in diagnostic mode\n");
         if (!prepare_spu_audio_demo()) {
