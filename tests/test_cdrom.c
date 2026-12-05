@@ -75,7 +75,7 @@ int main(void)
     /* XA PCM ring wrap and whole-sector overflow are deterministic. */
     {
         PsxCdrom xa_cdrom;
-        static uint8_t wrap_stream[5u * 2352u];
+        static uint8_t wrap_stream[6u * 2352u];
         static const char wrap_cue[] =
             "FILE \"wrap.bin\" BINARY\n"
             "TRACK 01 MODE2/2352\n"
@@ -86,7 +86,7 @@ int main(void)
         uint16_t rate = 0u;
 
         assert(psx_cdrom_init(&xa_cdrom));
-        for (unsigned sector = 0u; sector < 5u; ++sector) {
+        for (unsigned sector = 0u; sector < 6u; ++sector) {
             uint8_t *raw = wrap_stream + sector * 2352u;
             for (i = 1u; i <= 10u; ++i) raw[i] = 0xffu;
             raw[15] = 2u;
@@ -97,6 +97,9 @@ int main(void)
             memcpy(raw + 20u, raw + 16u, 4u);
             raw[24u + 16u] = 0x71u;
         }
+        /* Sector four belongs to another XA channel and is filtered out. */
+        wrap_stream[4u * 2352u + 17u] = 3u;
+        wrap_stream[4u * 2352u + 21u] = 3u;
         assert(psx_cdrom_mount_cue(&xa_cdrom, wrap_cue,
                                    sizeof(wrap_cue) - 1u,
                                    wrap_stream, sizeof(wrap_stream)));
@@ -134,6 +137,9 @@ int main(void)
         /* The fifth sector follows the dropped fourth one. It must resume
            decoding from a clean predictor history instead of remaining
            disabled or reusing the state from before the gap. */
+        assert(psx_cdrom_advance_sector(&xa_cdrom));
+        assert(xa_cdrom.xa_pcm_count == 0u);
+        assert(!xa_cdrom.xa_decoder_format_valid);
         assert(psx_cdrom_advance_sector(&xa_cdrom));
         assert(xa_cdrom.xa_dropped_sectors == 1u);
         assert(xa_cdrom.xa_pcm_count == 4032u);
