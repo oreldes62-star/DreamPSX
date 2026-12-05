@@ -8,14 +8,14 @@
 - Integrated the resampler into the machine audio renderer before the SPU CD-audio input.
 - Resets the interpolation window when the XA source sample rate changes.
 - Added deterministic tests for both supported source rates, signed stereo interpolation, startup buffering, and unsupported-rate rejection.
-- Added machine-level coverage through the CD-ROM queue, resampler, SPU mixer, and audio output buffer.
+- Added machine-level coverage through the CD-ROM queue, resampler, SPU mixer, and audio output buffer at both 18.9 kHz and 37.8 kHz source rates.
 - Preserved the active XA clock rate when the final queued sample drains the CD-ROM PCM queue.
 - Added regression coverage for sample-rate transitions, underrun recovery, and one-second output cadence at both supported XA rates.
 
 ## Validation
 
 - Host CMake build and CTest passed: 53/53 tests on the resampler integration baseline.
-- Latest host workflow for commit `ce6257f` completed successfully, including configure, build, and test steps.
+- Host workflows for the 37.8 kHz timed-queue regression (`9c77d01`), end-to-end 37.8 kHz XA-to-SPU path (`62fdd78`), and end-to-end 18.9 kHz XA-to-SPU path (`fe129ce`) completed successfully, including configure, build, and test steps.
 - Dreamcast KallistiOS audio-smoke workflow completed successfully on the preceding integration commit; the smoke Makefile includes `src/audio/xa_resampler.c`.
 - The KallistiOS smoke artifact is a diagnostic audio build, not a playable PS1 emulator CDI.
 
