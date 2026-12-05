@@ -17,6 +17,7 @@
 #include "dreampsx/sio.h"
 #include "dreampsx/audio_buffer.h"
 #include "dreampsx/boot_config.h"
+#include "dreampsx/xa_resampler.h"
 
 typedef struct {
     PsxIrqController irq;
@@ -45,9 +46,7 @@ typedef struct {
     uint32_t gpu_scanline_cycle_phase;
     uint32_t cdrom_sector_cycle_phase;
     uint32_t spu_audio_cycle_phase;
-    int16_t xa_audio_sample_left;
-    int16_t xa_audio_sample_right;
-    bool xa_audio_sample_valid;
+    PsxXaResampler xa_resampler;
     uint64_t elapsed_system_cycles;
     uint32_t cop0_status;
     uint32_t cop0_cause;
