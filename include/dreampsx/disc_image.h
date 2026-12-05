@@ -29,6 +29,9 @@ typedef struct {
     uint8_t coding;
 } PsxDiscXaSubheader;
 
+typedef bool (*PsxDiscReadAt)(void *context, size_t offset,
+                              void *destination, size_t length);
+
 typedef struct {
     const uint8_t *source;
     size_t source_size;
@@ -38,6 +41,8 @@ typedef struct {
     uint16_t user_data_offset;
     PsxDiscTrackMode mode;
     bool mounted;
+    PsxDiscReadAt read_at;
+    void *read_context;
 } PsxDiscImage;
 
 /* Parses a single-file, single-track CUE sheet against caller-owned BIN
@@ -46,6 +51,11 @@ typedef struct {
 bool psx_disc_mount_cue(PsxDiscImage *disc, const char *cue_text,
                         size_t cue_size, const uint8_t *bin_data,
                         size_t bin_size);
+/* Mounts the same single-track CUE layout over random-access storage. The
+ * callback must fill the requested byte range and remain valid while mounted. */
+bool psx_disc_mount_cue_reader(PsxDiscImage *disc, const char *cue_text,
+                               size_t cue_size, size_t source_size,
+                               PsxDiscReadAt read_at, void *read_context);
 void psx_disc_unmount(PsxDiscImage *disc);
 /* Reads one 2048-byte user-data sector relative to INDEX 01. */
 bool psx_disc_read_sector(const PsxDiscImage *disc, size_t lba,
