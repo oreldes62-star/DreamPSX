@@ -25,7 +25,7 @@ https://github.com/oreldes62-star/DreamPSX/actions/runs/46770072759/artifacts/15
 
 The diagnostic application initializes the PS1 machine core, executes R3000A instruction and machine-loop checks, exercises RAM bus access, GPU MMIO, VRAM upload/readback, GPU DMA, triangle rasterization, textured rendering and semi-transparency paths, then starts the 44.1 kHz stereo AICA diagnostic tone.
 
-It is a bootable Dreamcast diagnostic, not yet a playable PS1 emulator frontend. The frontend can load a user-supplied 512 KiB `PSXBIOS.BIN` from the Dreamcast disc root and execute from the PS1 reset vector, but it does not yet mount a PS1 game image or complete BIOS-to-game boot. Controller input is wired to the PS1 SIO0 digital-pad state, but a finished game-launching interface is not present.
+It is a bootable Dreamcast diagnostic, not yet a playable PS1 emulator frontend. The frontend can load a user-supplied 512 KiB `PSXBIOS.BIN` from the Dreamcast disc root and execute from the PS1 reset vector. It can also mount `GAME.CUE` plus the referenced root-level BIN as a file-backed random-access `PsxDiscImage`, leaving the full image on the GD-ROM and reading sectors on demand. The current reader is single-file/single-track and does not yet validate a complete BIOS-to-game boot. Controller input is wired to the PS1 SIO0 digital-pad state, but a finished game-launching interface is not present.
 
 ## Validation scope
 
@@ -41,6 +41,6 @@ The CDI has not yet been launched in Flycast or on a physical Dreamcast. Success
 
 1. Download the CDI artifact and launch it in Flycast; confirm that the KallistiOS application boots, diagnostics run, and the AICA tone is audible.
 2. Fix any runtime-specific startup or audio issues.
-3. Add a memory-bounded, file-backed PS1 disc reader so game images can be accessed without copying a full BIN/ISO into Dreamcast RAM.
-4. Connect that reader to the CD-ROM controller and the BIOS boot flow, then verify BIOS-to-game boot with a small homebrew image.
+3. Validate BIOS CD-ROM commands and sector reads against a small homebrew disc using the new file-backed CUE/BIN mount.
+4. Complete BIOS-to-game boot and handle the executable's CD-ROM filesystem and startup expectations.
 5. Validate XA/CDDA audio and game video/input pacing in Flycast before attempting commercial titles.
