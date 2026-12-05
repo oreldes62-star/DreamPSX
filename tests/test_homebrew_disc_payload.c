@@ -83,7 +83,7 @@ int main(int argc, char **argv)
     assert(machine.cpu.pc == 0x80010000u);
 
     /* Execute the generated PS-X EXE's GP0 fill command sequence. */
-    for (unsigned step = 0u; step < 11u; ++step)
+    for (unsigned step = 0u; step < 32u; ++step)
         assert(psx_machine_step(&machine));
     assert(psx_gpu_vram_read(&machine.gpu, 40u, 40u, &pixel));
     assert(pixel == 0x001fu);
