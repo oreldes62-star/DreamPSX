@@ -264,7 +264,7 @@ int main(void)
             uint8_t *sound_group =
                 sector + group_index * PSX_XA_ADPCM_GROUP_SIZE;
             for (unsigned unit = 0u; unit < 4u; ++unit)
-                sound_group[4u + unit] = 0x00u;
+                sound_group[4u + unit] = 0x10u; /* predictor 1, shift 0 */
             for (unsigned sample = 0u; sample < 56u; ++sample) {
                 for (unsigned unit = 0u; unit < 4u; ++unit) {
                     sound_group[16u + sample * 4u + unit] =
