@@ -2805,6 +2805,35 @@ int main(void)
 
     assert(gpu.texture_cache_hits > 0u);
     assert(gpu.texture_cache_misses > 0u);
+
+    /* GP1(00h) reset must discard both an in-flight primitive and commands
+     * still waiting behind it in the GP0 staging FIFO. */
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    vram[120u * PSX_GPU_VRAM_WIDTH + 120u] = 0x5aa5u;
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x200000ffu));
+    assert(psx_gpu_gp0_enqueue(&gpu, 120u | (120u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 124u | (120u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 120u | (124u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0xe6000001u));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 4u, &serviced));
+        assert(serviced == 4u);
+        assert(gpu.gp0_triangle_busy);
+        assert(psx_gpu_gp0_pending(&gpu) == 1u);
+    }
+    assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+    assert(!gpu.gp0_triangle_busy);
+    assert(!gpu.gp0_gouraud_triangle_busy);
+    assert(!gpu.gp0_textured_triangle_busy);
+    assert(gpu.gp0_busy_cycles_x100 == 0u);
+    assert(psx_gpu_gp0_pending(&gpu) == 0u);
+    assert(psx_gpu_read_status(&gpu, &status));
+    assert((status & (1u << 26u)) != 0u);
+    assert((status & (1u << 28u)) != 0u);
+    assert(psx_gpu_advance_cycles_x100(&gpu, UINT64_MAX));
+    assert(vram[120u * PSX_GPU_VRAM_WIDTH + 120u] == 0x5aa5u);
+
     puts("GPU tests passed");
     return 0;
 }
