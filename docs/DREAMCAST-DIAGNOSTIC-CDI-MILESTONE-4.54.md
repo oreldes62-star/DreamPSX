@@ -30,12 +30,12 @@ It is a bootable Dreamcast diagnostic, not yet a playable PS1 emulator frontend.
 - The KallistiOS SH-4 cross-build completed successfully, including the BIOS-less homebrew boot path.
 - The diagnostic ELF was verified as a SuperH executable.
 - The workflow generated the small PS-X EXE ISO/CUE/BIN payload, added its directory contents to the self-booting CDI, and uploaded the artifact.
-- Host CI passed 53/53 tests, including file-backed MODE1/2048 machine boot and CD-ROM ReadN coverage.
+- Host CI passed 54/54 tests. The generated `GAME.CUE`/`GAME.BIN` payload is now booted through the real file-backed machine reader; the PS-X EXE runs and the test verifies the red GP0 square in VRAM. CD-ROM ReadN file-backed coverage also passes.
 - Latest validated build and CDI artifact (commit `e446e8b`):
   https://github.com/oreldes62-star/DreamPSX/actions/runs/47582458220
 
-The host regression run including MODE1/2048 file-backed boot passed all 53 tests:
-  https://github.com/oreldes62-star/DreamPSX/actions/runs/47582544209
+The host regression run including generated homebrew boot passed all 54 tests:
+  https://github.com/oreldes62-star/DreamPSX/actions/runs/47583109433
 
 The CDI has not yet been launched in Flycast or on a physical Dreamcast. Successful packaging is not proof of runtime boot, video output, audio quality, performance, or game compatibility.
 
