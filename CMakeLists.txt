@@ -109,6 +109,19 @@ foreach(test_name IN LISTS DREAMPSX_TESTS)
     add_test(NAME ${test_name} COMMAND ${test_name})
 endforeach()
 
+# If CI (or a developer) generated the redistributable test image first,
+# boot that exact CUE/BIN payload through the machine's file-backed reader.
+set(DREAMPSX_HOMEBREW_DISC_DIR "${CMAKE_CURRENT_BINARY_DIR}/homebrew-disc")
+if(EXISTS "${DREAMPSX_HOMEBREW_DISC_DIR}/GAME.CUE" AND
+   EXISTS "${DREAMPSX_HOMEBREW_DISC_DIR}/GAME.BIN")
+    add_executable(test_homebrew_disc_payload
+        tests/test_homebrew_disc_payload.c
+    )
+    target_link_libraries(test_homebrew_disc_payload PRIVATE dreampsx_core)
+    add_test(NAME test_homebrew_disc_payload
+        COMMAND test_homebrew_disc_payload "${DREAMPSX_HOMEBREW_DISC_DIR}")
+endif()
+
 # Host-test the Dreamcast KallistiOS wrapper against the documented stream API.
 add_executable(test_kos_audio_backend
     tests/test_kos_audio_backend.c
