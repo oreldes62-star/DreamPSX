@@ -38,9 +38,37 @@ static void test_37800(void)
     assert(!psx_xa_resampler_read(&r, &l, &right));
 }
 
+static void test_long_run_cadence(uint32_t input_rate_hz)
+{
+    PsxXaResampler r;
+    const uint32_t output_frames = 44100u;
+    uint32_t source_frames = 0u;
+    int16_t left = 0;
+    int16_t right = 0;
+
+    assert(psx_xa_resampler_init(&r, input_rate_hz));
+    for (uint32_t frame = 0u; frame < output_frames; ++frame) {
+        while (psx_xa_resampler_needs_input(&r)) {
+            assert(psx_xa_resampler_push(&r, 1234, -1234));
+            ++source_frames;
+        }
+        assert(psx_xa_resampler_read(&r, &left, &right));
+        assert(left == 1234 && right == -1234);
+    }
+
+    /* One output second must consume exactly the source-rate count plus
+     * the interpolation look-ahead frame, with no accumulated drift. */
+    assert(source_frames ==
+           (uint32_t)(((uint64_t)output_frames * input_rate_hz) /
+                      PSX_XA_RESAMPLER_OUTPUT_RATE_HZ) + 1u);
+    assert(r.phase == 0u);
+}
+
 int main(void)
 {
     test_18900();
     test_37800();
+    test_long_run_cadence(18900u);
+    test_long_run_cadence(37800u);
     return 0;
 }
