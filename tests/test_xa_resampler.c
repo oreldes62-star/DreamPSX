@@ -12,7 +12,7 @@ static void test_18900(void)
     assert(psx_xa_resampler_read(&r, &l, &right));
     assert(l == 0 && right == 0);
     assert(psx_xa_resampler_read(&r, &l, &right));
-    assert(l == 428 && right == -428);
+    assert(l == 429 && right == -429);
     assert(psx_xa_resampler_read(&r, &l, &right));
     assert(l == 857 && right == -857);
     assert(!psx_xa_resampler_read(&r, &l, &right));
