@@ -28,6 +28,56 @@ static bool tracked_read(void *context, size_t offset,
     return true;
 }
 
+
+static void test_mode2_form2_reader(void)
+{
+    static uint8_t image[2352u];
+    uint8_t output[PSX_DISC_SECTOR_FORM2_DATA_SIZE];
+    const char cue[] =
+        "FILE \"xa-stream.bin\" BINARY\n"
+        "TRACK 01 MODE2/2352\n"
+        "INDEX 01 00:00:00\n";
+    Reader reader = { image, sizeof(image), 0u, 0u, 0u, false };
+    PsxDiscImage disc;
+    PsxDiscXaSubheader subheader = { 0u, 0u, 0u, 0u };
+
+    memset(image, 0, sizeof(image));
+    for (size_t i = 1u; i <= 10u; ++i) image[i] = 0xffu;
+    image[15] = 2u;
+    image[16] = 3u; image[17] = 7u;
+    image[18] = 0x24u; image[19] = 0x01u;
+    memcpy(image + 20u, image + 16u, 4u);
+    for (size_t i = 24u; i < sizeof(image); ++i)
+        image[i] = (uint8_t)(i & 0xffu);
+
+    assert(psx_disc_mount_cue_reader(&disc, cue, sizeof(cue) - 1u,
+                                     sizeof(image), tracked_read, &reader));
+    assert(psx_disc_read_sector_form2_ex(&disc, 0u, output, &subheader));
+    assert(reader.calls == 1u);
+    assert(reader.last_offset == 0u && reader.last_length == 2352u);
+    assert(output[0] == image[24] && output[2323] == image[2347]);
+    assert(subheader.file == 3u && subheader.channel == 7u);
+    assert(subheader.submode == 0x24u && subheader.coding == 0x01u);
+
+    /* Form 2 must not be exposed through the 2048-byte data-sector API. */
+    assert(!psx_disc_read_sector(&disc, 0u, output));
+    assert(reader.calls == 2u);
+
+    reader.fail = true;
+    memset(output, 0xa5, sizeof(output));
+    subheader.file = 0x11u;
+    subheader.channel = 0x22u;
+    subheader.submode = 0x33u;
+    subheader.coding = 0x44u;
+    assert(!psx_disc_read_sector_form2_ex(&disc, 0u, output, &subheader));
+    assert(reader.calls == 3u);
+    for (size_t i = 0u; i < sizeof(output); ++i)
+        assert(output[i] == 0xa5u);
+    assert(subheader.file == 0x11u && subheader.channel == 0x22u);
+    assert(subheader.submode == 0x33u && subheader.coding == 0x44u);
+    psx_disc_unmount(&disc);
+}
+
 int main(void)
 {
     static uint8_t image[3u * 2048u];
@@ -64,6 +114,7 @@ int main(void)
 
     psx_disc_unmount(&disc);
     assert(!psx_disc_read_sector(&disc, 0u, output));
-    puts("disc reader failure and bounds tests passed");
+    test_mode2_form2_reader();
+    puts("disc reader failure, bounds and XA Form 2 stream tests passed");
     return 0;
 }
