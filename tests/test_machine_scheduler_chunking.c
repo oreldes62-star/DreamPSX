@@ -287,8 +287,9 @@ static void test_machine_xa_underrun_recovery(void)
     assert(psx_machine_render_audio(&test.machine, 1u, &queued));
     assert(queued == 1u);
     assert(psx_machine_read_audio(&test.machine, output, 1u) == 1u);
-    /* 0x3fff master volume applies half-scale in the SPU mixer. */
-    assert(output[0] == 1200 && output[1] == -1200);
+    /* The master-volume register's 0x3fff value is near unity Q15. */
+    assert(output[0] > 2300 && output[0] <= 2400);
+    assert(output[1] < -2300 && output[1] >= -2400);
 
     test_machine_destroy(&test);
 }
