@@ -222,6 +222,7 @@ int main(void)
         assert(frames == 1u && rate == 0u);
         assert(psx_cdrom_advance_sector(&stream_cdrom));
         assert(stream_cdrom.xa_pcm_count == 0u);
+        assert(stream_cdrom.data_count == 0u);
         assert(!stream_cdrom.xa_decoder_format_valid);
         assert(stream_cdrom.xa_dropped_sectors == 1u);
         assert(psx_cdrom_advance_sector(&stream_cdrom));
