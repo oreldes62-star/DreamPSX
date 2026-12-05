@@ -168,6 +168,35 @@ int main(void)
     }
     psx_machine_reset(&machine);
 
+    /* 37.8 kHz XA deadlines are twice as frequent: one frame every
+       448 PS1 system cycles, independent of scheduler chunking. */
+    {
+        int16_t left[2] = {0, 0};
+        int16_t right[2] = {0, 0};
+        size_t frames = 0u;
+        uint16_t rate = 0u;
+        machine.cdrom.xa_audio_clock_rate_hz = 37800u;
+        machine.cdrom.xa_pcm_sample_rate = 37800u;
+        machine.cdrom.xa_pcm_count = 2u;
+        machine.cdrom.xa_pcm_left[0] = 789;
+        machine.cdrom.xa_pcm_right[0] = -789;
+        machine.cdrom.xa_pcm_left[1] = 987;
+        machine.cdrom.xa_pcm_right[1] = -987;
+        assert(psx_machine_advance_system_cycles(&machine, 447u));
+        assert(machine.cdrom.xa_audio_due_frames == 0u);
+        assert(psx_machine_advance_system_cycles(&machine, 1u));
+        assert(machine.cdrom.xa_audio_due_frames == 1u);
+        assert(psx_machine_advance_system_cycles(&machine, 448u));
+        assert(machine.cdrom.xa_audio_due_frames == 2u);
+        assert(psx_cdrom_read_xa_audio_timed(
+            &machine.cdrom, left, right, 2u, &frames, &rate));
+        assert(frames == 2u && rate == 37800u);
+        assert(left[0] == 789 && right[0] == -789);
+        assert(left[1] == 987 && right[1] == -987);
+        assert(machine.cdrom.xa_pcm_count == 0u);
+    }
+    psx_machine_reset(&machine);
+
     /* DMA IRQ source 3 is delivered through the machine's IRQ controller
      * into the R3000A external-interrupt exception path. */
     {
