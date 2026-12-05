@@ -84,6 +84,8 @@ static bool queue_xa_sector(PsxCdrom *cdrom)
     if (!psx_cdrom_get_xa_audio_format(cdrom, &format)) return false;
     if (cdrom->xa_pcm_count >= PSX_CDROM_XA_PCM_QUEUE_FRAMES) {
         ++cdrom->xa_dropped_sectors;
+        /* A skipped sector breaks ADPCM predictor continuity. */
+        cdrom->xa_decoder_format_valid = false;
         return true;
     }
 
@@ -96,6 +98,8 @@ static bool queue_xa_sector(PsxCdrom *cdrom)
         (cdrom->xa_pcm_count != 0u &&
          cdrom->xa_pcm_sample_rate != format.sample_rate_hz)) {
         ++cdrom->xa_dropped_sectors;
+        /* Resume with fresh predictors after this discontinuity. */
+        cdrom->xa_decoder_format_valid = false;
         return true;
     }
 
