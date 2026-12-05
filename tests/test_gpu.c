@@ -1741,6 +1741,27 @@ int main(void)
     assert(psx_gpu_vram_read(&gpu, 44u, 44u, &pixel));
     assert(pixel == 0x4664u);
 
+    /* Gouraud-textured triangles share the same zero-area rejection. */
+    vram[52u * PSX_GPU_VRAM_WIDTH + 52u] = 0x5775u;
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x34ffffffu));
+    assert(psx_gpu_gp0_enqueue(&gpu, 52u | (52u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x00ffffffu));
+    assert(psx_gpu_gp0_enqueue(&gpu, 52u | (52u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x01000000u | 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0x00ffffffu));
+    assert(psx_gpu_gp0_enqueue(&gpu, 58u | (52u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 9u, &serviced));
+        assert(serviced == 9u);
+        assert(!gpu.gp0_textured_triangle_busy);
+        assert(gpu.gp0_busy_cycles_x100 == 0u);
+    }
+    assert(psx_gpu_vram_read(&gpu, 52u, 52u, &pixel));
+    assert(pixel == 0x5775u);
+
     /* A textured triangle can overwrite the VRAM texel it just sampled.
      * FIFO execution must keep the sampled cache snapshot until GP0(01h). */
     assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
