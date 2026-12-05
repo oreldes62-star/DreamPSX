@@ -2,6 +2,18 @@
 
 #include <string.h>
 
+static bool read_source(const PsxDiscImage *disc, size_t offset,
+                        void *destination, size_t length)
+{
+    if (offset > disc->source_size || length > disc->source_size - offset)
+        return false;
+    if (disc->read_at)
+        return disc->read_at(disc->read_context, offset, destination, length);
+    if (!disc->source) return false;
+    memcpy(destination, disc->source + offset, length);
+    return true;
+}
+
 static bool equal_ci(const char *a, const char *b)
 {
     while (*a && *b) {
@@ -64,9 +76,10 @@ static bool parse_track_mode(char *p, PsxDiscTrackMode *mode,
     return true;
 }
 
-bool psx_disc_mount_cue(PsxDiscImage *disc, const char *cue_text,
-                        size_t cue_size, const uint8_t *bin_data,
-                        size_t bin_size)
+static bool mount_cue_common(PsxDiscImage *disc, const char *cue_text,
+                             size_t cue_size, const uint8_t *bin_data,
+                             size_t bin_size, PsxDiscReadAt read_at,
+                             void *read_context)
 {
     size_t position = 0u, index_frames = 0u;
     uint16_t sector_size = 0u, data_offset = 0u;
@@ -74,7 +87,8 @@ bool psx_disc_mount_cue(PsxDiscImage *disc, const char *cue_text,
     bool file_seen = false, track_seen = false, index_seen = false;
     if (!disc) return false;
     memset(disc, 0, sizeof(*disc));
-    if (!cue_text || cue_size == 0u || !bin_data || bin_size == 0u)
+    if (!cue_text || cue_size == 0u || (!bin_data && !read_at) ||
+        bin_size == 0u)
         return false;
 
     while (position < cue_size) {
@@ -143,7 +157,25 @@ bool psx_disc_mount_cue(PsxDiscImage *disc, const char *cue_text,
     disc->user_data_offset = data_offset;
     disc->mode = mode;
     disc->mounted = true;
+    disc->read_at = read_at;
+    disc->read_context = read_context;
     return true;
+}
+
+bool psx_disc_mount_cue(PsxDiscImage *disc, const char *cue_text,
+                        size_t cue_size, const uint8_t *bin_data,
+                        size_t bin_size)
+{
+    return mount_cue_common(disc, cue_text, cue_size, bin_data, bin_size,
+                            NULL, NULL);
+}
+
+bool psx_disc_mount_cue_reader(PsxDiscImage *disc, const char *cue_text,
+                               size_t cue_size, size_t source_size,
+                               PsxDiscReadAt read_at, void *read_context)
+{
+    return mount_cue_common(disc, cue_text, cue_size, NULL, source_size,
+                            read_at, read_context);
 }
 
 void psx_disc_unmount(PsxDiscImage *disc)
@@ -156,7 +188,7 @@ bool psx_disc_read_sector(const PsxDiscImage *disc, size_t lba,
 {
     size_t source_sector, offset;
     const uint8_t *sector;
-    if (!disc || !disc->mounted || !destination || !disc->source ||
+    if (!disc || !disc->mounted || !destination || (!disc->source && !disc->read_at) ||
         lba >= disc->sector_count ||
         disc->first_sector > SIZE_MAX - lba)
         return false;
@@ -198,12 +230,15 @@ bool psx_disc_read_sector(const PsxDiscImage *disc, size_t lba,
     if (offset > disc->source_size ||
         disc->source_size - offset < disc->source_sector_size)
         return false;
-    sector = disc->source + offset;
-
-    if (disc->mode == PSX_DISC_MODE1_2048) {
-        memcpy(destination, sector, PSX_DISC_SECTOR_DATA_SIZE);
-        return true;
-    }
+    {
+        uint8_t sector_buffer[2352];
+        if (!read_source(disc, offset, sector_buffer,
+                         disc->source_sector_size)) return false;
+        sector = sector_buffer;
+        if (disc->mode == PSX_DISC_MODE1_2048) {
+            memcpy(destination, sector, PSX_DISC_SECTOR_DATA_SIZE);
+            return true;
+        }
     if (sector[0] != 0x00u || sector[11] != 0x00u ||
         sector[1] != 0xffu || sector[10] != 0xffu)
         return false;
@@ -217,10 +252,10 @@ bool psx_disc_read_sector(const PsxDiscImage *disc, size_t lba,
             (sector[18] & 0x20u) != 0u)
             return false; /* XA Form 2 does not contain 2048 user bytes. */
     }
-    memcpy(destination, sector + disc->user_data_offset,
-           PSX_DISC_SECTOR_DATA_SIZE);
-    return true;
-}
+        memcpy(destination, sector + disc->user_data_offset,
+               PSX_DISC_SECTOR_DATA_SIZE);
+        return true;
+    }
 
 
 bool psx_disc_read_sector_form2_ex(
@@ -231,7 +266,7 @@ bool psx_disc_read_sector_form2_ex(
     size_t source_sector, offset;
     const uint8_t *sector;
 
-    if (!disc || !disc->mounted || !destination || !disc->source ||
+    if (!disc || !disc->mounted || !destination || (!disc->source && !disc->read_at) ||
         disc->mode != PSX_DISC_MODE2_2352 ||
         disc->source_sector_size != 2352u ||
         disc->user_data_offset != 24u ||
@@ -250,7 +285,10 @@ bool psx_disc_read_sector_form2_ex(
     if (offset > disc->source_size ||
         disc->source_size - offset < 2352u)
         return false;
-    sector = disc->source + offset;
+    {
+    uint8_t sector_buffer[2352];
+    if (!read_source(disc, offset, sector_buffer, 2352u)) return false;
+    sector = sector_buffer;
 
     if (sector[0] != 0x00u || sector[11] != 0x00u ||
         sector[1] != 0xffu || sector[10] != 0xffu)
@@ -270,6 +308,7 @@ bool psx_disc_read_sector_form2_ex(
         subheader->coding = sector[19];
     }
     return true;
+    }
 }
 
 bool psx_disc_read_sector_form2(
