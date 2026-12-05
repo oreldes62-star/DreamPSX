@@ -95,7 +95,16 @@ int main(void)
             raw[18] = 0x64u;
             raw[19] = 0x04u;
             memcpy(raw + 20u, raw + 16u, 4u);
-            raw[24u + 16u] = 0x71u;
+            /* Give every XA group a non-zero ADPCM history so that a
+               discontinuity is observable in the first resumed PCM sample. */
+            for (unsigned group = 0u; group < PSX_XA_ADPCM_SECTOR_GROUPS;
+                 ++group) {
+                uint8_t *sound = raw + 24u +
+                    group * PSX_XA_ADPCM_GROUP_SIZE;
+                for (unsigned unit = 0u; unit < 8u; ++unit)
+                    sound[4u + unit] = 0x10u;
+                memset(sound + 16u, 0x11u, PSX_XA_ADPCM_GROUP_SIZE - 16u);
+            }
         }
         /* Sector four belongs to another XA channel and is filtered out. */
         wrap_stream[4u * 2352u + 17u] = 3u;
@@ -144,6 +153,10 @@ int main(void)
         assert(xa_cdrom.xa_dropped_sectors == 1u);
         assert(xa_cdrom.xa_pcm_count == 4032u);
         assert(xa_cdrom.xa_decoder_format_valid);
+        assert(psx_cdrom_read_xa_audio(&xa_cdrom, samples_l, samples_r,
+                                       1u, &frames, &rate));
+        assert(frames == 1u && rate == 18900u);
+        assert(samples_l[0] == 4096 && samples_r[0] == 4096);
         psx_cdrom_unmount(&xa_cdrom);
     }
 
