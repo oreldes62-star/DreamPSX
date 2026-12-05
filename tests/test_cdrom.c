@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "dreampsx/cdrom.h"
+#include "dreampsx/xa_adpcm.h"
 
 static void select_bank(PsxCdrom *cdrom, uint8_t bank)
 {
@@ -173,6 +174,11 @@ int main(void)
         int16_t right[PSX_CDROM_XA_PCM_QUEUE_FRAMES];
         size_t frames = 0u;
         uint16_t rate = 0u;
+        PsxXaAdpcmState fresh_state[2];
+        PsxDiscXaAudioFormat fresh_format;
+        static int16_t fresh_left[PSX_XA_ADPCM_MAX_SECTOR_SAMPLES];
+        static int16_t fresh_right[PSX_XA_ADPCM_MAX_SECTOR_SAMPLES];
+        size_t fresh_frames = 0u;
 
         assert(psx_cdrom_init(&stream_cdrom));
         for (unsigned sector = 0u; sector < 4u; ++sector) {
@@ -211,6 +217,24 @@ int main(void)
         assert(psx_cdrom_advance_sector(&stream_cdrom));
         assert(stream_cdrom.xa_pcm_count == 8064u);
         assert(stream_cdrom.xa_decoder_channel == 3u);
+        /* With filtering disabled, a channel switch must still start a new
+           predictor history, matching a decode from a clean state. */
+        assert(psx_cdrom_get_xa_audio_format(&stream_cdrom, &fresh_format));
+        psx_xa_adpcm_reset(&fresh_state[0]);
+        psx_xa_adpcm_reset(&fresh_state[1]);
+        assert(psx_xa_adpcm_decode_sector(
+            stream + 2352u + 24u, PSX_XA_ADPCM_SECTOR_PAYLOAD_SIZE,
+            &fresh_format, fresh_state, fresh_left, fresh_right,
+            PSX_XA_ADPCM_MAX_SECTOR_SAMPLES, &fresh_frames));
+        assert(fresh_frames == PSX_XA_ADPCM_MAX_SECTOR_SAMPLES);
+        assert(stream_cdrom.xa_decoder_state[0].history_1 ==
+               fresh_state[0].history_1);
+        assert(stream_cdrom.xa_decoder_state[0].history_2 ==
+               fresh_state[0].history_2);
+        assert(stream_cdrom.xa_decoder_state[1].history_1 ==
+               fresh_state[1].history_1);
+        assert(stream_cdrom.xa_decoder_state[1].history_2 ==
+               fresh_state[1].history_2);
         assert(psx_cdrom_read_xa_audio(&stream_cdrom, left, right,
                                        4032u, &frames, &rate));
         assert(frames == 4032u && rate == 18900u);
