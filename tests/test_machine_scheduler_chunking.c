@@ -322,6 +322,63 @@ static void test_machine_xa_final_sample_rate(void)
     test_machine_destroy(&test);
 }
 
+static void test_machine_xa_sample_rate_transition(void)
+{
+    TestMachine test;
+    int16_t output[6u];
+    size_t queued = 0u;
+
+    test_machine_create(&test);
+    assert(psx_spu_write16(&test.machine.spu,
+        PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+    assert(psx_spu_write16(&test.machine.spu,
+        PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
+    assert(psx_spu_write16(&test.machine.spu,
+        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x0080u));
+    assert(psx_spu_write16(&test.machine.spu,
+        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x0080u));
+
+    /* Consume an 18.9 kHz pair until the resampler requests another source
+     * frame. The next sector then changes to 37.8 kHz. */
+    test.machine.cdrom.xa_pcm_sample_rate = 18900u;
+    test.machine.cdrom.xa_audio_clock_rate_hz = 18900u;
+    test.machine.cdrom.xa_pcm_count = 2u;
+    test.machine.cdrom.xa_audio_due_frames = 2u;
+    test.machine.cdrom.xa_pcm_left[0] = 10000;
+    test.machine.cdrom.xa_pcm_right[0] = -10000;
+    test.machine.cdrom.xa_pcm_left[1] = 12000;
+    test.machine.cdrom.xa_pcm_right[1] = -12000;
+
+    assert(psx_machine_render_audio(&test.machine, 3u, &queued));
+    assert(queued == 3u);
+    assert(test.machine.cdrom.xa_pcm_count == 0u);
+    assert(test.machine.xa_resampler.input_rate_hz == 18900u);
+    assert(test.machine.xa_resampler.have_previous);
+    assert(!test.machine.xa_resampler.have_next);
+
+    /* A rate transition must discard the old interpolation endpoint. The
+     * first output at the new rate must start from the new sector's sample. */
+    test.machine.cdrom.xa_pcm_sample_rate = 37800u;
+    test.machine.cdrom.xa_audio_clock_rate_hz = 37800u;
+    test.machine.cdrom.xa_pcm_count = 2u;
+    test.machine.cdrom.xa_audio_due_frames = 2u;
+    test.machine.cdrom.xa_pcm_left[0] = -8000;
+    test.machine.cdrom.xa_pcm_right[0] = 8000;
+    test.machine.cdrom.xa_pcm_left[1] = 8000;
+    test.machine.cdrom.xa_pcm_right[1] = -8000;
+
+    assert(psx_machine_render_audio(&test.machine, 1u, &queued));
+    assert(queued == 1u);
+    assert(test.machine.xa_resampler.input_rate_hz == 37800u);
+    assert(test.machine.xa_resampler.have_previous);
+    assert(test.machine.xa_resampler.have_next);
+    assert(psx_machine_read_audio(&test.machine, output, 3u) == 3u);
+    assert(output[4] < -7500);
+    assert(output[5] > 7500);
+
+    test_machine_destroy(&test);
+}
+
 static void test_machine_cdrom_pause_chunking(void)
 {
     TestMachine whole;
