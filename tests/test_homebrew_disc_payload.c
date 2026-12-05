@@ -91,7 +91,7 @@ int main(int argc, char **argv)
     assert(psx_gpu_vram_read(&machine.gpu, 40u, 40u, &pixel));
     if (pixel != 0x001fu)
         fprintf(stderr, "homebrew pixel at 40,40 = 0x%04x, PC=0x%08x, GPU status=0x%08x\\n",
-                pixel, machine.cpu.pc, psx_gpu_status(&machine.gpu));
+                pixel, machine.cpu.pc, machine.gpu.status);
     assert(pixel == 0x001fu);
 
     free(cue);
