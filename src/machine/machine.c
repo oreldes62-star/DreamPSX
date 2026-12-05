@@ -142,9 +142,7 @@ void psx_machine_reset(PsxMachine *machine)
     machine->gpu_scanline_cycle_phase = 0u;
     machine->cdrom_sector_cycle_phase = 0u;
     machine->spu_audio_cycle_phase = 0u;
-    machine->xa_audio_sample_left = 0;
-    machine->xa_audio_sample_right = 0;
-    machine->xa_audio_sample_valid = false;
+    psx_xa_resampler_reset(&machine->xa_resampler);
     machine->elapsed_system_cycles = 0u;
     machine->cop0_status = 0u;
     machine->cop0_cause = 0u;
@@ -773,30 +771,28 @@ bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
             int16_t mixed_left = 0;
             int16_t mixed_right = 0;
 
-            /* Consume XA only when its PS1-clock deadline has elapsed.
-             * Holding the latest source sample gives a deterministic first
-             * 18.9/37.8 kHz -> 44.1 kHz conversion without floating point.
+            /* Pull only the source samples needed by the interpolation
+             * window. The rational phase accumulator converts either XA
+             * rate to 44.1 kHz without floating-point drift.
              */
-            if (!psx_cdrom_read_xa_audio_timed(
-                    &machine->cdrom, &xa_left, &xa_right, 1u,
-                    &xa_frames_read, &xa_sample_rate))
-                return false;
-            if (xa_frames_read != 0u) {
-                machine->xa_audio_sample_left = xa_left;
-                machine->xa_audio_sample_right = xa_right;
-                machine->xa_audio_sample_valid = true;
-            } else if (machine->cdrom.xa_pcm_count == 0u &&
-                       machine->cdrom.xa_audio_due_frames == 0u) {
-                machine->xa_audio_sample_left = 0;
-                machine->xa_audio_sample_right = 0;
-                machine->xa_audio_sample_valid = false;
+            while (psx_xa_resampler_needs_input(&machine->xa_resampler)) {
+                if (!psx_cdrom_read_xa_audio_timed(
+                        &machine->cdrom, &xa_left, &xa_right, 1u,
+                        &xa_frames_read, &xa_sample_rate))
+                    return false;
+                if (xa_frames_read == 0u) break;
+                if (machine->xa_resampler.input_rate_hz != xa_sample_rate &&
+                    !psx_xa_resampler_init(&machine->xa_resampler,
+                                           xa_sample_rate))
+                    return false;
+                if (!psx_xa_resampler_push(&machine->xa_resampler,
+                                           xa_left, xa_right))
+                    return false;
             }
-            (void)xa_sample_rate;
-
-            if (machine->xa_audio_sample_valid &&
+            if (psx_xa_resampler_read(&machine->xa_resampler,
+                                      &mixed_left, &mixed_right) &&
                 !psx_spu_push_cd_audio_sample(
-                    &machine->spu, machine->xa_audio_sample_left,
-                    machine->xa_audio_sample_right))
+                    &machine->spu, mixed_left, mixed_right))
                 return false;
             /* A false return means a valid silent frame, not an error. */
             (void)psx_spu_mix_sample(&machine->spu, &mixed_left,
