@@ -1752,12 +1752,14 @@ int main(void)
     assert(psx_gpu_gp0_enqueue(&gpu, 0x00ffffffu));
     assert(psx_gpu_gp0_enqueue(&gpu, 58u | (52u << 16u)));
     assert(psx_gpu_gp0_enqueue(&gpu, 1u | (1u << 8u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0xe6000001u)); /* Following state command. */
     {
         size_t serviced = 0u;
-        assert(psx_gpu_gp0_service(&gpu, 9u, &serviced));
-        assert(serviced == 9u);
+        assert(psx_gpu_gp0_service(&gpu, 10u, &serviced));
+        assert(serviced == 10u);
         assert(!gpu.gp0_textured_triangle_busy);
         assert(gpu.gp0_busy_cycles_x100 == 0u);
+        assert(gpu.force_mask_bit);
     }
     assert(psx_gpu_vram_read(&gpu, 52u, 52u, &pixel));
     assert(pixel == 0x5775u);
