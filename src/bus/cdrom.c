@@ -196,6 +196,9 @@ static bool load_current_sector(PsxCdrom *cdrom)
         bool filter_enabled = (cdrom->mode & 0x08u) != 0u;
         bool filter_match = psx_cdrom_xa_sector_matches_filter(cdrom);
         if (filter_enabled && !filter_match) {
+            /* A filtered-out XA sector is a gap in the selected stream.
+               Do not carry ADPCM predictors across it. */
+            cdrom->xa_decoder_format_valid = false;
             cdrom->data_count = 0u;
         } else if ((cdrom->mode & 0x40u) != 0u) {
             if (queue_xa_sector(cdrom)) cdrom->data_count = 0u;
