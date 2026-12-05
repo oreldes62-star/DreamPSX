@@ -246,6 +246,52 @@ static void test_machine_xa_resampler_machine_path(void)
     test_machine_destroy(&test);
 }
 
+static void test_machine_xa_underrun_recovery(void)
+{
+    TestMachine test;
+    int16_t output[2u];
+    size_t queued = 0u;
+
+    test_machine_create(&test);
+    assert(psx_spu_write16(&test.machine.spu,
+        PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+    assert(psx_spu_write16(&test.machine.spu,
+        PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
+    assert(psx_spu_write16(&test.machine.spu,
+        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x0080u));
+    assert(psx_spu_write16(&test.machine.spu,
+        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x0080u));
+
+    test.machine.cdrom.xa_pcm_sample_rate = 18900u;
+    test.machine.cdrom.xa_audio_clock_rate_hz = 18900u;
+    test.machine.cdrom.xa_pcm_count = 1u;
+    test.machine.cdrom.xa_audio_due_frames = 1u;
+    test.machine.cdrom.xa_pcm_left[0] = 1200;
+    test.machine.cdrom.xa_pcm_right[0] = -1200;
+
+    /* A lone source sample cannot form an interpolation pair. An underrun
+     * must discard it rather than interpolate across the later silence. */
+    assert(psx_machine_render_audio(&test.machine, 1u, &queued));
+    assert(queued == 1u);
+    assert(!test.machine.xa_resampler.have_previous);
+    assert(test.machine.xa_resampler.input_rate_hz == 0u);
+    assert(psx_machine_read_audio(&test.machine, output, 1u) == 1u);
+    assert(output[0] == 0 && output[1] == 0);
+
+    test.machine.cdrom.xa_pcm_count = 2u;
+    test.machine.cdrom.xa_audio_due_frames = 2u;
+    test.machine.cdrom.xa_pcm_left[0] = 2400;
+    test.machine.cdrom.xa_pcm_right[0] = -2400;
+    test.machine.cdrom.xa_pcm_left[1] = 4800;
+    test.machine.cdrom.xa_pcm_right[1] = -4800;
+    assert(psx_machine_render_audio(&test.machine, 1u, &queued));
+    assert(queued == 1u);
+    assert(psx_machine_read_audio(&test.machine, output, 1u) == 1u);
+    assert(output[0] == 2400 && output[1] == -2400);
+
+    test_machine_destroy(&test);
+}
+
 static void test_machine_xa_final_sample_rate(void)
 {
     TestMachine test;
@@ -474,6 +520,7 @@ int main(void)
     test_machine_destroy(&whole);
     test_machine_cdrom_pause_chunking();
     test_machine_xa_resampler_machine_path();
+    test_machine_xa_underrun_recovery();
     test_machine_xa_final_sample_rate();
     test_machine_xa_audio_clock_chunking();
     test_machine_gp0_fill_busy_chunking();
