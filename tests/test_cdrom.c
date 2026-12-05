@@ -201,7 +201,8 @@ int main(void)
         }
         /* Sector four is malformed; sector five changes to stereo 8-bit XA. */
         stream[3u * 2352u + 24u + 4u] = 0x1du;
-        stream[5u * 2352u + 19u] = 0x15u;
+        stream[4u * 2352u + 19u] = 0x15u;
+        stream[4u * 2352u + 23u] = 0x15u;
         assert(psx_cdrom_mount_cue(&stream_cdrom, stream_cue,
                                    sizeof(stream_cue) - 1u,
                                    stream, sizeof(stream)));
@@ -279,24 +280,19 @@ int main(void)
         assert(psx_cdrom_advance_sector(&stream_cdrom));
         assert(stream_cdrom.xa_decoder_file == 2u);
         assert(stream_cdrom.xa_decoder_channel == 2u);
-        assert(stream_cdrom.xa_pcm_count == 4032u);
-        assert(stream_cdrom.xa_decoder_format_valid);
-        assert(psx_cdrom_read_xa_audio(
-            &stream_cdrom, left, right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES,
-            &frames, &rate));
-        assert(frames == PSX_XA_ADPCM_MAX_SECTOR_SAMPLES && rate == 0u);
-        assert(left[0] == 4096 && right[0] == 4096);
-        assert(psx_cdrom_advance_sector(&stream_cdrom));
-        assert(stream_cdrom.xa_decoder_file == 2u);
-        assert(stream_cdrom.xa_decoder_channel == 2u);
         assert(stream_cdrom.xa_pcm_count == 1008u);
+        assert(stream_cdrom.xa_decoder_format_valid);
         assert(psx_cdrom_get_xa_audio_format(&stream_cdrom, &fresh_format));
         assert(fresh_format.channels == 2u &&
                fresh_format.bits_per_sample == 8u);
+        assert(psx_cdrom_read_xa_audio(
+            &stream_cdrom, left, right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES,
+            &frames, &rate));
+        assert(frames == 1008u && rate == 0u);
         psx_xa_adpcm_reset(&fresh_state[0]);
         psx_xa_adpcm_reset(&fresh_state[1]);
         assert(psx_xa_adpcm_decode_sector(
-            stream + 5u * 2352u + 24u, PSX_XA_ADPCM_SECTOR_PAYLOAD_SIZE,
+            stream + 4u * 2352u + 24u, PSX_XA_ADPCM_SECTOR_PAYLOAD_SIZE,
             &fresh_format, fresh_state, fresh_left, fresh_right,
             PSX_XA_ADPCM_MAX_SECTOR_SAMPLES, &fresh_frames));
         assert(fresh_frames == 1008u);
