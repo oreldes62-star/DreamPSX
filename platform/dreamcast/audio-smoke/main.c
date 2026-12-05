@@ -1390,8 +1390,10 @@ int main(int argc, char **argv)
         /* 441 frames at 44.1 kHz correspond to a 10 ms production interval. */
         thd_sleep(10);
 
-        /* Poll Maple at 12.5 Hz to avoid moving the test square too quickly. */
-        if (++input_poll_ticks >= 8u) {
+        /* Games need responsive input: poll Maple every 10 ms while the PS1
+         * BIOS is running. Keep the slower cadence for the diagnostic cursor.
+         */
+        if (bios_loaded || ++input_poll_ticks >= 8u) {
             input_poll_ticks = 0u;
             if (bios_loaded) {
                 if (!update_ps1_controller_input(&controller)) {
