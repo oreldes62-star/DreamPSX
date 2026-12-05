@@ -22,6 +22,9 @@ static PsxDreamcastAudioStream audio_stream;
 static PsxKosAudioBackend audio_backend;
 static PsxDiscImage game_disc;
 static file_t game_bin_file = FILEHND_INVALID;
+static char game_cue_text[4096];
+static size_t game_cue_size;
+static size_t game_bin_size;
 
 static void write_le32(uint8_t *destination, uint32_t value)
 {
@@ -141,11 +144,10 @@ static bool cue_bin_filename(const char *cue, size_t cue_size,
     return false;
 }
 
-/* Mount GAME.CUE and its referenced root-level BIN for BIOS-driven boot.
- * The file handle and disc descriptor remain alive for the whole session. */
-static bool mount_psx_game_disc(void)
+/* Open the CUE and its referenced root-level BIN. Keep the BIN file
+ * handle alive because the disc reader performs random-access sector reads. */
+static bool open_psx_game_disc(void)
 {
-    static char cue_text[4096];
     char bin_name[128];
     char bin_path[160];
     file_t cue_file;
@@ -154,24 +156,25 @@ static bool mount_psx_game_disc(void)
 
     cue_file = fs_open("/cd/GAME.CUE", O_RDONLY);
     if (cue_file == FILEHND_INVALID) {
-        printf("DISC: /cd/GAME.CUE not found; BIOS will start without a game disc\n");
+        printf("DISC: /cd/GAME.CUE not found\n");
         return false;
     }
     cue_size = fs_total(cue_file);
-    if (cue_size <= 0 || (size_t)cue_size > sizeof(cue_text)) {
+    if (cue_size <= 0 || (size_t)cue_size > sizeof(game_cue_text)) {
         fs_close(cue_file);
         printf("DISC: GAME.CUE is empty or exceeds 4096 bytes\n");
         return false;
     }
     while (completed < (size_t)cue_size) {
-        const ssize_t count = fs_read(cue_file, cue_text + completed,
+        const ssize_t count = fs_read(cue_file, game_cue_text + completed,
                                       (size_t)cue_size - completed);
         if (count <= 0) break;
         completed += (size_t)count;
     }
     fs_close(cue_file);
     if (completed != (size_t)cue_size ||
-        !cue_bin_filename(cue_text, completed, bin_name, sizeof(bin_name))) {
+        !cue_bin_filename(game_cue_text, completed, bin_name,
+                          sizeof(bin_name))) {
         printf("DISC: invalid CUE or unsupported BIN path\n");
         return false;
     }
@@ -187,22 +190,70 @@ static bool mount_psx_game_disc(void)
         return false;
     }
     bin_size = fs_total(game_bin_file);
-    if (bin_size <= 0 ||
-        !psx_disc_mount_cue_reader(&game_disc, cue_text, completed,
-            (size_t)bin_size, read_game_bin_at, &game_bin_file) ||
+    if (bin_size <= 0) {
+        printf("DISC: referenced BIN file is empty or too large\n");
+        fs_close(game_bin_file);
+        game_bin_file = FILEHND_INVALID;
+        return false;
+    }
+    game_cue_size = completed;
+    game_bin_size = (size_t)bin_size;
+    printf("DISC: opened %s (%lu bytes), file-backed reads enabled\n",
+           bin_path, (unsigned long)game_bin_size);
+    return true;
+}
+
+static void close_psx_game_disc_file(void)
+{
+    if (game_bin_file != FILEHND_INVALID) {
+        fs_close(game_bin_file);
+        game_bin_file = FILEHND_INVALID;
+    }
+    game_cue_size = 0u;
+    game_bin_size = 0u;
+}
+
+/* With a BIOS present, mount the data track and let BIOS issue CD-ROM
+ * commands. The CUE/BIN remains backed by the open GD-ROM file handle. */
+static bool mount_psx_game_disc(void)
+{
+    if (!open_psx_game_disc()) return false;
+    if (!psx_disc_mount_cue_reader(&game_disc, game_cue_text, game_cue_size,
+            game_bin_size, read_game_bin_at, &game_bin_file) ||
         !psx_cdrom_mount_disc(&psx_machine.cdrom, &game_disc)) {
         printf("DISC: CUE/BIN mount failed; check track mode and file size\n");
         psx_disc_unmount(&game_disc);
-        fs_close(game_bin_file);
-        game_bin_file = FILEHND_INVALID;
+        close_psx_game_disc_file();
         return false;
     }
 
     psx_irq_set_line(&psx_machine.irq, 2u,
                      psx_cdrom_irq_output(&psx_machine.cdrom));
     psx_machine_refresh_interrupts(&psx_machine);
-    printf("DISC: mounted %s (%lu bytes), sector reads remain file-backed\n",
-           bin_path, (unsigned long)bin_size);
+    printf("DISC: mounted for BIOS CD-ROM access\n");
+    return true;
+}
+
+/* Without a BIOS, boot a homebrew PS-X EXE through SYSTEM.CNF. This gives
+ * the diagnostic CDI a legally redistributable end-to-end PS1 test program. */
+static bool boot_psx_program_from_disc(void)
+{
+    PsxBootConfig config;
+
+    psx_machine_reset(&psx_machine);
+    if (!open_psx_game_disc()) return false;
+    if (!psx_machine_boot_from_cue_reader(&psx_machine,
+            game_cue_text, game_cue_size, game_bin_size,
+            read_game_bin_at, &game_bin_file, &config)) {
+        printf("DISC: direct PS-X EXE boot failed\n");
+        close_psx_game_disc_file();
+        return false;
+    }
+    psx_irq_set_line(&psx_machine.irq, 2u,
+                     psx_cdrom_irq_output(&psx_machine.cdrom));
+    psx_machine_refresh_interrupts(&psx_machine);
+    printf("PS1: homebrew executable started at 0x%08lx (%s)\n",
+           (unsigned long)psx_machine.cpu.pc, config.boot_path);
     return true;
 }
 
@@ -1312,6 +1363,7 @@ int main(int argc, char **argv)
     maple_device_t *controller = NULL;
     size_t prefill_remaining = PSX_AUDIO_BUFFER_CAPACITY_FRAMES;
     bool bios_loaded = false;
+    bool ps1_program_loaded = false;
 
     (void)argc;
     (void)argv;
@@ -1455,13 +1507,18 @@ int main(int argc, char **argv)
         psx_machine_reset(&psx_machine);
         printf("BIOS: user BIOS loaded; starting at the PS1 reset vector\n");
         (void)mount_psx_game_disc();
+        ps1_program_loaded = true;
     } else {
-        printf("BIOS: no usable /cd/PSXBIOS.BIN found; staying in diagnostic mode\n");
-        if (!prepare_spu_audio_demo()) {
-            printf("ERROR: PS1 SPU voice setup failed\n");
-            return 1;
+        printf("BIOS: no usable /cd/PSXBIOS.BIN found\n");
+        ps1_program_loaded = boot_psx_program_from_disc();
+        if (!ps1_program_loaded) {
+            printf("DISC: no bootable PS-X EXE found; staying in diagnostic mode\n");
+            if (!prepare_spu_audio_demo()) {
+                printf("ERROR: PS1 SPU voice setup failed\n");
+                return 1;
+            }
+            printf("SPU: looping ADPCM voice keyed on\n");
         }
-        printf("SPU: looping ADPCM voice keyed on\n");
     }
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
@@ -1497,7 +1554,7 @@ int main(int argc, char **argv)
         printf("INPUT: no Dreamcast controller detected; video demo remains static\n");
 
     for (;;) {
-        if (bios_loaded) {
+        if (ps1_program_loaded) {
             /* Execute the emulated R3000A rather than merely advancing devices.
              * The first pass is cycle-budgeted; CD image streaming and more
              * detailed instruction timing remain future integration work.
@@ -1519,7 +1576,7 @@ int main(int argc, char **argv)
             return 1;
         }
 
-        if (bios_loaded && !present_gpu_display_frame()) {
+        if (ps1_program_loaded && !present_gpu_display_frame()) {
             printf("ERROR: PS1 GPU framebuffer presentation failed\\n");
             psx_kos_audio_backend_stop(&audio_backend);
             return 1;
@@ -1537,9 +1594,9 @@ int main(int argc, char **argv)
         /* Games need responsive input: poll Maple every 10 ms while the PS1
          * BIOS is running. Keep the slower cadence for the diagnostic cursor.
          */
-        if (bios_loaded || ++input_poll_ticks >= 8u) {
+        if (ps1_program_loaded || ++input_poll_ticks >= 8u) {
             input_poll_ticks = 0u;
-            if (bios_loaded) {
+            if (ps1_program_loaded) {
                 if (!update_ps1_controller_input(&controller)) {
                     printf("ERROR: PS1 controller input update failed\n");
                     psx_kos_audio_backend_stop(&audio_backend);
