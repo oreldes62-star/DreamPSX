@@ -1525,12 +1525,14 @@ int main(int argc, char **argv)
         ps1_program_loaded = boot_psx_program_from_disc();
         if (!ps1_program_loaded) {
             printf("DISC: no bootable PS-X EXE found; staying in diagnostic mode\n");
-            if (!prepare_spu_audio_demo()) {
-                printf("ERROR: PS1 SPU voice setup failed\n");
-                return 1;
-            }
-            printf("SPU: looping ADPCM voice keyed on\n");
         }
+        /* Keep the AICA bridge audible while the BIOS-less homebrew program
+         * runs, using a real looping voice in the emulated PS1 SPU. */
+        if (!prepare_spu_audio_demo()) {
+            printf("ERROR: PS1 SPU voice setup failed\n");
+            return 1;
+        }
+        printf("SPU: looping ADPCM diagnostic voice keyed on\n");
     }
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
