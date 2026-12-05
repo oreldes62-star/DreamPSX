@@ -1006,6 +1006,35 @@ static void set_neutral_dualshock_input(void)
                               0x80u, 0x80u, 0x80u, 0x80u);
 }
 
+/* BIOS execution uses Maple input without drawing the diagnostic
+ * cursor over the game's framebuffer.
+ */
+static bool update_ps1_controller_input(maple_device_t **controller)
+{
+    cont_state_t *state;
+    if (!controller) return false;
+    if (!*controller)
+        *controller = maple_enum_type(0u, MAPLE_FUNC_CONTROLLER);
+    if (!*controller) {
+        set_neutral_dualshock_input();
+        return true;
+    }
+    state = (cont_state_t *)maple_dev_status(*controller);
+    if (!state) {
+        *controller = NULL;
+        set_neutral_dualshock_input();
+        return true;
+    }
+
+    psx_sio0_set_buttons(&psx_machine.sio,
+                         map_dreamcast_controller(state));
+    psx_sio0_set_analog_state(&psx_machine.sio, true,
+                              0x80u, 0x80u,
+                              map_dreamcast_axis(state->joyx),
+                              map_dreamcast_axis(state->joyy));
+    return true;
+}
+
 static bool update_demo_controller(maple_device_t **controller,
                                    unsigned *cursor_x, unsigned *cursor_y)
 {
@@ -1364,8 +1393,14 @@ int main(int argc, char **argv)
         /* Poll Maple at 12.5 Hz to avoid moving the test square too quickly. */
         if (++input_poll_ticks >= 8u) {
             input_poll_ticks = 0u;
-            if (!update_demo_controller(&controller, &demo_cursor_x,
-                                        &demo_cursor_y)) {
+            if (bios_loaded) {
+                if (!update_ps1_controller_input(&controller)) {
+                    printf("ERROR: PS1 controller input update failed\n");
+                    psx_kos_audio_backend_stop(&audio_backend);
+                    return 1;
+                }
+            } else if (!update_demo_controller(&controller, &demo_cursor_x,
+                                               &demo_cursor_y)) {
                 printf("ERROR: controller-driven GPU display update failed\n");
                 psx_kos_audio_backend_stop(&audio_backend);
                 return 1;
