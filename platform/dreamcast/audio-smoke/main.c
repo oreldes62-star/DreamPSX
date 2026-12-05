@@ -256,7 +256,7 @@ static bool boot_psx_program_from_disc(void)
         !psx_gpu_gp1_write(&psx_machine.gpu, 0x07040010u) ||
         !psx_gpu_gp1_write(&psx_machine.gpu, 0x08000001u) ||
         !psx_gpu_gp1_write(&psx_machine.gpu, 0x03000000u)) {
-        printf("GPU: homebrew display initialization failed\\n");
+        printf("GPU: homebrew display initialization failed\n");
         psx_cdrom_unmount(&psx_machine.cdrom);
         close_psx_game_disc_file();
         return false;
