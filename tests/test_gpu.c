@@ -1345,13 +1345,18 @@ int main(void)
     assert(psx_gpu_gp0_enqueue(&gpu, 10u | (10u << 16u)));
     assert(psx_gpu_gp0_enqueue(&gpu, 14u | (10u << 16u)));
     assert(psx_gpu_gp0_enqueue(&gpu, 10u | (14u << 16u)));
+    assert(psx_gpu_gp0_enqueue(&gpu, 0xe6000001u)); /* Must wait for draw completion. */
     {
         size_t serviced = 0u;
-        assert(psx_gpu_gp0_service(&gpu, 4u, &serviced));
+        assert(psx_gpu_gp0_service(&gpu, 5u, &serviced));
         assert(serviced == 4u);
         assert(gpu.gp0_triangle_busy);
         assert(gpu.gp0_busy_cycles_x100 == 8306u);
-        assert(psx_gpu_gp0_pending(&gpu) == 0u);
+        assert(psx_gpu_gp0_pending(&gpu) == 1u);
+        assert(!gpu.force_mask_bit);
+        assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
+        assert(serviced == 0u);
+        assert(!gpu.force_mask_bit);
     }
     assert(psx_gpu_vram_read(&gpu, 10u, 10u, &pixel));
     assert(pixel == 0x5555u);
@@ -1359,6 +1364,12 @@ int main(void)
     assert(gpu.gp0_triangle_busy);
     assert(psx_gpu_advance_cycles_x100(&gpu, 1u));
     assert(!gpu.gp0_triangle_busy);
+    {
+        size_t serviced = 0u;
+        assert(psx_gpu_gp0_service(&gpu, 1u, &serviced));
+        assert(serviced == 1u);
+        assert(gpu.force_mask_bit);
+    }
     assert(psx_gpu_vram_read(&gpu, 10u, 10u, &pixel));
     assert(pixel == 0x001fu);
     assert(psx_gpu_vram_read(&gpu, 12u, 10u, &pixel));
