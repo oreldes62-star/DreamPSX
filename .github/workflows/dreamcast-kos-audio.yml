@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "platform/dreamcast/**"
+      - "tools/create_homebrew_disc.py"
       - "src/**"
       - "include/dreampsx/**"
       - ".github/workflows/dreamcast-kos-audio.yml"
@@ -12,6 +13,7 @@ on:
     branches: [main]
     paths:
       - "platform/dreamcast/**"
+      - "tools/create_homebrew_disc.py"
       - "src/audio/**"
       - "include/dreampsx/**"
       - ".github/workflows/dreamcast-kos-audio.yml"
@@ -69,10 +71,14 @@ jobs:
           meson setup /tmp/mkdcdisc/builddir /tmp/mkdcdisc
           meson compile -C /tmp/mkdcdisc/builddir
 
+      - name: Generate redistributable PS1 homebrew disc payload
+        run: python3 tools/create_homebrew_disc.py platform/dreamcast/audio-smoke/disc-root
+
       - name: Package bootable Dreamcast diagnostic CDI
         run: |
           /tmp/mkdcdisc/builddir/mkdcdisc \
             -e platform/dreamcast/audio-smoke/dreampsx-audio-smoke.elf \
+            -D platform/dreamcast/audio-smoke/disc-root \
             -n "DreamPSX Diagnostic" \
             -N \
             -o platform/dreamcast/audio-smoke/dreampsx-diagnostic.cdi
