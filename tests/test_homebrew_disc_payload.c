@@ -62,6 +62,7 @@ int main(int argc, char **argv)
     ImageReader image;
     PsxBootConfig config;
     uint16_t pixel = 0u;
+    uint32_t first_instruction = 0u;
 
     assert(argc == 2);
     assert(snprintf(cue_path, sizeof(cue_path), "%s/GAME.CUE", argv[1]) <
@@ -81,11 +82,16 @@ int main(int argc, char **argv)
     assert(machine.cdrom.disc.mode == PSX_DISC_MODE1_2048);
     assert(machine.cdrom.disc.source == NULL);
     assert(machine.cpu.pc == 0x80010000u);
+    assert(psx_memory_read32(&machine.memory, 0x10000u, &first_instruction));
+    assert(first_instruction == 0x3c081f80u);
 
     /* Execute the generated PS-X EXE's GP0 fill command sequence. */
     for (unsigned step = 0u; step < 32u; ++step)
         assert(psx_machine_step(&machine));
     assert(psx_gpu_vram_read(&machine.gpu, 40u, 40u, &pixel));
+    if (pixel != 0x001fu)
+        fprintf(stderr, "homebrew pixel at 40,40 = 0x%04x, PC=0x%08x, GPU status=0x%08x\\n",
+                pixel, machine.cpu.pc, psx_gpu_status(&machine.gpu));
     assert(pixel == 0x001fu);
 
     free(cue);
