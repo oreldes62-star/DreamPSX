@@ -164,7 +164,7 @@ int main(void)
        start a fresh ADPCM predictor stream. */
     {
         PsxCdrom stream_cdrom;
-        static uint8_t stream[2u * 2352u];
+        static uint8_t stream[3u * 2352u];
         static const char stream_cue[] =
             "FILE \"stream.bin\" BINARY\n"
             "TRACK 01 MODE2/2352\n"
@@ -175,7 +175,7 @@ int main(void)
         uint16_t rate = 0u;
 
         assert(psx_cdrom_init(&stream_cdrom));
-        for (unsigned sector = 0u; sector < 2u; ++sector) {
+        for (unsigned sector = 0u; sector < 3u; ++sector) {
             uint8_t *raw = stream + sector * 2352u;
             for (i = 1u; i <= 10u; ++i) raw[i] = 0xffu;
             raw[15] = 2u;
@@ -209,6 +209,13 @@ int main(void)
         assert(psx_cdrom_advance_sector(&stream_cdrom));
         assert(stream_cdrom.xa_pcm_count == 8064u);
         assert(stream_cdrom.xa_decoder_channel == 3u);
+        assert(psx_cdrom_read_xa_audio(&stream_cdrom, left, right,
+                                       4032u, &frames, &rate));
+        assert(frames == 4032u && rate == 18900u);
+        assert(psx_cdrom_advance_sector(&stream_cdrom));
+        assert(stream_cdrom.xa_decoder_file == 2u);
+        assert(stream_cdrom.xa_decoder_channel == 2u);
+        assert(stream_cdrom.xa_pcm_count == 8064u);
         assert(psx_cdrom_read_xa_audio(&stream_cdrom, left, right,
                                        4032u, &frames, &rate));
         assert(frames == 4032u && rate == 18900u);
