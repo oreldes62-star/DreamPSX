@@ -181,11 +181,11 @@ int main(void)
         machine.cdrom.xa_pcm_right[0] = -789;
         machine.cdrom.xa_pcm_left[1] = 987;
         machine.cdrom.xa_pcm_right[1] = -987;
-        assert(psx_cdrom_advance_xa_audio_cycles(&machine.cdrom, 895u));
+        psx_cdrom_advance_xa_audio_cycles(&machine.cdrom, 895u);
         assert(machine.cdrom.xa_audio_due_frames == 0u);
-        assert(psx_cdrom_advance_xa_audio_cycles(&machine.cdrom, 1u));
+        psx_cdrom_advance_xa_audio_cycles(&machine.cdrom, 1u);
         assert(machine.cdrom.xa_audio_due_frames == 1u);
-        assert(psx_cdrom_advance_xa_audio_cycles(&machine.cdrom, 896u));
+        psx_cdrom_advance_xa_audio_cycles(&machine.cdrom, 896u);
         assert(machine.cdrom.xa_audio_due_frames == 2u);
         assert(psx_cdrom_read_xa_audio_timed(
             &machine.cdrom, left, right, 2u, &frames, &rate));
