@@ -287,9 +287,23 @@ int main(void)
             raw[19] = (uint8_t)(sector == 2u ? 0x00u : 0x04u); /* 37.8 kHz on final sector. */
             memcpy(raw + 20u, raw + 16u, 4u);
         }
-        xa_stream[24u + 16u] = 0x71u;
+        /* Keep non-zero ADPCM history at the end of the first matching
+           sector. The final sector changes coding rate but keeps file and
+           channel, so its first decoded sample must start with fresh state. */
+        for (unsigned sector_index = 0u; sector_index < 3u;
+             sector_index += 2u) {
+            uint8_t *payload = xa_stream + sector_index * 2352u + 24u;
+            for (unsigned group_index = 0u;
+                 group_index < PSX_XA_ADPCM_SECTOR_GROUPS; ++group_index) {
+                uint8_t *sound_group =
+                    payload + group_index * PSX_XA_ADPCM_GROUP_SIZE;
+                for (unsigned unit = 0u; unit < 8u; ++unit)
+                    sound_group[4u + unit] = 0x10u;
+                for (unsigned byte = 0u; byte < 56u; ++byte)
+                    sound_group[16u + byte] = 0x11u;
+            }
+        }
         xa_stream[2352u + 24u + 16u] = 0x71u;
-        xa_stream[2u * 2352u + 24u + 16u] = 0x71u;
         assert(psx_cdrom_mount_cue(&cdrom, xa_stream_cue,
                                    sizeof(xa_stream_cue) - 1u,
                                    xa_stream, sizeof(xa_stream)));
