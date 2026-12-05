@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "dreampsx/audio_buffer.h"
 #include "dreampsx/dreamcast_audio_stream.h"
@@ -25,6 +26,41 @@ static void write_le32(uint8_t *destination, uint32_t value)
     destination[1] = (uint8_t)(value >> 8u);
     destination[2] = (uint8_t)(value >> 16u);
     destination[3] = (uint8_t)(value >> 24u);
+}
+
+/* Load a user-supplied 512 KiB PS1 BIOS from the Dreamcast boot disc.
+ * The BIOS is deliberately not bundled with DreamPSX.
+ */
+static bool load_psx_bios_from_disc(void)
+{
+    static const char *bios_path = "/cd/PSXBIOS.BIN";
+    file_t file;
+    ssize_t file_size;
+    size_t offset = 0u;
+    bool success = false;
+
+    file = fs_open(bios_path, O_RDONLY);
+    if (file == FILEHND_INVALID) return false;
+
+    file_size = fs_total(file);
+    if (file_size != (ssize_t)sizeof(psx_bios)) {
+        printf("BIOS: %s must be exactly %u bytes (found %ld)\\n",
+               bios_path, (unsigned)sizeof(psx_bios), (long)file_size);
+        fs_close(file);
+        return false;
+    }
+
+    while (offset < sizeof(psx_bios)) {
+        const ssize_t count = fs_read(file, psx_bios + offset,
+                                      sizeof(psx_bios) - offset);
+        if (count <= 0) break;
+        offset += (size_t)count;
+    }
+
+    if (offset == sizeof(psx_bios)) success = true;
+    if (fs_close(file) != 0) success = false;
+    if (!success) memset(psx_bios, 0, sizeof(psx_bios));
+    return success;
 }
 
 /* Execute one known R3000A instruction on the actual Dreamcast target. */
@@ -1103,6 +1139,7 @@ int main(int argc, char **argv)
     unsigned demo_cursor_y = 104u;
     maple_device_t *controller = NULL;
     size_t prefill_remaining = PSX_AUDIO_BUFFER_CAPACITY_FRAMES;
+    bool bios_loaded = false;
 
     (void)argc;
     (void)argv;
@@ -1238,11 +1275,21 @@ int main(int argc, char **argv)
     }
     printf("INPUT: timed SIO0 digital-pad exchange and IRQ7 passed\\n");
 
-    if (!prepare_spu_audio_demo()) {
-        printf("ERROR: PS1 SPU voice setup failed\n");
-        return 1;
+    bios_loaded = load_psx_bios_from_disc();
+    if (bios_loaded) {
+        /* Diagnostics use a synthetic BIOS opcode. Replace it only after
+         * every destructive smoke test has completed.
+         */
+        psx_machine_reset(&psx_machine);
+        printf("BIOS: user BIOS loaded; starting at the PS1 reset vector\\n");
+    } else {
+        printf("BIOS: no usable /cd/PSXBIOS.BIN found; staying in diagnostic mode\\n");
+        if (!prepare_spu_audio_demo()) {
+            printf("ERROR: PS1 SPU voice setup failed\\n");
+            return 1;
+        }
+        printf("SPU: looping ADPCM voice keyed on\\n");
     }
-    printf("SPU: looping ADPCM voice keyed on\n");
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
                                           &psx_machine.audio_output)) {
@@ -1277,9 +1324,24 @@ int main(int argc, char **argv)
         printf("INPUT: no Dreamcast controller detected; video demo remains static\n");
 
     for (;;) {
-        if (!psx_machine_advance_system_cycles(&psx_machine,
-                PSX_MASTER_CYCLES_PER_10MS)) {
-            printf("ERROR: PS1 machine/SPU clock advance failed\n");
+        if (bios_loaded) {
+            /* Execute the emulated R3000A rather than merely advancing devices.
+             * The first pass is cycle-budgeted; CD image streaming and more
+             * detailed instruction timing remain future integration work.
+             */
+            const uint64_t target_cycles =
+                psx_machine.elapsed_system_cycles +
+                PSX_MASTER_CYCLES_PER_10MS;
+            while (psx_machine.elapsed_system_cycles < target_cycles) {
+                if (!psx_machine_step(&psx_machine)) {
+                    printf("ERROR: PS1 CPU execution failed\\n");
+                    psx_kos_audio_backend_stop(&audio_backend);
+                    return 1;
+                }
+            }
+        } else if (!psx_machine_advance_system_cycles(&psx_machine,
+                       PSX_MASTER_CYCLES_PER_10MS)) {
+            printf("ERROR: PS1 machine/SPU clock advance failed\\n");
             psx_kos_audio_backend_stop(&audio_backend);
             return 1;
         }
