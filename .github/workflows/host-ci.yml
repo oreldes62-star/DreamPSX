@@ -14,6 +14,9 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Generate the redistributable PS1 homebrew test disc
+        run: python3 tools/create_homebrew_disc.py build/homebrew-disc
+
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 
