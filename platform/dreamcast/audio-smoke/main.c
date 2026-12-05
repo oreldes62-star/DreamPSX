@@ -249,6 +249,18 @@ static bool boot_psx_program_from_disc(void)
         close_psx_game_disc_file();
         return false;
     }
+    /* A small PS-X EXE has no BIOS startup code to program GP1. Establish
+     * the same 320x240 scanout mode as the diagnostic before guest execution. */
+    if (!psx_gpu_gp1_write(&psx_machine.gpu, 0x05000000u) ||
+        !psx_gpu_gp1_write(&psx_machine.gpu, 0x060c0200u) ||
+        !psx_gpu_gp1_write(&psx_machine.gpu, 0x07040010u) ||
+        !psx_gpu_gp1_write(&psx_machine.gpu, 0x08000001u) ||
+        !psx_gpu_gp1_write(&psx_machine.gpu, 0x03000000u)) {
+        printf("GPU: homebrew display initialization failed\\n");
+        psx_cdrom_unmount(&psx_machine.cdrom);
+        close_psx_game_disc_file();
+        return false;
+    }
     psx_irq_set_line(&psx_machine.irq, 2u,
                      psx_cdrom_irq_output(&psx_machine.cdrom));
     psx_machine_refresh_interrupts(&psx_machine);
