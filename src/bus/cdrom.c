@@ -97,6 +97,7 @@ static void reset_xa_audio(PsxCdrom *cdrom)
     cdrom->xa_audio_due_frames = 0u;
     cdrom->xa_audio_underrun_frames = 0u;
     cdrom->cdda_pcm_index = 0u;
+    cdrom->cdda_play_active = false;
     memset(cdrom->cdda_pcm_left, 0, sizeof(cdrom->cdda_pcm_left));
     memset(cdrom->cdda_pcm_right, 0, sizeof(cdrom->cdda_pcm_right));
 }
@@ -373,11 +374,14 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
             uint8_t track_number = 0u;
             size_t track_lba;
             PsxDiscTrackMode track_mode;
-            if (cdrom->parameter_count != 0u &&
-                (!pop_parameter(cdrom, &track_number) ||
-                 !bcd_valid(track_number, 99u))) {
-                command_error(cdrom);
-                break;
+            if (cdrom->parameter_count != 0u) {
+                if (!pop_parameter(cdrom, &track_number) ||
+                    !bcd_valid(track_number, 99u)) {
+                    command_error(cdrom);
+                    break;
+                }
+                track_number = (uint8_t)((track_number >> 4u) * 10u +
+                                         (track_number & 0x0fu));
             }
             if (!cdrom->disc.mounted) {
                 command_error(cdrom);
