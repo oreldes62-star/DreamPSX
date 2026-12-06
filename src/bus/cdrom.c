@@ -741,8 +741,9 @@ bool psx_cdrom_read_xa_audio(PsxCdrom *cdrom, int16_t *left, int16_t *right,
         cdrom->xa_pcm_sample_rate = 0u;
         cdrom->xa_pcm_segment_head = 0u;
         cdrom->xa_pcm_segment_count = 0u;
-        cdrom->xa_audio_clock_rate_hz = 0u;
-        cdrom->xa_audio_clock_phase = 0u;
+        /* Keep the last cadence active so an empty source is counted as
+           underrun until a new XA segment arrives. */
+        cdrom->xa_audio_clock_rate_hz = read_rate;
     } else if (cdrom->xa_pcm_segment_count != 0u) {
         cdrom->xa_pcm_sample_rate =
             xa_pcm_segment_at(cdrom, 0u)->sample_rate_hz;
