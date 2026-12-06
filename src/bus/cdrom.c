@@ -456,10 +456,14 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
             command_error(cdrom);
             break;
         }
+        cdrom->cdda_paused = false;
+        cdrom->cdda_pcm_index = 0u;
         (void)push_response(cdrom, cdrom->drive_status);
         command_complete(cdrom, 3u);
         break;
     case 0x06u: /* ReadN starts a continuous data-sector stream. */
+        cdrom->cdda_paused = false;
+        cdrom->cdda_pcm_index = 0u;
         cdrom->cdda_play_active = false;
         cdrom->read_active = true;
         if (!load_current_sector(cdrom)) {
