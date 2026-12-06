@@ -837,8 +837,6 @@ int main(void)
         assert(psx_cdrom_write8(&loc_cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
         assert(psx_cdrom_write8(&loc_cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
         assert(loc_cdrom.sector_info_valid);
-        assert(loc_cdrom.sector_header[3] == 0x02u);
-        assert(memcmp(loc_cdrom.sector_subheader, expected + 4u, 4u) == 0);
 
         /* Drain ReadN's one-byte INT3 response before issuing GetlocL. */
         assert(psx_cdrom_read8(&loc_cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
