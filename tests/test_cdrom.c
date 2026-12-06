@@ -604,13 +604,14 @@ int main(void)
         assert(cdrom.xa_pcm_segment_count == 2u);
         assert(cdrom.xa_pcm_segments[cdrom.xa_pcm_segment_head].sample_rate_hz
                == 18900u);
+        /* Two earlier timed reads already consumed two frames from segment 1. */
         psx_cdrom_advance_xa_audio_cycles(&cdrom,
-            (uint32_t)((uint64_t)4032u * PSX_CDROM_SYSTEM_CLOCK_HZ / 18900u));
-        assert(cdrom.xa_audio_due_frames == 4032u);
+            (uint32_t)((uint64_t)4030u * PSX_CDROM_SYSTEM_CLOCK_HZ / 18900u));
+        assert(cdrom.xa_audio_due_frames == 4030u);
         assert(psx_cdrom_read_xa_audio_timed(
             &cdrom, left, right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES,
             &frames, &rate));
-        assert(frames == 4032u && rate == 18900u);
+        assert(frames == 4030u && rate == 18900u);
         assert(cdrom.xa_pcm_count == 4032u);
         assert(cdrom.xa_pcm_sample_rate == 37800u);
         psx_cdrom_advance_xa_audio_cycles(&cdrom, 895u);
