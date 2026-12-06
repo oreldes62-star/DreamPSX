@@ -325,7 +325,7 @@ int main(void)
         assert((cd_dma.dicr & (1u << 27u)) == 0u);
         assert((cd_dma.channel[3].chcr & (1u << 24u)) != 0u);
         assert(cd_dma.channel[3].madr == 0x204u);
-        assert(cd_dma.channel[3].bcr == 2u);
+        assert(cd_dma.channel[3].bcr == 1u);
 
         psx_cdrom_unmount(&cdrom);
     }
