@@ -33,6 +33,13 @@ typedef struct {
     PsxBusQueuedWrite write_queue[PSX_BUS_WRITE_QUEUE_CAPACITY];
     uint8_t write_queue_count;
     uint32_t write_queue_drain_cycles_remaining;
+    /* Deferred CD-ROM DMA3 bus ownership. Timing is a provisional model. */
+    uint32_t cdrom_dma_cycles_remaining;
+    uint32_t cdrom_dma_control;
+    uint64_t cdrom_dma_payload_before;
+    uint64_t cdrom_dma_headers_before;
+    bool cdrom_dma_in_progress;
+    bool cdrom_dma_completion_pending;
     bool initialized;
 } PsxBus;
 
