@@ -1093,9 +1093,10 @@ bool psx_dma_execute_otc(PsxDmaController *dma, PsxMemory *memory)
     return psx_dma_complete_channel(dma, 6u);
 }
 
-bool psx_dma_execute_cdrom_window(PsxDmaController *dma,
-                                  PsxMemory *memory, PsxCdrom *cdrom,
-                                  uint32_t max_words, bool *completed)
+static bool dma_execute_cdrom_window(PsxDmaController *dma,
+                                       PsxMemory *memory, PsxCdrom *cdrom,
+                                       uint32_t max_words, bool *completed,
+                                       bool retire_on_completion)
 {
     PsxDmaChannel *channel;
     uint32_t control, remaining, count, address;
@@ -1139,10 +1140,28 @@ bool psx_dma_execute_cdrom_window(PsxDmaController *dma,
     channel->bcr = (channel->bcr & 0xffff0000u) |
                    (remaining & 0xffffu);
     if (remaining == 0u) {
-        *completed = psx_dma_complete_channel(dma, 3u);
-        return *completed;
+        *completed = true;
+        if (retire_on_completion)
+            return psx_dma_complete_channel(dma, 3u);
     }
     return true;
+}
+
+bool psx_dma_execute_cdrom_window_deferred(PsxDmaController *dma,
+                                           PsxMemory *memory, PsxCdrom *cdrom,
+                                           uint32_t max_words,
+                                           bool *completed)
+{
+    return dma_execute_cdrom_window(dma, memory, cdrom, max_words,
+                                    completed, false);
+}
+
+bool psx_dma_execute_cdrom_window(PsxDmaController *dma, PsxMemory *memory,
+                                  PsxCdrom *cdrom, uint32_t max_words,
+                                  bool *completed)
+{
+    return dma_execute_cdrom_window(dma, memory, cdrom, max_words,
+                                    completed, true);
 }
 
 bool psx_dma_execute_cdrom(PsxDmaController *dma, PsxMemory *memory,
