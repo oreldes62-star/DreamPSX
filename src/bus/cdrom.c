@@ -456,8 +456,13 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
             command_error(cdrom);
             break;
         }
-        cdrom->cdda_paused = false;
-        cdrom->cdda_pcm_index = 0u;
+        if (cdrom->cdda_play_active || cdrom->cdda_paused) {
+            cdrom->cdda_play_active = false;
+            cdrom->cdda_paused = false;
+            cdrom->read_active = false;
+            cdrom->cdda_pcm_index = 0u;
+            cdrom->drive_status &= (uint8_t)~0x20u;
+        }
         (void)push_response(cdrom, cdrom->drive_status);
         command_complete(cdrom, 3u);
         break;
