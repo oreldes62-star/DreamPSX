@@ -432,7 +432,7 @@ int main(void)
         assert(machine.cdrom.xa_audio_due_frames == 1u);
         assert(psx_cdrom_read_xa_audio_timed(
             &machine.cdrom, left + 1, right + 1, 1u, &frames, &rate));
-        assert(frames == 1u && rate == 0u);
+        assert(frames == 1u && rate == 37800u);
         assert(left[1] == 987 && right[1] == -987);
         assert(machine.cdrom.xa_pcm_count == 0u);
     }
