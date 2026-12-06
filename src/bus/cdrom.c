@@ -728,6 +728,10 @@ bool psx_cdrom_advance_sector(PsxCdrom *cdrom)
 uint32_t psx_cdrom_sector_period_cycles(const PsxCdrom *cdrom)
 {
     if (!cdrom || !cdrom->initialized) return 0u;
+    /* CDDA is a fixed-rate 44.1 kHz stream: keep its 588-frame sector
+       cadence at 75 Hz even when data reads use the double-speed mode. */
+    if (cdrom->cdda_play_active)
+        return PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES;
     return (cdrom->mode & 0x80u) != 0u
         ? PSX_CDROM_DOUBLE_SPEED_SECTOR_CYCLES
         : PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES;
