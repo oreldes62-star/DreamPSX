@@ -6,8 +6,9 @@
 #include <stdint.h>
 #include "dreampsx/audio_buffer.h"
 
-/* KallistiOS' snd_stream_callback_t asks for frames and expects interleaved
- * stereo PCM. Keep the callback scratch area bounded and 32-byte aligned.
+/* KallistiOS snd_stream_callback_t uses byte counts for both request and
+ * response, despite the parameter names. The payload is interleaved stereo
+ * PCM16; keep the scratch area bounded and 32-byte aligned.
  */
 #define PSX_DREAMCAST_AUDIO_CALLBACK_MAX_FRAMES 1024u
 
@@ -27,9 +28,9 @@ typedef struct {
 bool psx_dreamcast_audio_stream_init(PsxDreamcastAudioStream *stream,
                                      PsxAudioBuffer *source);
 void psx_dreamcast_audio_stream_reset(PsxDreamcastAudioStream *stream);
-/* Equivalent payload semantics to snd_stream_callback_t:
- * requested/received are frames per channel; returned data is interleaved.
- * Short source reads are completed with silence to prevent stale audio.
+/* KallistiOS callback contract: requested/received are byte counts. The
+ * function converts complete interleaved stereo PCM16 frames and pads short
+ * source reads with silence. Returned data is interleaved stereo PCM16.
  */
 void *psx_dreamcast_audio_stream_callback(PsxDreamcastAudioStream *stream,
                                           int samples_requested,
