@@ -59,6 +59,13 @@ int main(void)
         "TRACK 01 MODE1/2352\n"
         "INDEX 00 00:00:02\n"
         "INDEX 01 00:00:01\n";
+    const char cue_two_tracks[] =
+        "FILE \"game.bin\" BINARY\n"
+        "TRACK 01 MODE1/2352\n"
+        "INDEX 01 00:00:00\n"
+        "TRACK 02 MODE1/2352\n"
+        "INDEX 00 00:00:02\n"
+        "INDEX 01 00:00:03\n";
 
     make_raw(raw, 1u, 0x10u);
     make_raw(raw + 2352u, 1u, 0x20u);
@@ -95,6 +102,39 @@ int main(void)
     assert(!psx_disc_mount_cue(&disc, cue_bad_index_order,
                                sizeof(cue_bad_index_order) - 1u,
                                raw, sizeof(raw)));
+    /* Two sequential data tracks share one raw BIN layout. INDEX 00 on
+     * track 02 belongs to that track's pregap; INDEX 01 starts its program. */
+    assert(psx_disc_mount_cue(&disc, cue_two_tracks,
+                              sizeof(cue_two_tracks) - 1u,
+                              raw, sizeof(raw)));
+    assert(disc.track_count == 2u && disc.sector_count == 4u);
+    assert(disc.tracks[0].number == 1u &&
+           disc.tracks[0].start_lba == 0u &&
+           disc.tracks[0].end_lba == 2u);
+    assert(disc.tracks[1].number == 2u &&
+           disc.tracks[1].start_lba == 2u &&
+           disc.tracks[1].index01_lba == 3u &&
+           disc.tracks[1].end_lba == 4u);
+    assert(psx_disc_read_sector(&disc, 3u, output));
+    assert(output[0] == 0x40u);
+    {
+        uint8_t track_number, index_number;
+        size_t relative_frames, absolute_frames;
+        assert(psx_disc_get_track_position(&disc, 2u, &track_number,
+                                           &index_number, &relative_frames,
+                                           &absolute_frames));
+        assert(track_number == 2u && index_number == 0u);
+        assert(relative_frames == 1u && absolute_frames == 152u);
+        assert(psx_disc_get_track_position(&disc, 3u, &track_number,
+                                           &index_number, &relative_frames,
+                                           &absolute_frames));
+        assert(track_number == 2u && index_number == 1u);
+        assert(relative_frames == 0u && absolute_frames == 153u);
+        assert(!psx_disc_get_track_position(&disc, 4u, &track_number,
+                                            &index_number, &relative_frames,
+                                            &absolute_frames));
+    }
+    psx_disc_unmount(&disc);
     psx_disc_unmount(&disc);
     assert(!disc.mounted);
 
