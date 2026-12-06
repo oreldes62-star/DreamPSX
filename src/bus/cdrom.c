@@ -10,6 +10,18 @@ static void clear_sector_info(PsxCdrom *cdrom)
     memset(cdrom->sector_subheader, 0, sizeof(cdrom->sector_subheader));
 }
 
+static bool encode_msf_bcd(size_t frames, uint8_t output[3])
+{
+    size_t minute = frames / (60u * 75u);
+    size_t second = (frames / 75u) % 60u;
+    size_t frame = frames % 75u;
+    if (!output || minute > 99u) return false;
+    output[0] = (uint8_t)(((minute / 10u) << 4u) | (minute % 10u));
+    output[1] = (uint8_t)(((second / 10u) << 4u) | (second % 10u));
+    output[2] = (uint8_t)(((frame / 10u) << 4u) | (frame % 10u));
+    return true;
+}
+
 static uint8_t cdrom_status(const PsxCdrom *cdrom)
 {
     uint8_t status = (uint8_t)(cdrom->index & 3u);
@@ -444,7 +456,54 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
             (void)push_response(cdrom, cdrom->sector_subheader[i]);
         command_complete(cdrom, 3u);
         break;
-    case 0x11u: /* GetlocP needs Subchannel-Q data, not available yet. */
+    case 0x11u: /* GetlocP: track, index, relative MSF, absolute MSF. */
+        {
+            size_t relative_frames;
+            size_t absolute_frames;
+            uint8_t position[8];
+            if (!cdrom->sector_info_valid ||
+                cdrom->response_count > PSX_CDROM_FIFO_CAPACITY - 8u) {
+                command_error(cdrom);
+                break;
+            }
+            if (cdrom->disc.mounted) {
+                if (!cdrom->current_disc_lba_valid) {
+                    command_error(cdrom);
+                    break;
+                }
+                relative_frames = cdrom->current_disc_lba;
+            } else {
+                unsigned minute = (unsigned)(cdrom->location[0] >> 4u) * 10u +
+                                  (unsigned)(cdrom->location[0] & 0x0fu);
+                unsigned second = (unsigned)(cdrom->location[1] >> 4u) * 10u +
+                                  (unsigned)(cdrom->location[1] & 0x0fu);
+                unsigned frame = (unsigned)(cdrom->location[2] >> 4u) * 10u +
+                                 (unsigned)(cdrom->location[2] & 0x0fu);
+                absolute_frames = ((size_t)minute * 60u + second) * 75u +
+                                  frame;
+                if (absolute_frames < 150u) {
+                    command_error(cdrom);
+                    break;
+                }
+                relative_frames = absolute_frames - 150u;
+            }
+            if (relative_frames > SIZE_MAX - 150u) {
+                command_error(cdrom);
+                break;
+            }
+            absolute_frames = relative_frames + 150u;
+            position[0] = 0x01u; /* single-track images currently mounted */
+            position[1] = 0x01u; /* INDEX 01 */
+            if (!encode_msf_bcd(relative_frames, position + 2u) ||
+                !encode_msf_bcd(absolute_frames, position + 5u)) {
+                command_error(cdrom);
+                break;
+            }
+            for (unsigned i = 0u; i < sizeof(position); ++i)
+                (void)push_response(cdrom, position[i]);
+            command_complete(cdrom, 3u);
+        }
+        break;
     default:
         command_error(cdrom);
         break;
