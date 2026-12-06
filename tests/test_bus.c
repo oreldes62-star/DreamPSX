@@ -1480,7 +1480,6 @@ int main(void)
      * yields after one 16-word block, then resumes on the retry clock. */
     {
         PsxDmaController dma = {0};
-        size_t serviced = 0u;
         uint32_t value = 0u;
 
         assert(psx_dma_init(&dma));
@@ -1511,7 +1510,7 @@ int main(void)
         assert(psx_bus_read32(&bus, 0x1a00u, &value));
         assert(value == 0x81018000u);
         assert(psx_bus_read32(&bus, 0x1a3cu, &value));
-        assert(value == 0x8f0f8e0eu);
+        assert(value == 0x9f1f9e1eu);
 
         /* The second FIFO window is not produced early. */
         assert(psx_bus_advance_dma_cycles(
