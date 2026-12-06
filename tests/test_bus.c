@@ -550,7 +550,7 @@ int main(void)
         assert(event.payload_words == 1u);
         assert(!event.completed);
         assert(dma.channel[3].madr == 0x504u);
-        assert(dma.channel[3].bcr == 2u);
+        assert(dma.channel[3].bcr == 1u);
         assert((dma.channel[3].chcr & (1u << 24u)) != 0u);
         assert((dma.dicr & (1u << 27u)) == 0u);
         assert((irq.source_level & (1u << 3u)) == 0u);
