@@ -260,6 +260,12 @@ int main(void)
                2u * (PSX_CDROM_SECTOR_SIZE / 4u));
         assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
         assert((machine.dma.dicr & (1u << (24u + 3u))) != 0u);
+        /* The second-sector INT1 and final DMA3 IRQ3 are independent
+         * interrupt sources and must both survive the shared scheduler. */
+        assert((machine.cdrom.interrupt_flags & 0x01u) != 0u);
+        assert((psx_irq_read_stat(&machine.irq) &
+                ((1u << 2u) | (1u << 3u))) ==
+               ((1u << 2u) | (1u << 3u)));
         assert(psx_memory_read32(&machine.memory, 0x2000u, &first_word));
         assert(first_word == 0x03020100u);
         assert(psx_memory_read32(&machine.memory, 0x2800u, &first_word));
