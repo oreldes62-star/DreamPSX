@@ -57,6 +57,10 @@ bool psx_disc_mount_cue_reader(PsxDiscImage *disc, const char *cue_text,
                                size_t cue_size, size_t source_size,
                                PsxDiscReadAt read_at, void *read_context);
 void psx_disc_unmount(PsxDiscImage *disc);
+/* Reads the raw 4-byte sector header and optional 4-byte XA subheader.
+ * MODE1/2048 images receive a synthesized header from their disc LBA. */
+bool psx_disc_read_sector_info(const PsxDiscImage *disc, size_t lba,
+                               uint8_t header[4], uint8_t subheader[4]);
 /* Reads one 2048-byte user-data sector relative to INDEX 01. */
 bool psx_disc_read_sector(const PsxDiscImage *disc, size_t lba,
                           uint8_t destination[PSX_DISC_SECTOR_DATA_SIZE]);
