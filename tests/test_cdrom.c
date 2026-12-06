@@ -684,6 +684,44 @@ int main(void)
     assert(!psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 4u, &value));
     assert(!psx_cdrom_read8(NULL, PSX_CDROM_BASE_ADDR, &value));
 
+    /* A full second of XA playback must cap due frames to the bounded
+       PCM queue and account for every unavailable source frame. */
+    {
+        PsxCdrom clock_cdrom;
+        int16_t left[1] = {0};
+        int16_t right[1] = {0};
+        size_t frames = 0u;
+        uint16_t rate = 0u;
+
+        assert(psx_cdrom_init(&clock_cdrom));
+        clock_cdrom.xa_audio_clock_rate_hz = 18900u;
+        clock_cdrom.xa_pcm_sample_rate = 18900u;
+        clock_cdrom.xa_pcm_count = PSX_CDROM_XA_PCM_QUEUE_FRAMES;
+        psx_cdrom_advance_xa_audio_cycles(
+            &clock_cdrom, PSX_CDROM_SYSTEM_CLOCK_HZ);
+        assert(clock_cdrom.xa_audio_clock_phase == 0u);
+        assert(clock_cdrom.xa_audio_due_frames ==
+               PSX_CDROM_XA_PCM_QUEUE_FRAMES);
+        assert(clock_cdrom.xa_audio_underrun_frames ==
+               18900u - PSX_CDROM_XA_PCM_QUEUE_FRAMES);
+
+        assert(psx_cdrom_read_xa_audio_timed(
+            &clock_cdrom, left, right, 1u, &frames, &rate));
+        assert(frames == 1u && rate == 18900u);
+        assert(clock_cdrom.xa_pcm_count ==
+               PSX_CDROM_XA_PCM_QUEUE_FRAMES - 1u);
+        assert(clock_cdrom.xa_audio_due_frames ==
+               PSX_CDROM_XA_PCM_QUEUE_FRAMES - 1u);
+
+        /* The next sample interval has elapsed, but no undecoded PCM is
+           available: count one underrun without advancing the due cursor. */
+        psx_cdrom_advance_xa_audio_cycles(&clock_cdrom, 1792u);
+        assert(clock_cdrom.xa_audio_underrun_frames ==
+               18900u - PSX_CDROM_XA_PCM_QUEUE_FRAMES + 1u);
+        assert(clock_cdrom.xa_audio_due_frames ==
+               PSX_CDROM_XA_PCM_QUEUE_FRAMES - 1u);
+    }
+
     puts("cdrom tests passed");
     return 0;
 }
