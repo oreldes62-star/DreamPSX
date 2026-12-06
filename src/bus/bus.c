@@ -4,6 +4,11 @@
 #define PSX_GPU_GP0_ADDR 0x1f801810u
 #define PSX_GPU_GP1_ADDR 0x1f801814u
 
+/* Provisional DMA3 service quantum: one modeled system cycle per word.
+ * Keep isolated until calibrated against hardware timing measurements. */
+#define PSX_CDROM_DMA_WINDOW_WORDS 32u
+#define PSX_CDROM_DMA_WORD_CYCLES 1u
+
 void psx_bus_attach_dma(PsxBus *bus, PsxDmaController *dma)
 {
     if (bus && bus->initialized) bus->dma = dma;
@@ -75,6 +80,12 @@ bool psx_bus_init(PsxBus *bus, PsxMemory *memory, PsxIrqController *irq,
     bus->sio = NULL;
     bus->write_queue_count = 0u;
     bus->write_queue_drain_cycles_remaining = 0u;
+    bus->cdrom_dma_cycles_remaining = 0u;
+    bus->cdrom_dma_control = 0u;
+    bus->cdrom_dma_payload_before = 0u;
+    bus->cdrom_dma_headers_before = 0u;
+    bus->cdrom_dma_in_progress = false;
+    bus->cdrom_dma_completion_pending = false;
     bus->initialized = true;
     return true;
 }
@@ -267,6 +278,8 @@ static bool bus_try_dma(PsxBus *bus)
     uint64_t payload_before;
     uint64_t headers_before;
 
+    /* DMA3 owns the bus until its deferred window sequence retires. */
+    if (bus->cdrom_dma_in_progress) return true;
     psx_dma_refresh_queue(bus->dma);
     selected = psx_dma_select_channel(bus->dma,
                                       psx_dma_queued_mask(bus->dma));
@@ -330,8 +343,27 @@ static bool bus_try_dma(PsxBus *bus)
                 psx_dma_execute_spu_manual(bus->dma, bus->memory, bus->spu);
         }
     } else if (channel == 3u) {
-        transfer_ok = sync_mode == 0u &&
-            psx_dma_execute_cdrom(bus->dma, bus->memory, bus->cdrom);
+        bool completed = false;
+        const uint64_t words_before =
+            psx_dma_cdrom_words_transferred(bus->dma);
+        transfer_ok = sync_mode == 0u && bus->cdrom &&
+            psx_dma_execute_cdrom_window_deferred(
+                bus->dma, bus->memory, bus->cdrom,
+                PSX_CDROM_DMA_WINDOW_WORDS, &completed);
+        if (transfer_ok) {
+            const uint64_t words =
+                psx_dma_cdrom_words_transferred(bus->dma) - words_before;
+            bus->cdrom_dma_in_progress = true;
+            bus->cdrom_dma_completion_pending = completed;
+            bus->cdrom_dma_cycles_remaining =
+                (uint32_t)(words * PSX_CDROM_DMA_WORD_CYCLES);
+            if (bus->cdrom_dma_cycles_remaining == 0u)
+                bus->cdrom_dma_cycles_remaining = 1u;
+            bus->cdrom_dma_control = control;
+            bus->cdrom_dma_payload_before = payload_before;
+            bus->cdrom_dma_headers_before = headers_before;
+            return true;
+        }
     } else if (channel == 6u) {
         transfer_ok = sync_mode == 0u &&
             psx_dma_execute_otc(bus->dma, bus->memory);
