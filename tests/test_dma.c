@@ -330,6 +330,80 @@ int main(void)
         psx_cdrom_unmount(&cdrom);
     }
 
+    /* DMA3 can now be serviced in bounded windows. MADR/BCR preserve
+     * exact progress and the completion flag is deferred to the last window. */
+    {
+        PsxDmaController window_dma = {0};
+        PsxCdrom window_cdrom = {0};
+        PsxMemory window_memory = {0};
+        static uint8_t window_ram[PSX_RAM_SIZE];
+        static uint8_t window_bios[PSX_BIOS_SIZE];
+        static uint8_t window_iso[PSX_CDROM_SECTOR_SIZE];
+        bool completed = false;
+        uint32_t word = 0u;
+
+        for (unsigned i = 0u; i < sizeof(window_iso); ++i)
+            window_iso[i] = (uint8_t)(i ^ 0x5au);
+        assert(psx_dma_init(&window_dma));
+        assert(psx_cdrom_init(&window_cdrom));
+        assert(psx_memory_init(&window_memory, window_ram,
+                               sizeof(window_ram), window_bios,
+                               sizeof(window_bios)));
+        assert(psx_cdrom_mount_iso(&window_cdrom, window_iso,
+                                   sizeof(window_iso)));
+        assert(psx_cdrom_write8(&window_cdrom, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_cdrom_write8(&window_cdrom, PSX_CDROM_BASE_ADDR + 2u, 0u));
+        assert(psx_cdrom_write8(&window_cdrom, PSX_CDROM_BASE_ADDR + 2u, 2u));
+        assert(psx_cdrom_write8(&window_cdrom, PSX_CDROM_BASE_ADDR + 2u, 0u));
+        assert(psx_cdrom_write8(&window_cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+        assert(psx_cdrom_write8(&window_cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+        assert(window_cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+        assert(psx_dma_write32(&window_dma, PSX_DMA_DPCR_ADDR,
+                               window_dma.dpcr | (1u << 15u)));
+        assert(psx_dma_write32(&window_dma, PSX_DMA_BASE_ADDR + 0x30u,
+                               0x400u));
+        assert(psx_dma_write32(&window_dma, PSX_DMA_BASE_ADDR + 0x34u, 8u));
+        assert(psx_dma_write32(&window_dma, PSX_DMA_BASE_ADDR + 0x38u,
+                               (1u << 24u) | (1u << 28u)));
+
+        assert(psx_dma_execute_cdrom_window(&window_dma, &window_memory,
+                                             &window_cdrom, 3u, &completed));
+        assert(!completed);
+        assert(window_dma.channel[3].madr == 0x40cu);
+        assert(window_dma.channel[3].bcr == 5u);
+        assert(window_cdrom.data_count == PSX_CDROM_SECTOR_SIZE - 12u);
+        assert((window_dma.dicr & (1u << 27u)) == 0u);
+        assert((window_dma.channel[3].chcr & (1u << 24u)) != 0u);
+
+        assert(psx_dma_execute_cdrom_window(&window_dma, &window_memory,
+                                             &window_cdrom, 3u, &completed));
+        assert(!completed);
+        assert(window_dma.channel[3].madr == 0x418u);
+        assert(window_dma.channel[3].bcr == 2u);
+        assert(window_dma.cdrom_words_transferred == 6u);
+
+        assert(psx_dma_execute_cdrom_window(&window_dma, &window_memory,
+                                             &window_cdrom, 3u, &completed));
+        assert(completed);
+        assert(window_dma.channel[3].madr == 0x420u);
+        assert(window_dma.channel[3].bcr == 0u);
+        assert(window_cdrom.data_count == PSX_CDROM_SECTOR_SIZE - 32u);
+        assert(window_dma.cdrom_words_transferred == 8u);
+        assert((window_dma.channel[3].chcr & (1u << 24u)) == 0u);
+        assert((window_dma.dicr & (1u << 27u)) != 0u);
+        assert(psx_memory_read32(&window_memory, 0x400u, &word));
+        assert(word == ((uint32_t)window_iso[0] |
+                        ((uint32_t)window_iso[1] << 8u) |
+                        ((uint32_t)window_iso[2] << 16u) |
+                        ((uint32_t)window_iso[3] << 24u)));
+        assert(psx_memory_read32(&window_memory, 0x41cu, &word));
+        assert(word == ((uint32_t)window_iso[28] |
+                        ((uint32_t)window_iso[29] << 8u) |
+                        ((uint32_t)window_iso[30] << 16u) |
+                        ((uint32_t)window_iso[31] << 24u)));
+        psx_cdrom_unmount(&window_cdrom);
+    }
+
     /* GPU linked-list malformed chains must fail without retiring CHCR
      * or setting the completion flag. First exercise an unaligned next
      * pointer after a valid packet payload. */
