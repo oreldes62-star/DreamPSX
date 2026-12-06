@@ -870,4 +870,3 @@ bool psx_cdrom_read_xa_audio_timed(PsxCdrom *cdrom, int16_t *left,
         return false;
     return true;
 }
-}
