@@ -237,9 +237,13 @@ int main(void)
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x38u,
                                (1u << 24u) | (1u << 28u)));
 
-        /* RAM is zero-filled, so this region is a stream of valid NOPs. */
-        machine.cpu.pc = 0x400u;
-        machine.cpu.next_pc = 0x404u;
+        /* Keep the CPU loop entirely in the on-chip scratchpad while
+         * DMA3 owns the external bus. J to scratchpad base + a NOP delay slot. */
+        assert(psx_memory_write32(&machine.memory, PSX_SCRATCH_BASE,
+            0x08000000u | ((PSX_SCRATCH_BASE >> 2u) & 0x03ffffffu)));
+        assert(psx_memory_write32(&machine.memory, PSX_SCRATCH_BASE + 4u, 0u));
+        machine.cpu.pc = PSX_SCRATCH_BASE;
+        machine.cpu.next_pc = PSX_SCRATCH_BASE + 4u;
         machine.cpu.delay_slot_pending = false;
         machine.cpu.load_delay_pending = false;
         while ((machine.dma.channel[3].chcr & (1u << 24u)) != 0u &&
@@ -248,7 +252,8 @@ int main(void)
             ++steps;
         }
         assert(steps >= sector_period);
-        assert(machine.cpu.pc > 0x400u);
+        assert(machine.cpu.pc >= PSX_SCRATCH_BASE &&
+               machine.cpu.pc < PSX_SCRATCH_BASE + PSX_SCRATCH_SIZE);
         assert(machine.elapsed_system_cycles >= sector_period);
         assert(machine.cdrom.data_count == 0u);
         assert(psx_dma_cdrom_words_transferred(&machine.dma) ==
