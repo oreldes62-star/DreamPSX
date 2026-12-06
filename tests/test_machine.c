@@ -397,6 +397,44 @@ int main(void)
         assert(machine.cdrom.current_disc_lba_valid);
         assert(machine.cdrom.current_disc_lba == 1u);
         assert(machine.cdrom.cdda_pcm_index == 0u);
+
+        /* The newly loaded second sector must traverse the real CDDA -> SPU
+         * path as a complete 588-frame block, not merely update the LBA. */
+        for (size_t byte = 2u * 2352u / 2u; byte < sizeof(cdda_image);
+             byte += 4u) {
+            cdda_image[byte] = 0x00u;
+            cdda_image[byte + 1u] = 0x10u; /* +4096, little-endian */
+            cdda_image[byte + 2u] = 0x00u;
+            cdda_image[byte + 3u] = 0xf0u; /* -4096, little-endian */
+        }
+        /* Remount to make the controlled PCM pattern the active next sector. */
+        assert(psx_cdrom_mount_cue(&machine.cdrom, cdda_cue,
+                                   sizeof(cdda_cue) - 1u,
+                                   cdda_image, sizeof(cdda_image)));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 2u, 0x01u));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 1u, 0x03u));
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x7fu));
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x7fu));
+        assert(psx_machine_advance_system_cycles(
+            &machine, PSX_CDROM_CDDA_SECTOR_FRAMES * 768u));
+        assert(machine.cdrom.cdda_pcm_index ==
+               PSX_CDROM_CDDA_SECTOR_FRAMES);
+        assert(psx_machine_read_audio(
+            &machine, output, PSX_CDROM_CDDA_SECTOR_FRAMES) ==
+               PSX_CDROM_CDDA_SECTOR_FRAMES);
+        for (size_t frame = 0u;
+             frame < PSX_CDROM_CDDA_SECTOR_FRAMES; ++frame) {
+            assert(output[frame * PSX_AUDIO_CHANNEL_COUNT] > 3500);
+            assert(output[frame * PSX_AUDIO_CHANNEL_COUNT + 1u] < -3500);
+        }
         psx_machine_reset(&machine);
     }
     assert(psx_memory_write32(&machine.memory, 0u, 0xdecafbad));
