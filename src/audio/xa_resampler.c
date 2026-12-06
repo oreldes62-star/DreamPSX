@@ -13,14 +13,7 @@ bool psx_xa_resampler_init(PsxXaResampler *resampler, uint32_t input_rate_hz)
 
 void psx_xa_resampler_reset(PsxXaResampler *resampler)
 {
-    uint32_t input_rate_hz;
-    if (!resampler) return;
-
-    /* Reset interpolation history without discarding the configured rate. */
-    input_rate_hz = resampler->input_rate_hz;
-    memset(resampler, 0, sizeof(*resampler));
-    if (input_rate_hz == 18900u || input_rate_hz == 37800u)
-        resampler->input_rate_hz = input_rate_hz;
+    if (resampler) memset(resampler, 0, sizeof(*resampler));
 }
 
 bool psx_xa_resampler_needs_input(const PsxXaResampler *resampler)
