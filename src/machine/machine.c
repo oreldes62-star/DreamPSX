@@ -796,8 +796,9 @@ bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
                         psx_xa_resampler_reset(&machine->xa_resampler);
                     break;
                 }
-                /* The CD queue reports rate zero when this read drains its
-                 * final frame. The active XA clock retains that frame's rate. */
+                /* Non-empty reads carry their segment's rate, including
+                 * the final frame. Keep the clock fallback for legacy queues
+                 * that do not provide segment metadata. */
                 if (xa_sample_rate == 0u)
                     xa_sample_rate = machine->cdrom.xa_audio_clock_rate_hz;
                 if (machine->xa_resampler.input_rate_hz != xa_sample_rate &&
