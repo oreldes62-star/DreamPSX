@@ -82,6 +82,7 @@ typedef struct {
     int16_t cdda_pcm_right[PSX_CDROM_CDDA_SECTOR_FRAMES];
     uint16_t cdda_pcm_index;
     bool cdda_play_active;
+    bool cdda_paused;
     const uint8_t *iso_data;
     size_t iso_size;
     uint8_t location[3];
