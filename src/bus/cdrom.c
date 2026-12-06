@@ -240,6 +240,7 @@ static bool load_current_sector(PsxCdrom *cdrom)
     offset = (size_t)(absolute_frame - 150u);
     cdrom->xa_subheader_valid = false;
     cdrom->sector_info_valid = false;
+    cdrom->current_disc_lba_valid = false;
     memset(cdrom->sector_header, 0, sizeof(cdrom->sector_header));
     memset(cdrom->sector_subheader, 0, sizeof(cdrom->sector_subheader));
     if (cdrom->disc.mounted) {
@@ -255,11 +256,8 @@ static bool load_current_sector(PsxCdrom *cdrom)
                 return false;
             cdrom->data_count = PSX_CDROM_SECTOR_SIZE;
         }
-        if (!psx_disc_read_sector_info(&cdrom->disc, offset,
-                                       cdrom->sector_header,
-                                       cdrom->sector_subheader))
-            return false;
-        cdrom->sector_info_valid = true;
+        cdrom->current_disc_lba = offset;
+        cdrom->current_disc_lba_valid = true;
     } else {
         offset *= PSX_CDROM_SECTOR_SIZE;
         if (offset > cdrom->iso_size ||
@@ -268,10 +266,8 @@ static bool load_current_sector(PsxCdrom *cdrom)
         memcpy(cdrom->sector_data, cdrom->iso_data + offset,
                PSX_CDROM_SECTOR_SIZE);
         cdrom->data_count = PSX_CDROM_SECTOR_SIZE;
-        memcpy(cdrom->sector_header, cdrom->location, 3u);
-        cdrom->sector_header[3] = 1u;
-        cdrom->sector_info_valid = true;
     }
+    cdrom->sector_info_valid = true;
     cdrom->data_index = 0u;
 
     /* XA audio+realtime sectors bypass the CPU FIFO when enabled. */
@@ -422,6 +418,20 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
             command_error(cdrom);
             break;
         }
+        if (cdrom->disc.mounted) {
+            if (!cdrom->current_disc_lba_valid ||
+                !psx_disc_read_sector_info(&cdrom->disc,
+                    cdrom->current_disc_lba, cdrom->sector_header,
+                    cdrom->sector_subheader)) {
+                command_error(cdrom);
+                break;
+            }
+        } else {
+            memcpy(cdrom->sector_header, cdrom->location, 3u);
+            cdrom->sector_header[3] = 1u;
+            memset(cdrom->sector_subheader, 0,
+                   sizeof(cdrom->sector_subheader));
+        }
         for (unsigned i = 0u; i < 4u; ++i)
             (void)push_response(cdrom, cdrom->sector_header[i]);
         for (unsigned i = 0u; i < 4u; ++i)
@@ -471,6 +481,8 @@ void psx_cdrom_reset(PsxCdrom *cdrom)
     memset(&cdrom->xa_subheader, 0, sizeof(cdrom->xa_subheader));
     cdrom->xa_subheader_valid = false;
     cdrom->sector_info_valid = false;
+    cdrom->current_disc_lba = 0u;
+    cdrom->current_disc_lba_valid = false;
     memset(cdrom->sector_header, 0, sizeof(cdrom->sector_header));
     memset(cdrom->sector_subheader, 0, sizeof(cdrom->sector_subheader));
 }
