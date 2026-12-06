@@ -34,7 +34,33 @@ int main(void)
     assert(!psx_xa_adpcm_decode_unit(&state, codes, 27u, 8u, 0u, 0u, samples));
     assert(!psx_xa_adpcm_decode_unit(&state, codes, 28u, 6u, 0u, 0u, samples));
     assert(!psx_xa_adpcm_decode_unit(&state, codes, 28u, 4u, 4u, 0u, samples));
-    assert(!psx_xa_adpcm_decode_unit(&state, codes, 28u, 4u, 0u, 13u, samples));
+    {
+        PsxXaAdpcmState reserved_state;
+        PsxXaAdpcmState normal_state;
+        int16_t reserved_samples[PSX_XA_ADPCM_SAMPLES_PER_UNIT];
+        int16_t normal_samples[PSX_XA_ADPCM_SAMPLES_PER_UNIT];
+        memset(codes, 0, sizeof(codes));
+        codes[0] = 7;
+        psx_xa_adpcm_reset(&reserved_state);
+        psx_xa_adpcm_reset(&normal_state);
+        assert(psx_xa_adpcm_decode_unit(&reserved_state, codes, 28u,
+                                        4u, 0u, 13u, reserved_samples));
+        assert(psx_xa_adpcm_decode_unit(&normal_state, codes, 28u,
+                                        4u, 0u, 9u, normal_samples));
+        assert(memcmp(reserved_samples, normal_samples,
+                      sizeof(reserved_samples)) == 0);
+        assert(reserved_state.history_1 == normal_state.history_1);
+        assert(reserved_state.history_2 == normal_state.history_2);
+
+        psx_xa_adpcm_reset(&reserved_state);
+        psx_xa_adpcm_reset(&normal_state);
+        assert(psx_xa_adpcm_decode_unit(&reserved_state, codes, 28u,
+                                        8u, 0u, 15u, reserved_samples));
+        assert(psx_xa_adpcm_decode_unit(&normal_state, codes, 28u,
+                                        8u, 0u, 9u, normal_samples));
+        assert(memcmp(reserved_samples, normal_samples,
+                      sizeof(reserved_samples)) == 0);
+    }
     codes[0] = 8;
     {
         PsxXaAdpcmState before = state;
@@ -75,9 +101,10 @@ int main(void)
                                             left, right, &count));
     assert(count == 112u);
     assert(left[0] == 32512 && right[0] == left[0]);
-    group[4] = 0x0du;
-    assert(!psx_xa_adpcm_decode_sound_group(group, 4u, false, states,
-                                             left, right, &count));
+    group[4] = 0x0fu;
+    assert(psx_xa_adpcm_decode_sound_group(group, 4u, false, states,
+                                            left, right, &count));
+    assert(count == 224u);
     /* Decode all 18 groups of a 2324-byte sector, preserving channel state. */
     memset(sector, 0, sizeof(sector));
     sector[16] = 0x71u;
@@ -136,10 +163,6 @@ int main(void)
         assert(!psx_xa_adpcm_decode_sector(
             sector, sizeof(sector), &format, states, sector_left,
             sector_right, 10u, &unchanged_count));
-        sector[17u * PSX_XA_ADPCM_GROUP_SIZE + 4u] = 0x0du;
-        assert(!psx_xa_adpcm_decode_sector(
-            sector, sizeof(sector), &format, states, sector_left,
-            sector_right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES, &unchanged_count));
         for (size_t i = 0u; i < PSX_XA_ADPCM_MAX_SECTOR_SAMPLES; ++i) {
             assert(sector_left[i] == (int16_t)0x5a5a);
             assert(sector_right[i] == (int16_t)0x5a5a);
