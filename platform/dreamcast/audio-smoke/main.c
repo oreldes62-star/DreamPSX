@@ -1550,6 +1550,7 @@ int main(int argc, char **argv)
             printf("ERROR: PS1 SPU clock/prefill failed\n");
             return 1;
         }
+        prefill_remaining -= frames;
     }
 
     if (!psx_kos_audio_backend_start(&audio_backend, &audio_stream)) {
