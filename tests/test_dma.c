@@ -1062,6 +1062,7 @@ int main(void)
     /* A controller reset must discard every in-flight GPU cursor and
      * retry delay, not merely the visible channel registers. */
     dma.gpu_request_delay_cycles_remaining = 17u;
+    dma.spu_request_delay_cycles_remaining = 23u;
     dma.gpu_request_block_size = 8u;
     dma.gpu_request_blocks_remaining = 3u;
     dma.gpu_manual_start_address = 0x100u;
@@ -1081,6 +1082,7 @@ int main(void)
     dma.chopping_completion_pending = true;
     psx_dma_reset(&dma);
     assert(dma.gpu_request_delay_cycles_remaining == 0u);
+    assert(dma.spu_request_delay_cycles_remaining == 0u);
     assert(dma.gpu_request_block_size == 0u);
     assert(dma.gpu_request_blocks_remaining == 0u);
     assert(dma.gpu_manual_start_address == 0u);
