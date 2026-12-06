@@ -1444,6 +1444,11 @@ int main(void)
          * accept the next one; elapsed time alone cannot replay samples. */
         assert(psx_spu_fifo_service_block(&spu, &serviced));
         assert(serviced == PSX_SPU_FIFO_CAPACITY);
+        /* Consuming the first request block must commit the exact RAM
+         * payload, in little-endian halfword order, before DMA resumes. */
+        assert(spu.ram[0x800u] == 0x00u && spu.ram[0x801u] == 0x00u);
+        assert(spu.ram[0x802u] == 0x00u && spu.ram[0x803u] == 0x90u);
+        assert(spu.transfer_address == 0x840u);
         assert(psx_bus_advance_dma_cycles(
             &bus, PSX_DMA_SPU_REQUEST_RETRY_CYCLES - 1u));
         assert(psx_dma_data_words_transferred(&dma) == 16u);
@@ -1462,6 +1467,11 @@ int main(void)
         assert(psx_bus_read32(&bus, 0x183cu, &value));
         assert(value == 0x9000000fu);
         assert(psx_spu_fifo_count(&spu) == PSX_SPU_FIFO_CAPACITY);
+        assert(psx_spu_fifo_service_block(&spu, &serviced));
+        assert(serviced == PSX_SPU_FIFO_CAPACITY);
+        assert(spu.ram[0x840u] == 0x10u && spu.ram[0x841u] == 0x90u);
+        assert(spu.ram[0x87eu] == 0x1fu && spu.ram[0x87fu] == 0x90u);
+        assert(spu.transfer_address == 0x880u);
         psx_bus_attach_dma(&bus, NULL);
     }
 
