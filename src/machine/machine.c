@@ -124,6 +124,13 @@ void psx_machine_reset(PsxMachine *machine)
     psx_dma_reset(&machine->dma);
     machine->bus.write_queue_count = 0u;
     machine->bus.write_queue_drain_cycles_remaining = 0u;
+    machine->bus.cdrom_dma_cycles_remaining = 0u;
+    machine->bus.cdrom_dma_control = 0u;
+    machine->bus.cdrom_dma_payload_before = 0u;
+    machine->bus.cdrom_dma_headers_before = 0u;
+    machine->bus.cdrom_dma_in_progress = false;
+    machine->bus.cdrom_dma_completion_pending = false;
+    machine->bus.cdrom_dma_suspended = false;
     psx_cdrom_reset(&machine->cdrom);
     psx_spu_reset(&machine->spu);
     psx_sio0_reset(&machine->sio);
