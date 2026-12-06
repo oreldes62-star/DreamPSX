@@ -172,6 +172,8 @@ int main(void)
                                PSX_CDROM_SECTOR_SIZE / 4u));
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x38u,
                                (1u << 24u) | (1u << 28u)));
+        assert(psx_bus_advance_dma_cycles(
+            &machine.bus, PSX_CDROM_SECTOR_SIZE / 4u));
         assert(machine.cdrom.data_count == 0u);
         assert(psx_dma_cdrom_words_transferred(&machine.dma) ==
                2u * (PSX_CDROM_SECTOR_SIZE / 4u));
