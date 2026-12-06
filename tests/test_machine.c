@@ -371,9 +371,8 @@ int main(void)
         for (size_t i = 0u; i < sizeof(cdda_image); ++i)
             cdda_image[i] = (uint8_t)(i * 13u + 7u);
         psx_machine_reset(&machine);
-        assert(psx_cdrom_mount_cue(&machine.cdrom,
-                                   cdda_second_sector_cue,
-                                   sizeof(cdda_second_sector_cue) - 1u,
+        assert(psx_cdrom_mount_cue(&machine.cdrom, cdda_cue,
+                                   sizeof(cdda_cue) - 1u,
                                    cdda_image, sizeof(cdda_image)));
         assert(psx_cdrom_write8(&machine.cdrom,
                                 PSX_CDROM_BASE_ADDR + 2u, 0x01u));
@@ -414,9 +413,10 @@ int main(void)
             cdda_image[byte + 2u] = 0x00u;
             cdda_image[byte + 3u] = 0xf0u; /* -4096, little-endian */
         }
-        /* Remount to make the controlled PCM pattern the active next sector. */
-        assert(psx_cdrom_mount_cue(&machine.cdrom, cdda_cue,
-                                   sizeof(cdda_cue) - 1u,
+        /* Remount at INDEX 01 of sector 1 to test its real PCM payload. */
+        assert(psx_cdrom_mount_cue(&machine.cdrom,
+                                   cdda_second_sector_cue,
+                                   sizeof(cdda_second_sector_cue) - 1u,
                                    cdda_image, sizeof(cdda_image)));
         assert(psx_cdrom_write8(&machine.cdrom,
                                 PSX_CDROM_BASE_ADDR + 2u, 0x01u));
