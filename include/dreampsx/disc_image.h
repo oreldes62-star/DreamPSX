@@ -68,6 +68,12 @@ bool psx_disc_mount_cue_reader(PsxDiscImage *disc, const char *cue_text,
                                size_t cue_size, size_t source_size,
                                PsxDiscReadAt read_at, void *read_context);
 void psx_disc_unmount(PsxDiscImage *disc);
+/* Returns CUE track/index and relative/absolute frame positions for an LBA
+ * measured from the first track's INDEX 01. */
+bool psx_disc_get_track_position(const PsxDiscImage *disc, size_t lba,
+                                uint8_t *track_number, uint8_t *index_number,
+                                size_t *relative_frames,
+                                size_t *absolute_frames);
 /* Reads the raw 4-byte sector header and optional 4-byte XA subheader.
  * MODE1/2048 images receive a synthesized header from their disc LBA. */
 bool psx_disc_read_sector_info(const PsxDiscImage *disc, size_t lba,
