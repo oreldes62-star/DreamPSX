@@ -70,7 +70,7 @@ static bool parse_track_mode(char *p, PsxDiscTrackMode *mode,
         *mode = PSX_DISC_MODE2_2352;
         *sector_size = 2352u;
         *data_offset = 24u;
-    } else if (equal_ci(p, "AUDIO/2352")) {
+    } else if (equal_ci(p, "AUDIO") || equal_ci(p, "AUDIO/2352")) {
         *mode = PSX_DISC_AUDIO_2352;
         *sector_size = 2352u;
         *data_offset = 0u;
