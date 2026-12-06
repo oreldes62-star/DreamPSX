@@ -130,6 +130,27 @@ int main(void)
         assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
         assert((machine.dma.dicr & (1u << (24u + 3u))) != 0u);
         assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) != 0u);
+        /* DMA3 completion must propagate through the machine IRQ router
+         * and enter the R3000A exception vector. */
+        machine.cpu.pc = 0x520u;
+        machine.cpu.next_pc = 0x524u;
+        machine.cpu.delay_slot_pending = false;
+        machine.cpu.load_delay_pending = false;
+        psx_irq_write_mask(&machine.irq, (uint16_t)(1u << 3u));
+        machine.cop0_status = PSX_COP0_STATUS_IEC | PSX_COP0_CAUSE_IP2;
+        assert(psx_machine_step(&machine));
+        assert(machine.cop0_epc == 0x520u);
+        assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) ==
+               ((uint32_t)PSX_EXCEPTION_INTERRUPT <<
+                PSX_COP0_CAUSE_EXCCODE_SHIFT));
+        assert(machine.cpu.pc == 0x80000080u);
+        /* Clear DMA3 completion and acknowledge the interrupt. */
+        assert(psx_dma_write32(&machine.dma, PSX_DMA_DICR_ADDR,
+            (1u << 27u) | (1u << 23u) | (1u << (16u + 3u))));
+        psx_irq_write_stat(&machine.irq, (uint16_t)~(1u << 3u));
+        psx_irq_write_mask(&machine.irq, 0u);
+        machine.cop0_status = 0u;
+        psx_machine_refresh_interrupts(&machine);
         assert(psx_memory_read32(&machine.memory, 0x1000u, &first_word));
         assert(first_word == 0x83828180u);
 
