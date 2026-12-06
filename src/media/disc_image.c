@@ -446,33 +446,24 @@ bool psx_disc_read_sector_form2_ex(
     uint8_t destination[PSX_DISC_SECTOR_FORM2_DATA_SIZE],
     PsxDiscXaSubheader *subheader)
 {
+    const PsxDiscTrack *track = find_track(disc, lba);
     size_t source_sector, offset;
-    const uint8_t *sector;
+    uint8_t sector[2352];
 
-    if (!disc || !disc->mounted || !destination || (!disc->source && !disc->read_at) ||
-        disc->mode != PSX_DISC_MODE2_2352 ||
+    if (!track || !destination || (!disc->source && !disc->read_at) ||
+        track->mode != PSX_DISC_MODE2_2352 ||
         disc->source_sector_size != 2352u ||
-        disc->user_data_offset != 24u ||
-        lba >= disc->sector_count ||
-        disc->first_sector > SIZE_MAX - lba ||
+        track->user_data_offset != 24u ||
         disc->source_size % 2352u != 0u ||
-        disc->first_sector >= disc->source_size / 2352u ||
-        disc->sector_count >
-            disc->source_size / 2352u - disc->first_sector)
+        disc->first_sector > SIZE_MAX - lba)
         return false;
-
     source_sector = disc->first_sector + lba;
-    if (source_sector > SIZE_MAX / 2352u)
+    if (source_sector >= disc->source_size / 2352u ||
+        source_sector > SIZE_MAX / 2352u)
         return false;
     offset = source_sector * 2352u;
-    if (offset > disc->source_size ||
-        disc->source_size - offset < 2352u)
+    if (!read_source(disc, offset, sector, 2352u))
         return false;
-    {
-    uint8_t sector_buffer[2352];
-    if (!read_source(disc, offset, sector_buffer, 2352u)) return false;
-    sector = sector_buffer;
-
     if (sector[0] != 0x00u || sector[11] != 0x00u ||
         sector[1] != 0xffu || sector[10] != 0xffu)
         return false;
@@ -491,7 +482,6 @@ bool psx_disc_read_sector_form2_ex(
         subheader->coding = sector[19];
     }
     return true;
-    }
 }
 
 bool psx_disc_read_sector_form2(
