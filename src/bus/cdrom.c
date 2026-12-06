@@ -492,6 +492,14 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
                 break;
             }
             absolute_frames = relative_frames + 150u;
+            if (cdrom->disc.mounted) {
+                if (cdrom->disc.first_sector >
+                    SIZE_MAX - absolute_frames) {
+                    command_error(cdrom);
+                    break;
+                }
+                absolute_frames += cdrom->disc.first_sector;
+            }
             position[0] = 0x01u; /* single-track images currently mounted */
             position[1] = 0x01u; /* INDEX 01 */
             if (!encode_msf_bcd(relative_frames, position + 2u) ||
