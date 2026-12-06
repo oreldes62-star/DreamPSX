@@ -413,7 +413,7 @@ int main(void)
         assert(psx_cdrom_read_xa_audio(
             &stream_cdrom, left, right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES,
             &frames, &rate));
-        assert(frames == 1008u && rate == 0u);
+        assert(frames == 1008u && rate == 37800u);
         psx_cdrom_unmount(&stream_cdrom);
     }
 
