@@ -769,6 +769,37 @@ int main(void)
                PSX_CDROM_XA_PCM_QUEUE_FRAMES - 1u);
     }
 
+    /* Draining the final XA segment must still report the rate of the
+       frames returned; clearing the queue must not erase output metadata. */
+    {
+        PsxCdrom final_segment;
+        int16_t left[2] = {0};
+        int16_t right[2] = {0};
+        size_t frames = 0u;
+        uint16_t rate = 0u;
+
+        assert(psx_cdrom_init(&final_segment));
+        final_segment.xa_pcm_count = 2u;
+        final_segment.xa_audio_due_frames = 2u;
+        final_segment.xa_pcm_sample_rate = 37800u;
+        final_segment.xa_audio_clock_rate_hz = 37800u;
+        final_segment.xa_pcm_left[0] = 123;
+        final_segment.xa_pcm_left[1] = -456;
+        final_segment.xa_pcm_right[0] = -123;
+        final_segment.xa_pcm_right[1] = 456;
+        final_segment.xa_pcm_segment_count = 1u;
+        final_segment.xa_pcm_segments[0].frames = 2u;
+        final_segment.xa_pcm_segments[0].sample_rate_hz = 37800u;
+
+        assert(psx_cdrom_read_xa_audio_timed(
+            &final_segment, left, right, 2u, &frames, &rate));
+        assert(frames == 2u && rate == 37800u);
+        assert(left[0] == 123 && left[1] == -456);
+        assert(right[0] == -123 && right[1] == 456);
+        assert(final_segment.xa_pcm_count == 0u);
+        assert(final_segment.xa_pcm_segment_count == 0u);
+    }
+
     test_xa_clock_chunking_across_rate_boundary();
 
     puts("cdrom tests passed");
