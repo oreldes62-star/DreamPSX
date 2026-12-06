@@ -625,7 +625,7 @@ int main(void)
             assert(!psx_cdrom_read_cdda_sample(
                 &cdda, &left_sample, &right_sample));
         }
-        assert(!psx_cdrom_advance_sector(&cdda) == false);
+        assert(!psx_cdrom_advance_sector(&cdda));
         assert(!cdda.read_active && !cdda.cdda_play_active);
         psx_cdrom_unmount(&cdda);
     }
