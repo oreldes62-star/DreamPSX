@@ -486,6 +486,69 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
     PsxDmaController *dma;
     if (!bus || !bus->initialized || !bus->dma) return false;
     dma = bus->dma;
+
+    /* DMA3 retains channel ownership while each bounded CD-ROM FIFO window
+     * consumes its modeled bus interval. A large clock advance may cross
+     * several windows; process every elapsed boundary deterministically. */
+    while (bus->cdrom_dma_in_progress) {
+        uint32_t window_cycles;
+        bool completed = false;
+        if (cpu_cycles < bus->cdrom_dma_cycles_remaining) {
+            bus->cdrom_dma_cycles_remaining -= cpu_cycles;
+            cpu_cycles = 0u;
+            break;
+        }
+        window_cycles = bus->cdrom_dma_cycles_remaining;
+        cpu_cycles -= window_cycles;
+        bus->cdrom_dma_cycles_remaining = 0u;
+
+        if (bus->cdrom_dma_completion_pending) {
+            (void)psx_dma_complete_channel(dma, 3u);
+            bus->cdrom_dma_in_progress = false;
+            bus->cdrom_dma_completion_pending = false;
+            psx_dma_record_transfer_event(
+                dma, 3u, bus->cdrom_dma_control,
+                bus->cdrom_dma_payload_before,
+                bus->cdrom_dma_headers_before, true);
+            psx_dma_refresh_queue(dma);
+            psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(dma));
+            if (!bus_try_dma(bus)) return false;
+            psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(dma));
+            break;
+        }
+
+        {
+            const uint64_t words_before = psx_dma_cdrom_words_transferred(dma);
+            const bool transfer_ok = psx_dma_execute_cdrom_window_deferred(
+                dma, bus->memory, bus->cdrom,
+                PSX_CDROM_DMA_WINDOW_WORDS, &completed);
+            if (!transfer_ok) {
+                psx_dma_abort_channel(dma, 3u);
+                bus->cdrom_dma_in_progress = false;
+                bus->cdrom_dma_completion_pending = false;
+                bus->cdrom_dma_cycles_remaining = 0u;
+                psx_dma_record_transfer_event(
+                    dma, 3u, bus->cdrom_dma_control,
+                    bus->cdrom_dma_payload_before,
+                    bus->cdrom_dma_headers_before, false);
+                psx_dma_refresh_queue(dma);
+                psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(dma));
+                return false;
+            }
+            {
+                const uint64_t words =
+                    psx_dma_cdrom_words_transferred(dma) - words_before;
+                bus->cdrom_dma_cycles_remaining =
+                    (uint32_t)(words * PSX_CDROM_DMA_WORD_CYCLES);
+                if (bus->cdrom_dma_cycles_remaining == 0u)
+                    bus->cdrom_dma_cycles_remaining = 1u;
+            }
+            bus->cdrom_dma_completion_pending = completed;
+        }
+        if (cpu_cycles == 0u) break;
+    }
+    if (bus->cdrom_dma_in_progress) return true;
+
     if (!dma->chopping_in_progress) {
         if (bus->write_queue_drain_cycles_remaining != 0u ||
             (bus->write_queue_count != 0u &&
