@@ -800,6 +800,59 @@ int main(void)
         assert(final_segment.xa_pcm_segment_count == 0u);
     }
 
+    /* GetlocL (command 10h) returns the current raw sector header and
+       Mode2 subheader. Command 11h is GetlocP, not GetlocL. */
+    {
+        PsxCdrom loc_cdrom;
+        static uint8_t raw_sector[2352u];
+        static const char loc_cue[] =
+            "FILE \"loc.bin\" BINARY\n"
+            "TRACK 01 MODE2/2352\n"
+            "INDEX 01 00:00:00\n";
+        static const uint8_t expected[8] = {
+            0x00u, 0x02u, 0x00u, 0x02u,
+            0x03u, 0x05u, 0x08u, 0x04u
+        };
+
+        memset(raw_sector, 0, sizeof(raw_sector));
+        for (i = 1u; i <= 10u; ++i) raw_sector[i] = 0xffu;
+        raw_sector[12] = 0x00u;
+        raw_sector[13] = 0x02u;
+        raw_sector[14] = 0x00u;
+        raw_sector[15] = 0x02u;
+        raw_sector[16] = 0x03u;
+        raw_sector[17] = 0x05u;
+        raw_sector[18] = 0x08u;
+        raw_sector[19] = 0x04u;
+        memcpy(raw_sector + 20u, raw_sector + 16u, 4u);
+
+        assert(psx_cdrom_init(&loc_cdrom));
+        assert(psx_cdrom_mount_cue(&loc_cdrom, loc_cue,
+                                   sizeof(loc_cue) - 1u,
+                                   raw_sector, sizeof(raw_sector)));
+        select_bank(&loc_cdrom, 0u);
+        assert(psx_cdrom_write8(&loc_cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+        assert(psx_cdrom_write8(&loc_cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+        assert(psx_cdrom_write8(&loc_cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+        assert(psx_cdrom_write8(&loc_cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+        assert(psx_cdrom_write8(&loc_cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+        assert(loc_cdrom.sector_info_valid);
+        assert(loc_cdrom.sector_header[3] == 0x02u);
+        assert(memcmp(loc_cdrom.sector_subheader, expected + 4u, 4u) == 0);
+
+        /* Drain ReadN's one-byte INT3 response before issuing GetlocL. */
+        assert(psx_cdrom_read8(&loc_cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
+        assert(psx_cdrom_write8(&loc_cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x10u));
+        for (i = 0u; i < sizeof(expected); ++i) {
+            assert(psx_cdrom_read8(&loc_cdrom,
+                                   PSX_CDROM_BASE_ADDR + 1u, &value));
+            assert(value == expected[i]);
+        }
+        assert(loc_cdrom.response_count == 0u);
+        assert(psx_cdrom_irq_output(&loc_cdrom));
+        psx_cdrom_unmount(&loc_cdrom);
+    }
+
     test_xa_clock_chunking_across_rate_boundary();
 
     puts("cdrom tests passed");
