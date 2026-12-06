@@ -32,8 +32,12 @@ bool psx_xa_adpcm_decode_unit(PsxXaAdpcmState *state,
         code_count != PSX_XA_ADPCM_SAMPLES_PER_UNIT ||
         filter >= 4u ||
         (bits_per_sample != 4u && bits_per_sample != 8u) ||
-        shift > (bits_per_sample == 4u ? 12u : 8u))
+        shift > 15u)
         return false;
+
+    /* XA reserves shift values 13..15; hardware-compatible decoding treats
+       them as shift 9. Values 9..12 are also accepted for 8-bit streams. */
+    if (shift > 12u) shift = 9u;
 
     /* Validate the complete input before publishing any decoded sample. */
     if (bits_per_sample == 4u) {
@@ -73,7 +77,7 @@ bool psx_xa_adpcm_decode_sound_group(
     int16_t right[PSX_XA_ADPCM_MAX_GROUP_SAMPLES],
     size_t *samples_per_channel)
 {
-    unsigned units, shift_limit;
+    unsigned units;
     size_t counts[2] = { 0u, 0u };
 
     if (!group || !states || !left || !right || !samples_per_channel ||
@@ -81,12 +85,9 @@ bool psx_xa_adpcm_decode_sound_group(
         return false;
 
     units = bits_per_sample == 4u ? 8u : 4u;
-    shift_limit = bits_per_sample == 4u ? 12u : 8u;
 
-    /* Validate every unit header before changing predictor state or output. */
-    for (unsigned unit = 0u; unit < units; ++unit) {
-        if ((group[4u + unit] & 0x0fu) > shift_limit) return false;
-    }
+    /* All four-bit shift fields are representable; 13..15 are normalized
+       to 9 by the unit decoder as on PlayStation-compatible XA hardware. */
 
     for (unsigned unit = 0u; unit < units; ++unit) {
         unsigned channel = stereo ? (unit & 1u) : 0u;
@@ -139,7 +140,7 @@ bool psx_xa_adpcm_decode_sector(
     int16_t group_right[PSX_XA_ADPCM_MAX_GROUP_SAMPLES];
     size_t group_samples, required_samples;
     bool stereo;
-    unsigned units, shift_limit;
+    unsigned units;
 
     if (!payload || payload_size < PSX_XA_ADPCM_SECTOR_PAYLOAD_SIZE ||
         !format || !states || !left || !right || !samples_per_channel ||
@@ -151,22 +152,13 @@ bool psx_xa_adpcm_decode_sector(
 
     stereo = format->channels == 2u;
     units = format->bits_per_sample == 4u ? 8u : 4u;
-    shift_limit = format->bits_per_sample == 4u ? 12u : 8u;
     group_samples = (size_t)units * PSX_XA_ADPCM_SAMPLES_PER_UNIT /
                     (stereo ? 2u : 1u);
     required_samples = group_samples * PSX_XA_ADPCM_SECTOR_GROUPS;
     if (output_capacity < required_samples) return false;
 
-    /* Validate every group before decoding, so malformed headers cannot
-       partially advance the caller's predictor history. */
-    for (unsigned group = 0u; group < PSX_XA_ADPCM_SECTOR_GROUPS; ++group) {
-        const uint8_t *source =
-            payload + (size_t)group * PSX_XA_ADPCM_GROUP_SIZE;
-        for (unsigned unit = 0u; unit < units; ++unit) {
-            if ((source[4u + unit] & 0x0fu) > shift_limit) return false;
-        }
-    }
-
+    /* Decode into private state/output first: any structural failure leaves
+       the caller's predictor history and PCM buffers untouched. */
     next_states[0] = states[0];
     next_states[1] = states[1];
     for (unsigned group = 0u; group < PSX_XA_ADPCM_SECTOR_GROUPS; ++group) {
