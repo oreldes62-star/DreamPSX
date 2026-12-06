@@ -1469,9 +1469,12 @@ int main(void)
      * both directions: RAM -> SPU RAM, then SPU RAM -> main RAM. */
     {
         PsxDmaController dma = {0};
+        PsxSpu dma_spu = {0};
         uint32_t value = 0u;
 
         assert(psx_dma_init(&dma));
+        assert(psx_spu_init(&dma_spu));
+        bus.spu = &dma_spu;
         psx_bus_attach_dma(&bus, &dma);
         /* Reuse the same low-RAM fixture as the DMA unit test so this
          * integration case isolates bus arbitration and endpoint routing. */
@@ -1492,10 +1495,10 @@ int main(void)
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x48u,
                                0x11000001u));
         assert(psx_dma_data_words_transferred(&dma) == 2u);
-        assert(spu.ram[0x200u] == 0xcdu && spu.ram[0x201u] == 0xabu);
-        assert(spu.ram[0x202u] == 0x34u && spu.ram[0x203u] == 0x12u);
-        assert(spu.ram[0x204u] == 0xf0u && spu.ram[0x205u] == 0xdeu);
-        assert(spu.ram[0x206u] == 0x78u && spu.ram[0x207u] == 0x56u);
+        assert(dma_spu.ram[0x200u] == 0xcdu && dma_spu.ram[0x201u] == 0xabu);
+        assert(dma_spu.ram[0x202u] == 0x34u && dma_spu.ram[0x203u] == 0x12u);
+        assert(dma_spu.ram[0x204u] == 0xf0u && dma_spu.ram[0x205u] == 0xdeu);
+        assert(dma_spu.ram[0x206u] == 0x78u && dma_spu.ram[0x207u] == 0x56u);
         assert((dma.channel[4].chcr & (1u << 24u)) == 0u);
         assert((dma.dicr & (1u << 28u)) != 0u);
 
@@ -1518,6 +1521,7 @@ int main(void)
         assert((dma.channel[4].chcr & (1u << 24u)) == 0u);
         assert((dma.dicr & (1u << 28u)) != 0u);
         psx_bus_attach_dma(&bus, NULL);
+        bus.spu = &spu;
     }
 
     /* SPU IRQA reached through the CPU transfer-data port must pulse
