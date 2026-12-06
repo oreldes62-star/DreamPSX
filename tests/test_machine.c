@@ -347,9 +347,11 @@ int main(void)
         for (size_t frame = 0u;
              frame < PSX_CDROM_CDDA_SECTOR_FRAMES; ++frame) {
             assert(output[frame * PSX_AUDIO_CHANNEL_COUNT] ==
-                   machine.cdrom.cdda_pcm_left[frame]);
+                   (int16_t)(((int32_t)machine.cdrom.cdda_pcm_left[frame] *
+                              0x7f) / 0x80));
             assert(output[frame * PSX_AUDIO_CHANNEL_COUNT + 1u] ==
-                   machine.cdrom.cdda_pcm_right[frame]);
+                   (int16_t)(((int32_t)machine.cdrom.cdda_pcm_right[frame] *
+                              0x7f) / 0x80));
         }
         machine.cdrom.cdda_play_active = false;
         psx_machine_reset(&machine);
