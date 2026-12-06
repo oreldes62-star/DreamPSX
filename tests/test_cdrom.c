@@ -853,6 +853,22 @@ int main(void)
         }
         assert(loc_cdrom.response_count == 0u);
         assert(psx_cdrom_irq_output(&loc_cdrom));
+
+        /* GetlocP (11h): track/index, relative MSF, absolute MSF. */
+        {
+            static const uint8_t expected_position[8] = {
+                0x01u, 0x01u, 0x00u, 0x00u,
+                0x00u, 0x00u, 0x02u, 0x00u
+            };
+            assert(psx_cdrom_write8(&loc_cdrom,
+                                    PSX_CDROM_BASE_ADDR + 1u, 0x11u));
+            for (i = 0u; i < sizeof(expected_position); ++i) {
+                assert(psx_cdrom_read8(&loc_cdrom,
+                                       PSX_CDROM_BASE_ADDR + 1u, &value));
+                assert(value == expected_position[i]);
+            }
+            assert(loc_cdrom.response_count == 0u);
+        }
         psx_cdrom_unmount(&loc_cdrom);
         assert(!loc_cdrom.sector_info_valid);
         assert(!loc_cdrom.current_disc_lba_valid);
