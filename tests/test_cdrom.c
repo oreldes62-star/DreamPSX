@@ -827,6 +827,10 @@ int main(void)
         memcpy(raw_sector + 20u, raw_sector + 16u, 4u);
 
         assert(psx_cdrom_init(&loc_cdrom));
+        select_bank(&loc_cdrom, 1u);
+        assert(psx_cdrom_write8(&loc_cdrom,
+                               PSX_CDROM_BASE_ADDR + 2u, 0x04u));
+        select_bank(&loc_cdrom, 0u);
         assert(psx_cdrom_mount_cue(&loc_cdrom, loc_cue,
                                    sizeof(loc_cue) - 1u,
                                    raw_sector, sizeof(raw_sector)));
