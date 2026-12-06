@@ -631,7 +631,7 @@ int main(void)
             assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 1u, 0x09u));
             assert(cdda.cdda_paused && !cdda.cdda_play_active);
             assert(cdda.cdda_pcm_index == 1u);
-            psx_cdrom_advance_cycles(&cdda, PSX_CDROM_PAUSE_NORMAL_CYCLES);
+            psx_cdrom_advance_cycles(&cdda, PSX_CDROM_PAUSE_DOUBLE_CYCLES);
             assert(cdda.pending_command == 0u);
             assert(cdda.cdda_paused && cdda.cdda_pcm_index == 1u);
 
