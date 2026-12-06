@@ -43,6 +43,9 @@ typedef struct {
     uint8_t request;
     uint8_t drive_status;
     uint8_t sector_data[PSX_CDROM_MAX_SECTOR_SIZE];
+    uint8_t sector_header[4];
+    uint8_t sector_subheader[4];
+    bool sector_info_valid;
     uint16_t data_index;
     uint16_t data_count;
     bool read_active;
