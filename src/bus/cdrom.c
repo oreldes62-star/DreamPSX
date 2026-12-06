@@ -96,6 +96,9 @@ static void reset_xa_audio(PsxCdrom *cdrom)
     cdrom->xa_audio_clock_rate_hz = 0u;
     cdrom->xa_audio_due_frames = 0u;
     cdrom->xa_audio_underrun_frames = 0u;
+    cdrom->cdda_pcm_index = 0u;
+    memset(cdrom->cdda_pcm_left, 0, sizeof(cdrom->cdda_pcm_left));
+    memset(cdrom->cdda_pcm_right, 0, sizeof(cdrom->cdda_pcm_right));
 }
 
 static PsxCdromXaPcmSegment *xa_pcm_segment_at(PsxCdrom *cdrom,
@@ -260,11 +263,35 @@ static bool load_current_sector(PsxCdrom *cdrom)
         return false;
     offset = (size_t)(absolute_frame - 150u);
     cdrom->xa_subheader_valid = false;
+    cdrom->cdda_pcm_index = 0u;
     clear_sector_info(cdrom);
     if (cdrom->disc.mounted) {
         PsxDiscTrackMode track_mode;
         if (!psx_disc_get_track_mode(&cdrom->disc, offset, &track_mode))
             return false;
+        if (track_mode == PSX_DISC_AUDIO_2352) {
+            uint8_t raw_audio[2352u];
+            if (!cdrom->cdda_play_active ||
+                !psx_disc_read_audio_sector(&cdrom->disc, offset, raw_audio))
+                return false;
+            for (size_t i = 0u; i < PSX_CDROM_CDDA_SECTOR_FRAMES; ++i) {
+                const size_t byte = i * 4u;
+                cdrom->cdda_pcm_left[i] = (int16_t)(
+                    (uint16_t)raw_audio[byte] |
+                    ((uint16_t)raw_audio[byte + 1u] << 8u));
+                cdrom->cdda_pcm_right[i] = (int16_t)(
+                    (uint16_t)raw_audio[byte + 2u] |
+                    ((uint16_t)raw_audio[byte + 3u] << 8u));
+            }
+            cdrom->data_count = 0u;
+            cdrom->current_disc_lba = offset;
+            cdrom->current_disc_lba_valid = true;
+            cdrom->sector_info_valid = true;
+            cdrom->drive_status &= (uint8_t)~0x01u;
+            cdrom->drive_status |= 0x22u;
+            command_complete(cdrom, 1u);
+            return true;
+        }
         if (track_mode == PSX_DISC_MODE2_2352 &&
             psx_disc_read_sector_form2_ex(&cdrom->disc, offset,
                                           cdrom->sector_data,
@@ -341,6 +368,63 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         (void)push_response(cdrom, cdrom->drive_status);
         command_complete(cdrom, 3u);
         break;
+    case 0x03u: /* Play: begin CDDA playback at the selected track. */
+        {
+            uint8_t track_number = 0u;
+            size_t track_lba;
+            PsxDiscTrackMode track_mode;
+            if (cdrom->parameter_count != 0u &&
+                (!pop_parameter(cdrom, &track_number) ||
+                 !bcd_valid(track_number, 99u))) {
+                command_error(cdrom);
+                break;
+            }
+            if (!cdrom->disc.mounted) {
+                command_error(cdrom);
+                break;
+            }
+            if (track_number != 0u) {
+                if (!psx_disc_get_track_start_lba(&cdrom->disc,
+                                                  track_number, &track_lba) ||
+                    !psx_disc_get_track_mode(&cdrom->disc, track_lba,
+                                             &track_mode) ||
+                    track_mode != PSX_DISC_AUDIO_2352 ||
+                    !encode_msf_bcd(track_lba + 150u, cdrom->location)) {
+                    command_error(cdrom);
+                    break;
+                }
+            } else {
+                const unsigned minute =
+                    (unsigned)(cdrom->location[0] >> 4u) * 10u +
+                    (unsigned)(cdrom->location[0] & 0x0fu);
+                const unsigned second =
+                    (unsigned)(cdrom->location[1] >> 4u) * 10u +
+                    (unsigned)(cdrom->location[1] & 0x0fu);
+                const unsigned frame =
+                    (unsigned)(cdrom->location[2] >> 4u) * 10u +
+                    (unsigned)(cdrom->location[2] & 0x0fu);
+                const size_t lba =
+                    (size_t)((minute * 60u + second) * 75u + frame);
+                if (lba < 150u ||
+                    !psx_disc_get_track_mode(&cdrom->disc, lba - 150u,
+                                             &track_mode) ||
+                    track_mode != PSX_DISC_AUDIO_2352) {
+                    command_error(cdrom);
+                    break;
+                }
+            }
+            cdrom->cdda_play_active = true;
+            cdrom->read_active = true;
+            if (!load_current_sector(cdrom)) {
+                cdrom->cdda_play_active = false;
+                cdrom->read_active = false;
+                command_error(cdrom);
+                break;
+            }
+            (void)push_response(cdrom, cdrom->drive_status);
+            command_complete(cdrom, 3u);
+        }
+        break;
     case 0x02u: /* Setloc: three BCD MSF bytes. */
         if (cdrom->parameter_count < 3u ||
             !pop_parameter(cdrom, &cdrom->location[0]) ||
@@ -355,7 +439,8 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         (void)push_response(cdrom, cdrom->drive_status);
         command_complete(cdrom, 3u);
         break;
-    case 0x06u: /* ReadN starts a continuous sector stream. */
+    case 0x06u: /* ReadN starts a continuous data-sector stream. */
+        cdrom->cdda_play_active = false;
         cdrom->read_active = true;
         if (!load_current_sector(cdrom)) {
             cdrom->read_active = false;
@@ -383,6 +468,8 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         }
         cdrom->pending_command = command;
         cdrom->command_cycles_remaining = delay;
+        cdrom->read_active = false;
+        cdrom->cdda_play_active = false;
         (void)push_response(cdrom, cdrom->drive_status);
         command_complete(cdrom, 3u);
         break;
@@ -622,6 +709,7 @@ bool psx_cdrom_advance_sector(PsxCdrom *cdrom)
     increment_location(cdrom);
     if (!load_current_sector(cdrom)) {
         cdrom->read_active = false;
+        cdrom->cdda_play_active = false;
         cdrom->drive_status |= 0x01u;
         cdrom->drive_status &= (uint8_t)~0x20u;
         command_complete(cdrom, 5u);
@@ -799,6 +887,19 @@ bool psx_cdrom_xa_sector_matches_filter(const PsxCdrom *cdrom)
            cdrom->xa_subheader.channel == cdrom->xa_filter_channel;
 }
 
+
+bool psx_cdrom_read_cdda_sample(PsxCdrom *cdrom, int16_t *left,
+                                int16_t *right)
+{
+    if (!cdrom || !cdrom->initialized || !cdrom->cdda_play_active ||
+        !left || !right ||
+        cdrom->cdda_pcm_index >= PSX_CDROM_CDDA_SECTOR_FRAMES)
+        return false;
+    *left = cdrom->cdda_pcm_left[cdrom->cdda_pcm_index];
+    *right = cdrom->cdda_pcm_right[cdrom->cdda_pcm_index];
+    ++cdrom->cdda_pcm_index;
+    return true;
+}
 
 bool psx_cdrom_read_xa_audio(PsxCdrom *cdrom, int16_t *left, int16_t *right,
                              size_t max_frames, size_t *frames_read,
