@@ -239,6 +239,9 @@ static bool load_current_sector(PsxCdrom *cdrom)
         return false;
     offset = (size_t)(absolute_frame - 150u);
     cdrom->xa_subheader_valid = false;
+    cdrom->sector_info_valid = false;
+    memset(cdrom->sector_header, 0, sizeof(cdrom->sector_header));
+    memset(cdrom->sector_subheader, 0, sizeof(cdrom->sector_subheader));
     if (cdrom->disc.mounted) {
         if (cdrom->disc.mode == PSX_DISC_MODE2_2352 &&
             psx_disc_read_sector_form2_ex(&cdrom->disc, offset,
@@ -252,6 +255,11 @@ static bool load_current_sector(PsxCdrom *cdrom)
                 return false;
             cdrom->data_count = PSX_CDROM_SECTOR_SIZE;
         }
+        if (!psx_disc_read_sector_info(&cdrom->disc, offset,
+                                       cdrom->sector_header,
+                                       cdrom->sector_subheader))
+            return false;
+        cdrom->sector_info_valid = true;
     } else {
         offset *= PSX_CDROM_SECTOR_SIZE;
         if (offset > cdrom->iso_size ||
@@ -260,6 +268,9 @@ static bool load_current_sector(PsxCdrom *cdrom)
         memcpy(cdrom->sector_data, cdrom->iso_data + offset,
                PSX_CDROM_SECTOR_SIZE);
         cdrom->data_count = PSX_CDROM_SECTOR_SIZE;
+        memcpy(cdrom->sector_header, cdrom->location, 3u);
+        cdrom->sector_header[3] = 1u;
+        cdrom->sector_info_valid = true;
     }
     cdrom->data_index = 0u;
 
@@ -405,7 +416,19 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         (void)push_response(cdrom, cdrom->drive_status);
         command_complete(cdrom, 3u);
         break;
-    case 0x11u: /* GetlocL requires sector-header decoding, not implemented. */
+    case 0x10u: /* GetlocL: current sector header and XA subheader. */
+        if (!cdrom->sector_info_valid ||
+            cdrom->response_count > PSX_CDROM_FIFO_CAPACITY - 8u) {
+            command_error(cdrom);
+            break;
+        }
+        for (unsigned i = 0u; i < 4u; ++i)
+            (void)push_response(cdrom, cdrom->sector_header[i]);
+        for (unsigned i = 0u; i < 4u; ++i)
+            (void)push_response(cdrom, cdrom->sector_subheader[i]);
+        command_complete(cdrom, 3u);
+        break;
+    case 0x11u: /* GetlocP needs Subchannel-Q data, not available yet. */
     default:
         command_error(cdrom);
         break;
@@ -447,6 +470,9 @@ void psx_cdrom_reset(PsxCdrom *cdrom)
     cdrom->location[2] = 0u;
     memset(&cdrom->xa_subheader, 0, sizeof(cdrom->xa_subheader));
     cdrom->xa_subheader_valid = false;
+    cdrom->sector_info_valid = false;
+    memset(cdrom->sector_header, 0, sizeof(cdrom->sector_header));
+    memset(cdrom->sector_subheader, 0, sizeof(cdrom->sector_subheader));
 }
 
 bool psx_cdrom_mount_iso(PsxCdrom *cdrom, const uint8_t *image, size_t size)
