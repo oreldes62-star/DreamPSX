@@ -171,6 +171,9 @@ int main(void)
     assert(psx_bus_write32(&machine.bus, 0x1f8010b0u, 0x00001000u));
     assert(psx_bus_write32(&machine.bus, 0x1f8010b4u, 512u));
     assert(psx_bus_write32(&machine.bus, 0x1f8010b8u, 0x11000000u));
+    /* DMA3 now retires after sixteen timed 32-word windows. */
+    assert(psx_bus_advance_dma_cycles(
+        &machine.bus, PSX_CDROM_SECTOR_SIZE / 4u));
     assert(machine.cdrom.data_count == 0u);
     assert(psx_dma_cdrom_words_transferred(&machine.dma) == 512u);
     assert(psx_bus_read32(&machine.bus, 0x00001000u, &word));
