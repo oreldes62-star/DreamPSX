@@ -83,7 +83,13 @@ jobs:
             -N \
             -o platform/dreamcast/audio-smoke/dreampsx-diagnostic.cdi
 
-      - name: Upload Dreamcast ELF
+      - name: Validate diagnostic CDI image
+        run: |
+          test -s platform/dreamcast/audio-smoke/dreampsx-diagnostic.cdi
+          file platform/dreamcast/audio-smoke/dreampsx-diagnostic.cdi
+          sha256sum platform/dreamcast/audio-smoke/dreampsx-diagnostic.cdi
+
+      - name: Upload Dreamcast CDI and ELF
         uses: actions/upload-artifact@v4
         with:
           name: dreampsx-dreamcast-build
