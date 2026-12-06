@@ -11,26 +11,6 @@ bool psx_xa_resampler_init(PsxXaResampler *resampler, uint32_t input_rate_hz)
     return true;
 }
 
-bool psx_xa_resampler_set_rate(PsxXaResampler *resampler,
-                               uint32_t input_rate_hz)
-{
-    uint32_t phase;
-    if (!resampler ||
-        (input_rate_hz != 18900u && input_rate_hz != 37800u))
-        return false;
-    if (resampler->input_rate_hz == 0u)
-        return psx_xa_resampler_init(resampler, input_rate_hz);
-
-    /* XA sectors may switch coding cadence abruptly. Never interpolate
-     * across two sectors with different rates: keep the fractional output
-     * clock, but start a fresh two-sample window in the new segment. */
-    phase = resampler->phase;
-    memset(resampler, 0, sizeof(*resampler));
-    resampler->input_rate_hz = input_rate_hz;
-    resampler->phase = phase;
-    return true;
-}
-
 void psx_xa_resampler_reset(PsxXaResampler *resampler)
 {
     if (resampler) memset(resampler, 0, sizeof(*resampler));
