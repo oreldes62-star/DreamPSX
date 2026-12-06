@@ -78,9 +78,6 @@ int main(void)
     assert(disc.first_sector == 1u && disc.sector_count == 3u);
     assert(psx_disc_read_sector(&disc, 0u, output));
     assert(output[0] == 0x20u);
-    assert(!psx_disc_mount_cue(&disc, cue_bad_index_order,
-                              sizeof(cue_bad_index_order) - 1u,
-                              raw, sizeof(raw)));
     {
         PsxDiscImage damaged = disc;
         damaged.user_data_offset = UINT16_MAX;
@@ -95,6 +92,9 @@ int main(void)
         damaged.mode = (PsxDiscTrackMode)99;
         assert(!psx_disc_read_sector(&damaged, 0u, output));
     }
+    assert(!psx_disc_mount_cue(&disc, cue_bad_index_order,
+                               sizeof(cue_bad_index_order) - 1u,
+                               raw, sizeof(raw)));
     psx_disc_unmount(&disc);
     assert(!disc.mounted);
 
