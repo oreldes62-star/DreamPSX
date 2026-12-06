@@ -3,7 +3,11 @@
 
 static void clear_sector_info(PsxCdrom *cdrom)
 {
-    clear_sector_info(cdrom);
+    cdrom->sector_info_valid = false;
+    cdrom->current_disc_lba = 0u;
+    cdrom->current_disc_lba_valid = false;
+    memset(cdrom->sector_header, 0, sizeof(cdrom->sector_header));
+    memset(cdrom->sector_subheader, 0, sizeof(cdrom->sector_subheader));
 }
 
 static uint8_t cdrom_status(const PsxCdrom *cdrom)
