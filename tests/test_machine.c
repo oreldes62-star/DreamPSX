@@ -339,10 +339,9 @@ int main(void)
         assert(psx_machine_render_audio(
             &machine, PSX_CDROM_CDDA_SECTOR_FRAMES, &queued));
         assert(queued == PSX_CDROM_CDDA_SECTOR_FRAMES);
-        /* The machine drains all 588 frames and advances to the
-         * end of this one-sector track, which resets the PCM cursor. */
-        assert(!machine.cdrom.cdda_play_active);
-        assert(machine.cdrom.cdda_pcm_index == 0u);
+        assert(machine.cdrom.cdda_play_active);
+        assert(machine.cdrom.cdda_pcm_index ==
+               PSX_CDROM_CDDA_SECTOR_FRAMES);
         assert(psx_machine_read_audio(
             &machine, output, PSX_CDROM_CDDA_SECTOR_FRAMES) ==
                PSX_CDROM_CDDA_SECTOR_FRAMES);
@@ -434,8 +433,10 @@ int main(void)
             PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x7fu));
         assert(psx_machine_advance_system_cycles(
             &machine, PSX_CDROM_CDDA_SECTOR_FRAMES * 768u));
-        assert(machine.cdrom.cdda_pcm_index ==
-               PSX_CDROM_CDDA_SECTOR_FRAMES);
+        /* The clocked machine consumes the whole sector, then reaches
+         * the end of the one-sector CUE track and stops playback. */
+        assert(!machine.cdrom.cdda_play_active);
+        assert(machine.cdrom.cdda_pcm_index == 0u);
         assert(psx_machine_read_audio(
             &machine, second_sector_output,
             PSX_CDROM_CDDA_SECTOR_FRAMES) ==
