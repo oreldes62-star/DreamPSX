@@ -358,6 +358,9 @@ int main(void)
         assert(psx_cdrom_write8(&window_cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
         assert(psx_cdrom_write8(&window_cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
         assert(window_cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+        assert(psx_cdrom_write8(&window_cdrom, PSX_CDROM_BASE_ADDR, 2u));
+        assert(psx_cdrom_write8(&window_cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_cdrom_write8(&window_cdrom, PSX_CDROM_BASE_ADDR, 0u));
         assert(psx_dma_write32(&window_dma, PSX_DMA_DPCR_ADDR,
                                window_dma.dpcr | (1u << 15u)));
         assert(psx_dma_write32(&window_dma, PSX_DMA_BASE_ADDR + 0x30u,
