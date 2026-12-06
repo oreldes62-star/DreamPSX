@@ -595,33 +595,24 @@ int main(void)
             &cdrom, left, right, 8u, &frames, &rate));
         assert(frames == 1u && rate == 18900u);
         assert(left[0] == 4096 && right[0] == 4096);
-        psx_cdrom_advance_xa_audio_cycles(&cdrom, 1792u);
-        assert(psx_cdrom_read_xa_audio_timed(
-            &cdrom, left, right, 8u, &frames, &rate));
-        assert(frames == 1u && rate == 18900u);
-        assert(psx_cdrom_read_xa_audio(&cdrom, left, right, 64u,
-                                       &frames, &rate));
-        assert(frames == 64u && rate == 18900u);
-
-        assert(psx_cdrom_read_xa_audio(&cdrom, left, right,
-                                       PSX_XA_ADPCM_MAX_SECTOR_SAMPLES,
-                                       &frames, &rate));
-        assert(frames == 4032u - 66u);
-        assert(rate == 0u && cdrom.xa_pcm_count == 0u);
-        psx_cdrom_advance_xa_audio_cycles(&cdrom, 1792u);
-        assert(cdrom.xa_audio_underrun_frames == 1u);
-
-        /* The next sector has a different channel and is suppressed by the
-           active file/channel filter instead of leaking into the CPU FIFO. */
-        assert(psx_cdrom_advance_sector(&cdrom));
-        assert(cdrom.data_count == 0u && cdrom.xa_pcm_count == 0u);
-        assert(psx_cdrom_read_xa_audio(&cdrom, left, right, 8u,
-                                       &frames, &rate));
-        assert(frames == 0u && rate == 0u);
-
-        /* A matching 37.8 kHz sector uses the shorter 896-cycle cadence. */
+        /* The next sector is filtered out, but the first decoded sector
+           remains queued while the stream advances. */
         assert(psx_cdrom_advance_sector(&cdrom));
         assert(cdrom.data_count == 0u && cdrom.xa_pcm_count == 4032u);
+        assert(psx_cdrom_advance_sector(&cdrom));
+        assert(cdrom.data_count == 0u && cdrom.xa_pcm_count == 8064u);
+        assert(cdrom.xa_pcm_segment_count == 2u);
+        assert(cdrom.xa_pcm_segments[cdrom.xa_pcm_segment_head].sample_rate_hz
+               == 18900u);
+        psx_cdrom_advance_xa_audio_cycles(&cdrom,
+            (uint32_t)((uint64_t)4032u * PSX_CDROM_SYSTEM_CLOCK_HZ / 18900u));
+        assert(cdrom.xa_audio_due_frames == 4032u);
+        assert(psx_cdrom_read_xa_audio_timed(
+            &cdrom, left, right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES,
+            &frames, &rate));
+        assert(frames == 4032u && rate == 18900u);
+        assert(cdrom.xa_pcm_count == 4032u);
+        assert(cdrom.xa_pcm_sample_rate == 37800u);
         psx_cdrom_advance_xa_audio_cycles(&cdrom, 895u);
         assert(psx_cdrom_read_xa_audio_timed(
             &cdrom, left, right, 8u, &frames, &rate));
@@ -631,6 +622,7 @@ int main(void)
             &cdrom, left, right, 8u, &frames, &rate));
         assert(frames == 1u && rate == 37800u);
         assert(left[0] == 4096 && right[0] == 4096);
+        psx_cdrom_unmount(&cdrom);
         psx_cdrom_unmount(&cdrom);
     }
 
