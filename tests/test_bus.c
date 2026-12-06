@@ -534,6 +534,9 @@ int main(void)
         assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
         assert((stat & (1u << 3u)) == 0u);
 
+        /* Start this isolated check with a clear DMA3 completion latch;
+         * the preceding MMIO integration case intentionally completed DMA3. */
+        dma.dicr &= ~(1u << 27u);
         /* A deferred final window copies its payload but must not retire
          * CHCR or latch DICR until the bus scheduler accounts for its time. */
         cdrom.data_index = 0u;
