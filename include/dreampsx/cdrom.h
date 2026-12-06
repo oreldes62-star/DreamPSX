@@ -46,6 +46,8 @@ typedef struct {
     uint8_t sector_header[4];
     uint8_t sector_subheader[4];
     bool sector_info_valid;
+    size_t current_disc_lba;
+    bool current_disc_lba_valid;
     uint16_t data_index;
     uint16_t data_count;
     bool read_active;
