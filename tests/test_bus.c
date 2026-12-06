@@ -1496,7 +1496,7 @@ int main(void)
         /* Reverse direction: the SPU read FIFO is filled from SPU RAM,
          * then DMA writes the two reconstructed words into main RAM. */
         assert(psx_bus_write16(&bus, PSX_SPU_BASE_ADDR +
-                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0120u));
+                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0040u));
         assert(psx_bus_write16(&bus, PSX_SPU_BASE_ADDR +
                                PSX_SPU_CONTROL_OFFSET, 0x0030u));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x40u, 0x1940u));
