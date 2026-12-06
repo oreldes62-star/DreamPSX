@@ -854,6 +854,8 @@ int main(void)
         assert(loc_cdrom.response_count == 0u);
         assert(psx_cdrom_irq_output(&loc_cdrom));
         psx_cdrom_unmount(&loc_cdrom);
+        assert(!loc_cdrom.sector_info_valid);
+        assert(!loc_cdrom.current_disc_lba_valid);
     }
 
     test_xa_clock_chunking_across_rate_boundary();
