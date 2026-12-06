@@ -64,10 +64,39 @@ static void test_long_run_cadence(uint32_t input_rate_hz)
     assert(r.phase == 0u);
 }
 
+static void test_rate_transition_preserves_boundary(void)
+{
+    PsxXaResampler r;
+    int16_t left = 0;
+    int16_t right = 0;
+
+    assert(psx_xa_resampler_init(&r, 18900u));
+    assert(psx_xa_resampler_push(&r, 0, 0));
+    assert(psx_xa_resampler_push(&r, 1000, -1000));
+    /* Consume exactly the old-rate interval until its final sample is
+     * retained as the left endpoint of the next interpolation interval. */
+    assert(psx_xa_resampler_read(&r, &left, &right));
+    assert(psx_xa_resampler_read(&r, &left, &right));
+    assert(psx_xa_resampler_read(&r, &left, &right));
+    assert(r.have_previous && !r.have_next);
+    assert(r.previous_left == 1000 && r.previous_right == -1000);
+    assert(r.phase == 12600u);
+
+    assert(psx_xa_resampler_set_rate(&r, 37800u));
+    assert(r.input_rate_hz == 37800u);
+    assert(r.have_previous && !r.have_next);
+    assert(r.previous_left == 1000 && r.phase == 12600u);
+    assert(psx_xa_resampler_push(&r, 2000, -2000));
+    assert(psx_xa_resampler_read(&r, &left, &right));
+    assert(left == 1286 && right == -1286);
+    assert(!psx_xa_resampler_set_rate(&r, 44100u));
+}
+
 int main(void)
 {
     test_18900();
     test_37800();
+    test_rate_transition_preserves_boundary();
     test_long_run_cadence(18900u);
     test_long_run_cadence(37800u);
     return 0;
