@@ -374,6 +374,10 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
             uint8_t track_number = 0u;
             size_t track_lba;
             PsxDiscTrackMode track_mode;
+            if (cdrom->parameter_count > 1u) {
+                command_error(cdrom);
+                break;
+            }
             if (cdrom->parameter_count != 0u) {
                 if (!pop_parameter(cdrom, &track_number) ||
                     !bcd_valid(track_number, 99u)) {
