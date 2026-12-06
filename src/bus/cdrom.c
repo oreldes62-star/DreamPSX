@@ -654,6 +654,7 @@ void psx_cdrom_reset(PsxCdrom *cdrom)
     cdrom->data_count = 0u;
     cdrom->read_active = false;
     cdrom->cdda_play_active = false;
+    cdrom->cdda_paused = false;
     cdrom->cdda_pcm_index = 0u;
     cdrom->mode = 0u;
     cdrom->xa_filter_file = 0u;
@@ -703,6 +704,9 @@ bool psx_cdrom_mount_disc(PsxCdrom *cdrom, const PsxDiscImage *disc)
     cdrom->data_index = 0u;
     cdrom->data_count = 0u;
     cdrom->read_active = false;
+    cdrom->cdda_play_active = false;
+    cdrom->cdda_paused = false;
+    cdrom->cdda_pcm_index = 0u;
     clear_sector_info(cdrom);
     reset_xa_audio(cdrom);
     cdrom->drive_status &= (uint8_t)~0x01u;
@@ -729,6 +733,7 @@ void psx_cdrom_unmount(PsxCdrom *cdrom)
     cdrom->data_count = 0u;
     cdrom->read_active = false;
     cdrom->cdda_play_active = false;
+    cdrom->cdda_paused = false;
     cdrom->cdda_pcm_index = 0u;
     clear_sector_info(cdrom);
     reset_xa_audio(cdrom);
@@ -747,6 +752,7 @@ bool psx_cdrom_advance_sector(PsxCdrom *cdrom)
         const bool was_cdda = cdrom->cdda_play_active;
         cdrom->read_active = false;
         cdrom->cdda_play_active = false;
+        cdrom->cdda_paused = false;
         cdrom->drive_status &= (uint8_t)~0x20u;
         if (was_cdda) {
             /* Reaching the end of a CDDA track/disc is normal playback
