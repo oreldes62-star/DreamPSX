@@ -586,15 +586,17 @@ int main(void)
 
     /* Play selects a CDDA track and exposes byte-exact little-endian PCM. */
     {
-        static uint8_t mixed_disc[3u * 2352u];
+        static uint8_t mixed_disc[4u * 2352u];
         static const char mixed_cue[] =
             "FILE \"mixed.bin\" BINARY\n"
             "TRACK 01 MODE1/2352\n"
             "INDEX 01 00:00:00\n"
             "TRACK 02 AUDIO\n"
             "INDEX 01 00:00:01\n"
-            "TRACK 03 MODE1/2352\n"
-            "INDEX 01 00:00:02\n";
+            "TRACK 03 AUDIO\n"
+            "INDEX 01 00:00:02\n"
+            "TRACK 04 MODE1/2352\n"
+            "INDEX 01 00:00:03\n";
         PsxCdrom cdda;
         for (size_t frame = 0u; frame < PSX_CDROM_CDDA_SECTOR_FRAMES; ++frame) {
             const size_t byte = 2352u + frame * 4u;
@@ -604,6 +606,13 @@ int main(void)
             mixed_disc[byte + 1u] = (uint8_t)(left >> 8u);
             mixed_disc[byte + 2u] = (uint8_t)right;
             mixed_disc[byte + 3u] = (uint8_t)(right >> 8u);
+            const size_t next_byte = 2u * 2352u + frame * 4u;
+            const uint16_t next_left = (uint16_t)(0x2345u + frame);
+            const uint16_t next_right = (uint16_t)(0xdcba - frame);
+            mixed_disc[next_byte] = (uint8_t)next_left;
+            mixed_disc[next_byte + 1u] = (uint8_t)(next_left >> 8u);
+            mixed_disc[next_byte + 2u] = (uint8_t)next_right;
+            mixed_disc[next_byte + 3u] = (uint8_t)(next_right >> 8u);
         }
         assert(psx_cdrom_init(&cdda));
         assert(psx_cdrom_mount_cue(&cdda, mixed_cue,
@@ -654,6 +663,24 @@ int main(void)
             assert(!psx_cdrom_read_cdda_sample(
                 &cdda, &left_sample, &right_sample));
         }
+        /* Consecutive AUDIO tracks must continue without a false stop. */
+        assert(psx_cdrom_advance_sector(&cdda));
+        assert(cdda.cdda_play_active && cdda.current_disc_lba_valid);
+        assert(cdda.current_disc_lba == 2u);
+        assert(psx_cdrom_read_cdda_sample(&cdda, &left_sample,
+                                          &right_sample));
+        assert(left_sample == 0x2345);
+        assert(right_sample == (int16_t)0xdcba);
+        for (size_t frame = 1u;
+             frame < PSX_CDROM_CDDA_SECTOR_FRAMES; ++frame) {
+            assert(psx_cdrom_read_cdda_sample(
+                &cdda, &left_sample, &right_sample));
+            assert(left_sample == (int16_t)(0x2345u + frame));
+            assert(right_sample == (int16_t)(0xdcba - frame));
+        }
+        assert(!psx_cdrom_read_cdda_sample(
+            &cdda, &left_sample, &right_sample));
+        /* The following data track is a clean end of the CDDA stream. */
         assert(!psx_cdrom_advance_sector(&cdda));
         assert(!cdda.read_active && !cdda.cdda_play_active);
         assert((cdda.drive_status & 0x01u) == 0u);
