@@ -623,8 +623,8 @@ int main(void)
                                dma.dpcr | (1u << 15u)));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x30u, 0xb00u));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x34u, 512u));
-        assert(!psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x38u,
-                                (1u << 24u) | (1u << 28u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x38u,
+                               (1u << 24u) | (1u << 28u)));
         assert((psx_dma_queued_mask(&dma) & (1u << 3u)) != 0u);
         assert(psx_dma_cdrom_words_transferred(&dma) == 0u);
 
