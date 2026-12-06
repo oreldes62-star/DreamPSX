@@ -271,6 +271,46 @@ int main(void)
     }
     psx_machine_reset(&machine);
 
+    /* XA source-rate changes must cross the CD queue boundary and update
+     * the machine resampler without mixing samples from unlike segments. */
+    {
+        int16_t output[20] = {0};
+        size_t queued = 0u;
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x0080u));
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x0080u));
+        machine.cdrom.xa_pcm_count = 8u;
+        machine.cdrom.xa_audio_due_frames = 8u;
+        machine.cdrom.xa_pcm_sample_rate = 18900u;
+        machine.cdrom.xa_audio_clock_rate_hz = 18900u;
+        machine.cdrom.xa_pcm_segment_count = 2u;
+        machine.cdrom.xa_pcm_segments[0].frames = 4u;
+        machine.cdrom.xa_pcm_segments[0].sample_rate_hz = 18900u;
+        machine.cdrom.xa_pcm_segments[1].frames = 4u;
+        machine.cdrom.xa_pcm_segments[1].sample_rate_hz = 37800u;
+        for (size_t i = 0u; i < 8u; ++i) {
+            machine.cdrom.xa_pcm_left[i] = (int16_t)(1000 + i * 500u);
+            machine.cdrom.xa_pcm_right[i] =
+                (int16_t)(-1000 - (int)i * 500);
+        }
+        assert(psx_xa_resampler_init(&machine.xa_resampler, 18900u));
+        assert(psx_machine_render_audio(&machine, 10u, &queued));
+        assert(queued == 10u);
+        assert(machine.xa_resampler.input_rate_hz == 37800u);
+        assert(machine.cdrom.xa_pcm_segment_count == 1u);
+        assert(machine.cdrom.xa_pcm_segments[
+            machine.cdrom.xa_pcm_segment_head].sample_rate_hz == 37800u);
+        assert(psx_machine_read_audio(&machine, output, 10u) == 10u);
+        for (size_t i = 0u; i < 10u; ++i)
+            assert(output[i * 2u] == -output[i * 2u + 1u]);
+    }
+    psx_machine_reset(&machine);
+
     /* DMA IRQ source 3 is delivered through the machine's IRQ controller
      * into the R3000A external-interrupt exception path. */
     {
