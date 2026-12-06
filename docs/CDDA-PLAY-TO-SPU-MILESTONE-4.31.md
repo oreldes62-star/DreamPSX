@@ -17,7 +17,7 @@
 - The test drains all 588 frames and verifies clean stop at end-of-disc and at the boundary before a following data track.
 - A machine-level integration test injects a CDDA frame, renders one SPU output frame, and verifies left/right samples arrive in the machine audio queue.
 - Host CI on commit `b08c006088a94b21df6b29cae2ea1906249c5b12`: **54/54 tests passed**.
-- Dreamcast KallistiOS cross-build and CDI packaging are running separately; this host result does not establish audible runtime playback on Flycast or hardware.
+- Dreamcast KallistiOS cross-build, ELF verification, diagnostic CDI packaging and CDI validation all succeeded on commit `2dbccc8142d40014a511fba9f1c40aae3e7e49e0` (workflow run 47706504647). This verifies compilation and image structure, not audible playback on Flycast or hardware.
 
 ## Current limitations
 
