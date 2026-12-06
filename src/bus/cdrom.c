@@ -267,6 +267,9 @@ static bool load_current_sector(PsxCdrom *cdrom)
         PsxDiscTrackMode track_mode;
         if (!psx_disc_get_track_mode(&cdrom->disc, offset, &track_mode))
             return false;
+        if (cdrom->cdda_play_active &&
+            track_mode != PSX_DISC_AUDIO_2352)
+            return false;
         if (track_mode == PSX_DISC_AUDIO_2352) {
             uint8_t raw_audio[2352u];
             if (!cdrom->cdda_play_active ||
@@ -481,6 +484,8 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         cdrom->data_index = 0u;
         cdrom->data_count = 0u;
         cdrom->read_active = false;
+        cdrom->cdda_play_active = false;
+        cdrom->cdda_pcm_index = 0u;
         cdrom->mode = 0u;
         reset_xa_audio(cdrom);
         cdrom->pending_command = 0u;
