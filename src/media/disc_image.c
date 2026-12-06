@@ -81,13 +81,25 @@ static bool mount_cue_common(PsxDiscImage *disc, const char *cue_text,
                              size_t bin_size, PsxDiscReadAt read_at,
                              void *read_context)
 {
-    size_t position = 0u, index_frames = 0u, index00_frames = 0u;
-    uint16_t sector_size = 0u, data_offset = 0u;
-    PsxDiscTrackMode mode = PSX_DISC_MODE1_2048;
-    bool file_seen = false, track_seen = false;
-    bool index00_seen = false, index_seen = false;
+    typedef struct {
+        uint8_t number;
+        size_t index00;
+        size_t index01;
+        bool has_index00;
+        bool has_index01;
+        PsxDiscTrackMode mode;
+        uint16_t sector_size;
+        uint16_t data_offset;
+    } CueTrack;
+    CueTrack parsed[PSX_DISC_MAX_TRACKS];
+    size_t position = 0u, track_count = 0u, first_index01, total_sectors;
+    bool file_seen = false;
+    uint16_t common_sector_size = 0u;
+    PsxDiscTrackMode common_mode = PSX_DISC_MODE1_2048;
+
     if (!disc) return false;
     memset(disc, 0, sizeof(*disc));
+    memset(parsed, 0, sizeof(parsed));
     if (!cue_text || cue_size == 0u || (!bin_data && !read_at) ||
         bin_size == 0u)
         return false;
@@ -101,7 +113,7 @@ static bool mount_cue_common(PsxDiscImage *disc, const char *cue_text,
             line[length++] = cue_text[position++];
         }
         if (position < cue_size && cue_text[position] == '\n') ++position;
-        if (length != 0u && line[length - 1u] == '\r') --length;
+        if (length != 0u && cue_text[length - 1u] == '\r') --length;
         line[length] = '\0';
         p = skip_spaces(line);
         if (*p == '\0' || *p == ';') continue;
@@ -119,56 +131,101 @@ static bool mount_cue_common(PsxDiscImage *disc, const char *cue_text,
             if (!equal_ci(argument, "BINARY")) return false;
             file_seen = true;
         } else if (equal_ci(command, "TRACK")) {
-            unsigned track_number;
-            char *mode_text;
+            unsigned number;
             const char *cursor = argument;
-            if (!file_seen || track_seen ||
-                !parse_two_digits(&cursor, &track_number) ||
-                track_number != 1u || (*cursor != ' ' && *cursor != '\t'))
+            CueTrack *track;
+            char *mode_text;
+            if (!file_seen || track_count >= PSX_DISC_MAX_TRACKS ||
+                !parse_two_digits(&cursor, &number) ||
+                number != track_count + 1u ||
+                (*cursor != ' ' && *cursor != '\t'))
                 return false;
+            track = &parsed[track_count];
             mode_text = skip_spaces((char *)cursor);
-            if (!parse_track_mode(mode_text, &mode, &sector_size,
-                                  &data_offset))
+            if (!parse_track_mode(mode_text, &track->mode,
+                                  &track->sector_size,
+                                  &track->data_offset))
                 return false;
-            track_seen = true;
+            if (track_count == 0u) {
+                common_sector_size = track->sector_size;
+                common_mode = track->mode;
+            } else if (track->sector_size != common_sector_size ||
+                       track->mode != common_mode) {
+                /* Mixed sector layouts need a byte-offset-aware file map. */
+                return false;
+            }
+            track->number = (uint8_t)number;
+            ++track_count;
         } else if (equal_ci(command, "INDEX")) {
             unsigned index_number;
-            char *time_text;
             const char *cursor = argument;
-            if (!track_seen ||
+            CueTrack *track;
+            size_t frames;
+            if (track_count == 0u ||
                 !parse_two_digits(&cursor, &index_number) ||
                 (*cursor != ' ' && *cursor != '\t'))
                 return false;
-            time_text = skip_spaces((char *)cursor);
+            track = &parsed[track_count - 1u];
+            if (!parse_index_time(skip_spaces((char *)cursor), &frames))
+                return false;
             if (index_number == 0u) {
-                if (index00_seen || index_seen ||
-                    !parse_index_time(time_text, &index00_frames))
-                    return false;
-                index00_seen = true;
+                if (track->has_index00 || track->has_index01) return false;
+                track->index00 = frames;
+                track->has_index00 = true;
             } else if (index_number == 1u) {
-                if (index_seen ||
-                    !parse_index_time(time_text, &index_frames) ||
-                    (index00_seen && index00_frames > index_frames))
+                if (track->has_index01 ||
+                    (track->has_index00 && track->index00 > frames))
                     return false;
-                index_seen = true;
+                track->index01 = frames;
+                track->has_index01 = true;
             } else {
                 return false;
             }
         }
     }
 
-    if (!file_seen || !track_seen || !index_seen ||
-        bin_size % sector_size != 0u ||
-        index_frames >= bin_size / sector_size)
+    if (!file_seen || track_count == 0u || !parsed[0].has_index01 ||
+        bin_size % common_sector_size != 0u)
         return false;
+    total_sectors = bin_size / common_sector_size;
+    first_index01 = parsed[0].index01;
+    if (first_index01 >= total_sectors) return false;
+
+    for (size_t i = 0u; i < track_count; ++i) {
+        size_t track_start, track_program, track_end;
+        CueTrack *current = &parsed[i];
+        if (!current->has_index01 || current->index01 >= total_sectors ||
+            (i != 0u && current->index01 <= parsed[i - 1u].index01))
+            return false;
+        track_start = (i == 0u) ? first_index01 :
+            (current->has_index00 ? current->index00 : current->index01);
+        if (track_start < first_index01 || track_start >= total_sectors)
+            return false;
+        track_program = current->index01;
+        track_end = (i + 1u < track_count) ?
+            (parsed[i + 1u].has_index00 ? parsed[i + 1u].index00 :
+                                         parsed[i + 1u].index01) :
+            total_sectors;
+        if (track_end <= track_start || track_end > total_sectors ||
+            track_program < track_start || track_program >= track_end)
+            return false;
+        disc->tracks[i].number = current->number;
+        disc->tracks[i].start_lba = track_start - first_index01;
+        disc->tracks[i].index01_lba = track_program - first_index01;
+        disc->tracks[i].end_lba = track_end - first_index01;
+        if (i != 0u &&
+            disc->tracks[i].start_lba <= disc->tracks[i - 1u].start_lba)
+            return false;
+    }
 
     disc->source = bin_data;
     disc->source_size = bin_size;
-    disc->first_sector = index_frames;
-    disc->sector_count = bin_size / sector_size - index_frames;
-    disc->source_sector_size = sector_size;
-    disc->user_data_offset = data_offset;
-    disc->mode = mode;
+    disc->first_sector = first_index01;
+    disc->sector_count = total_sectors - first_index01;
+    disc->source_sector_size = common_sector_size;
+    disc->user_data_offset = parsed[0].data_offset;
+    disc->mode = common_mode;
+    disc->track_count = (uint8_t)track_count;
     disc->mounted = true;
     disc->read_at = read_at;
     disc->read_context = read_context;
