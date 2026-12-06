@@ -12,6 +12,7 @@
 #define PSX_CDROM_SECTOR_SIZE 2048u
 #define PSX_CDROM_MAX_SECTOR_SIZE PSX_DISC_SECTOR_FORM2_DATA_SIZE
 #define PSX_CDROM_XA_PCM_QUEUE_FRAMES 8192u
+#define PSX_CDROM_XA_PCM_SEGMENTS 16u
 #define PSX_CDROM_SYSTEM_CLOCK_HZ 33868800u
 #define PSX_CDROM_XA_PCM_STORAGE_FRAMES \
     (PSX_CDROM_XA_PCM_QUEUE_FRAMES + PSX_XA_ADPCM_MAX_SECTOR_SAMPLES)
@@ -23,6 +24,11 @@
 #define PSX_CDROM_PAUSE_DOUBLE_CYCLES 0x010bd93u
 #define PSX_CDROM_STOP_NORMAL_CYCLES 0x0d38acau
 #define PSX_CDROM_STOP_DOUBLE_CYCLES 0x18a6076u
+
+typedef struct {
+    uint32_t frames;
+    uint16_t sample_rate_hz;
+} PsxCdromXaPcmSegment;
 
 typedef struct {
     uint8_t index;
@@ -58,6 +64,9 @@ typedef struct {
     uint16_t xa_pcm_sample_rate;
     uint16_t xa_pcm_head;
     uint16_t xa_pcm_count;
+    PsxCdromXaPcmSegment xa_pcm_segments[PSX_CDROM_XA_PCM_SEGMENTS];
+    uint8_t xa_pcm_segment_head;
+    uint8_t xa_pcm_segment_count;
     uint32_t xa_dropped_sectors;
     uint64_t xa_audio_clock_phase;
     uint16_t xa_audio_clock_rate_hz;
@@ -94,8 +103,8 @@ bool psx_cdrom_get_xa_audio_format(const PsxCdrom *cdrom,
                                    PsxDiscXaAudioFormat *format);
 /* True when the current XA audio sector matches the programmed Setfilter. */
 bool psx_cdrom_xa_sector_matches_filter(const PsxCdrom *cdrom);
-/* Drain decoded XA PCM frames. Both outputs are required; sample_rate_hz
- * reports the rate shared by the currently queued frames. */
+/* Drain decoded XA PCM frames. Both outputs are required; each call returns
+ * at most one contiguous sample-rate segment. sample_rate_hz identifies it. */
 /* Advance the deterministic XA playback clock using PS1 system cycles. */
 void psx_cdrom_advance_xa_audio_cycles(PsxCdrom *cdrom, uint32_t cycles);
 /* Drain only frames whose playback time has elapsed. */
