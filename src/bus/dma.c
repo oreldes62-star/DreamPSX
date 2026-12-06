@@ -1154,6 +1154,12 @@ bool psx_dma_execute_cdrom(PsxDmaController *dma, PsxMemory *memory,
         !cdrom || !cdrom->initialized)
         return false;
     channel = &dma->channel[3];
+    if ((channel->chcr & (1u << 24u)) == 0u ||
+        (channel->chcr & (1u << 28u)) == 0u ||
+        (channel->chcr & 1u) != 0u ||
+        ((channel->chcr >> 9u) & 3u) != 0u ||
+        !psx_dma_channel_enabled(dma, 3u))
+        return true;
     remaining = channel->bcr & 0xffffu;
     if (remaining == 0u) remaining = 0x10000u;
     while (remaining != 0u) {
