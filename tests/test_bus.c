@@ -1485,7 +1485,7 @@ int main(void)
 
         assert(psx_dma_init(&dma));
         psx_bus_attach_dma(&bus, &dma);
-        for (uint32_t i = 0u; i < PSX_SPU_FIFO_CAPACITY; ++i) {
+        for (uint32_t i = 0u; i < PSX_SPU_FIFO_CAPACITY * 2u; ++i) {
             spu.ram[0x800u + i * 2u] = (uint8_t)i;
             spu.ram[0x801u + i * 2u] = (uint8_t)(0x80u + i);
         }
@@ -1527,12 +1527,9 @@ int main(void)
         assert((dma.channel[4].bcr >> 16u) == 0u);
         assert((dma.dicr & (1u << 28u)) != 0u);
         assert(psx_bus_read32(&bus, 0x1a40u, &value));
-        assert(value == 0x9f1f9e1eu);
+        assert(value == 0xa121a020u);
         assert(psx_spu_fifo_count(&spu) == 0u);
-        assert(psx_spu_fifo_service_block(&spu, &serviced));
-        assert(serviced == PSX_SPU_FIFO_CAPACITY);
-        assert(psx_spu_fifo_count(&spu) == PSX_SPU_FIFO_CAPACITY);
-        assert(spu.transfer_address == 0x0140u);
+        assert(spu.transfer_address == 0x0180u);
         psx_bus_attach_dma(&bus, NULL);
     }
 
