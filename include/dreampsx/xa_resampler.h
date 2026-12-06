@@ -18,7 +18,6 @@ typedef struct {
 } PsxXaResampler;
 
 bool psx_xa_resampler_init(PsxXaResampler *resampler, uint32_t input_rate_hz);
-/* Clear interpolation history while retaining the configured input rate. */
 void psx_xa_resampler_reset(PsxXaResampler *resampler);
 bool psx_xa_resampler_needs_input(const PsxXaResampler *resampler);
 bool psx_xa_resampler_push(PsxXaResampler *resampler,
