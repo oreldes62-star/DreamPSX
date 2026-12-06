@@ -23,6 +23,7 @@
 - Machine-level coverage routes a full 588-frame sector through the SPU output queue and checks stereo output levels for every frame.
 - A machine-clock regression pauses after 100 frames, resumes, and verifies that the next sector is loaded after exactly the remaining 488 frames.
 - A machine-level integration test injects a CDDA frame, renders one SPU output frame, and verifies left/right samples arrive in the machine audio queue.
+- A two-sector machine-clock test drains a paused/resumed first sector, loads the next sector from the mounted CUE image, then verifies all 588 second-sector frames traverse CDDA decoding, SPU CD-input scaling and the stereo output queue with the expected channel polarity.
 - Host CI on commit `e08eb0c7893dc94c341417030fdfcd47904cc513`: **54/54 tests passed** (workflow run 47707852170).
 - Dreamcast KallistiOS cross-build, ELF verification, diagnostic CDI packaging and CDI validation all succeeded on commit `943b3b7fe73429d6f8bd598ccd3793bb34315898` (workflow run 47707059610). The subsequent change only extends host regression coverage for adjacent audio tracks. This verifies compilation and image structure, not audible playback on Flycast or hardware.
 
