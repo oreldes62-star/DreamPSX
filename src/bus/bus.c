@@ -567,6 +567,17 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
     if (bus->cdrom_dma_in_progress) return true;
 
     if (!dma->chopping_in_progress) {
+        /* A DMA3 request may be armed before the CD-ROM has produced data.
+         * The initial attempt leaves CHCR pending when the FIFO is empty;
+         * retry it on the shared clock as soon as at least one word exists. */
+        psx_dma_refresh_queue(dma);
+        if (bus->cdrom && bus->cdrom->data_count >= 4u &&
+            (psx_dma_queued_mask(dma) & (1u << 3u)) != 0u) {
+            if (!bus_try_dma(bus)) return false;
+            psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(dma));
+            if (bus->cdrom_dma_in_progress) return true;
+        }
+
         if (bus->write_queue_drain_cycles_remaining != 0u ||
             (bus->write_queue_count != 0u &&
              !psx_bus_drain_write_queue(bus)))
