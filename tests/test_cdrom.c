@@ -804,13 +804,14 @@ int main(void)
        Mode2 subheader. Command 11h is GetlocP, not GetlocL. */
     {
         PsxCdrom loc_cdrom;
-        static uint8_t raw_sector[2352u];
+        static uint8_t raw_sector[4704u];
         static const char loc_cue[] =
             "FILE \"loc.bin\" BINARY\n"
             "TRACK 01 MODE2/2352\n"
-            "INDEX 01 00:00:00\n";
+            "INDEX 00 00:00:00\n"
+            "INDEX 01 00:00:01\n";
         static const uint8_t expected[8] = {
-            0x00u, 0x02u, 0x00u, 0x02u,
+            0x00u, 0x02u, 0x01u, 0x02u,
             0x03u, 0x05u, 0x08u, 0x04u
         };
 
@@ -825,6 +826,17 @@ int main(void)
         raw_sector[18] = 0x08u;
         raw_sector[19] = 0x04u;
         memcpy(raw_sector + 20u, raw_sector + 16u, 4u);
+        /* INDEX 01 starts at source sector 1; build its valid Mode2 header. */
+        for (i = 1u; i <= 10u; ++i) raw_sector[2352u + i] = 0xffu;
+        raw_sector[2364u] = 0x00u;
+        raw_sector[2365u] = 0x02u;
+        raw_sector[2366u] = 0x01u;
+        raw_sector[2367u] = 0x02u;
+        raw_sector[2368u] = 0x03u;
+        raw_sector[2369u] = 0x05u;
+        raw_sector[2370u] = 0x08u;
+        raw_sector[2371u] = 0x04u;
+        memcpy(raw_sector + 2372u, raw_sector + 2368u, 4u);
 
         assert(psx_cdrom_init(&loc_cdrom));
         select_bank(&loc_cdrom, 1u);
