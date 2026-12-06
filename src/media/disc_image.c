@@ -113,7 +113,11 @@ static bool mount_cue_common(PsxDiscImage *disc, const char *cue_text,
             line[length++] = cue_text[position++];
         }
         if (position < cue_size && cue_text[position] == '\n') ++position;
-        if (length != 0u && cue_text[length - 1u] == '\r') --length;
+        while (length != 0u &&
+               (line[length - 1u] == '\r' ||
+                line[length - 1u] == ' ' ||
+                line[length - 1u] == '\t'))
+            --length;
         line[length] = '\0';
         p = skip_spaces(line);
         if (*p == '\0' || *p == ';') continue;
