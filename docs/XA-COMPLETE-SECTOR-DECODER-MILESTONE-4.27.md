@@ -6,7 +6,8 @@
 - Produces planar signed 16-bit PCM buffers for mono or stereo streams.
 - Supports 4-bit and 8-bit XA coding layouts.
 - Preserves independent left/right predictor histories across sound groups and consecutive sector calls.
-- Checks sector length, audio channel count, bit depth, output capacity, and every sound-unit shift header before committing predictor state.
+- Checks sector length, audio channel count, bit depth, and output capacity before committing predictor state.
+- Handles reserved XA shift values 13–15 using the documented compatibility behavior (decode as shift 9); 8-bit values 9–12 remain accepted.
 - Predictor state is copied locally and committed only after the entire sector has decoded successfully.
 - Corrected XA coding-byte validation: bits 1, 3, 5 and 7 are reserved; bit 6 is the valid emphasis flag and is now exposed in `PsxDiscXaAudioFormat`.
 
@@ -23,7 +24,7 @@ The decoder leaves the final 20 bytes of the 2324-byte Form 2 payload unused; th
 
 ## Validation
 
-GitHub Actions host build succeeded and CTest passed **40/40 test targets**. Tests cover mono/stereo 4-bit decoding, mono 8-bit decoding, expected output lengths, short sectors, insufficient output capacity, malformed headers near the end of a sector, and predictor-state rollback on failure.
+GitHub Actions host build succeeded and CTest passed **40/40 test targets**. Tests cover mono/stereo 4-bit decoding, mono 8-bit decoding, expected output lengths, reserved shift normalization for 4-bit and 8-bit samples, short sectors, insufficient output capacity, and predictor-state rollback on failure.
 
 ## Scope and limitations
 
