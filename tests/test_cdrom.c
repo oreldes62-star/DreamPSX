@@ -612,6 +612,12 @@ int main(void)
             &cdrom, left, right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES,
             &frames, &rate));
         assert(frames == 4030u && rate == 18900u);
+        assert(cdrom.xa_pcm_count == 4034u);
+        assert(cdrom.xa_pcm_sample_rate == 18900u);
+        psx_cdrom_advance_xa_audio_cycles(&cdrom, 3584u);
+        assert(psx_cdrom_read_xa_audio_timed(
+            &cdrom, left, right, 8u, &frames, &rate));
+        assert(frames == 2u && rate == 18900u);
         assert(cdrom.xa_pcm_count == 4032u);
         assert(cdrom.xa_pcm_sample_rate == 37800u);
         psx_cdrom_advance_xa_audio_cycles(&cdrom, 895u);
