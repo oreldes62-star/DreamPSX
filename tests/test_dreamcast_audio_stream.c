@@ -53,6 +53,25 @@ int main(void)
     assert(stream.callback_count == 0u);
     assert(stream.silence_frames == 0u);
     assert(stream.oversized_requests == 0u);
+
+    /* KOS asks for bytes, so an incomplete stereo PCM16 frame must be
+       rounded down without consuming half of a channel pair. */
+    psx_audio_buffer_reset(&queue);
+    assert(psx_audio_buffer_write(&queue, source, 4u) == 4u);
+    received = -1;
+    pcm = (int16_t *)psx_dreamcast_audio_stream_callback(&stream, 11,
+                                                          &received);
+    assert(pcm != NULL && received == 8);
+    assert(pcm[0] == 100 && pcm[1] == -100);
+    assert(pcm[2] == 200 && pcm[3] == -200);
+    assert(queue.frame_count == 2u);
+
+    /* A zero-byte poll is valid and must not consume queued audio. */
+    received = -1;
+    pcm = (int16_t *)psx_dreamcast_audio_stream_callback(&stream, 0,
+                                                          &received);
+    assert(pcm != NULL && received == 0);
+    assert(queue.frame_count == 2u);
     puts("Dreamcast audio stream bridge tests passed");
     return 0;
 }
