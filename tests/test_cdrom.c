@@ -664,22 +664,26 @@ int main(void)
                 &cdda, &left_sample, &right_sample));
         }
         /* Consecutive AUDIO tracks must continue without a false stop. */
-        assert(psx_cdrom_advance_sector(&cdda));
-        assert(cdda.cdda_play_active && cdda.current_disc_lba_valid);
-        assert(cdda.current_disc_lba == 2u);
-        assert(psx_cdrom_read_cdda_sample(&cdda, &left_sample,
-                                          &right_sample));
-        assert(left_sample == 0x2345);
-        assert(right_sample == (int16_t)0xdcba);
-        for (size_t frame = 1u;
-             frame < PSX_CDROM_CDDA_SECTOR_FRAMES; ++frame) {
+        {
+            int16_t next_left_sample = 0;
+            int16_t next_right_sample = 0;
+            assert(psx_cdrom_advance_sector(&cdda));
+            assert(cdda.cdda_play_active && cdda.current_disc_lba_valid);
+            assert(cdda.current_disc_lba == 2u);
             assert(psx_cdrom_read_cdda_sample(
-                &cdda, &left_sample, &right_sample));
-            assert(left_sample == (int16_t)(0x2345u + frame));
-            assert(right_sample == (int16_t)(0xdcba - frame));
+                &cdda, &next_left_sample, &next_right_sample));
+            assert(next_left_sample == 0x2345);
+            assert(next_right_sample == (int16_t)0xdcba);
+            for (size_t frame = 1u;
+                 frame < PSX_CDROM_CDDA_SECTOR_FRAMES; ++frame) {
+                assert(psx_cdrom_read_cdda_sample(
+                    &cdda, &next_left_sample, &next_right_sample));
+                assert(next_left_sample == (int16_t)(0x2345u + frame));
+                assert(next_right_sample == (int16_t)(0xdcba - frame));
+            }
+            assert(!psx_cdrom_read_cdda_sample(
+                &cdda, &next_left_sample, &next_right_sample));
         }
-        assert(!psx_cdrom_read_cdda_sample(
-            &cdda, &left_sample, &right_sample));
         /* The following data track is a clean end of the CDDA stream. */
         assert(!psx_cdrom_advance_sector(&cdda));
         assert(!cdda.read_active && !cdda.cdda_play_active);
