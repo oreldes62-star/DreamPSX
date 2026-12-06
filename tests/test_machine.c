@@ -321,9 +321,9 @@ int main(void)
         int16_t output[2] = {0, 0};
         size_t queued = 0u;
         assert(psx_spu_write16(&machine.spu,
-            PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x7fu));
+            PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
         assert(psx_spu_write16(&machine.spu,
-            PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x7fu));
+            PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
         assert(psx_spu_write16(&machine.spu,
             PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x7fu));
         assert(psx_spu_write16(&machine.spu,
