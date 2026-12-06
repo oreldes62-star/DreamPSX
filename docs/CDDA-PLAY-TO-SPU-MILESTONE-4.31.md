@@ -15,7 +15,8 @@
 - CD-ROM Play selects track 02 from a mixed MODE1/AUDIO CUE.
 - PCM channel samples are checked byte-for-byte, including signed little-endian conversion.
 - The test drains all 588 frames and verifies clean stop at end-of-disc.
-- Host CI on commit `d74192460a446a95ed1f2bd6bea83ee6dddeb40a`: **54/54 tests passed**.
+- A machine-level integration test injects a CDDA frame, renders one SPU output frame, and verifies left/right samples arrive in the machine audio queue.
+- Host CI on commit `dfe88a0001a7450912823735b08c04f4d17d0902`: **54/54 tests passed**.
 - Dreamcast KallistiOS cross-build and CDI packaging are running separately; this host result does not establish audible runtime playback on Flycast or hardware.
 
 ## Current limitations
