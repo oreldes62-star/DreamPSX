@@ -66,6 +66,12 @@ int main(void)
         "TRACK 02 MODE1/2352\n"
         "INDEX 00 00:00:02\n"
         "INDEX 01 00:00:03\n";
+    const char cue_data_audio[] =
+        "FILE \"mixed.bin\" BINARY\n"
+        "TRACK 01 MODE1/2352\n"
+        "INDEX 01 00:00:00\n"
+        "TRACK 02 AUDIO\n"
+        "INDEX 01 00:00:02\n";
 
     make_raw(raw, 1u, 0x10u);
     make_raw(raw + 2352u, 1u, 0x20u);
@@ -135,6 +141,23 @@ int main(void)
                                             &absolute_frames));
     }
     psx_disc_unmount(&disc);
+    /* Mixed MODE1 data + CDDA track: raw audio sectors stay byte-exact and
+     * are never exposed as 2048-byte user-data sectors. */
+    memset(raw + 4704u, 0x7bu, 2u * 2352u);
+    assert(psx_disc_mount_cue(&disc, cue_data_audio,
+                              sizeof(cue_data_audio) - 1u,
+                              raw, sizeof(raw)));
+    {
+        PsxDiscTrackMode mode;
+        uint8_t audio_sector[2352u];
+        assert(disc.track_count == 2u);
+        assert(psx_disc_get_track_mode(&disc, 2u, &mode));
+        assert(mode == PSX_DISC_AUDIO_2352);
+        assert(psx_disc_read_audio_sector(&disc, 2u, audio_sector));
+        assert(audio_sector[0] == 0x7bu && audio_sector[2351] == 0x7bu);
+        assert(!psx_disc_read_sector(&disc, 2u, output));
+        assert(!psx_disc_read_audio_sector(&disc, 0u, audio_sector));
+    }
     psx_disc_unmount(&disc);
     assert(!disc.mounted);
 
