@@ -253,6 +253,38 @@ void psx_disc_unmount(PsxDiscImage *disc)
     if (disc) memset(disc, 0, sizeof(*disc));
 }
 
+bool psx_disc_get_track_position(const PsxDiscImage *disc, size_t lba,
+                                uint8_t *track_number, uint8_t *index_number,
+                                size_t *relative_frames,
+                                size_t *absolute_frames)
+{
+    const PsxDiscTrack *track = NULL;
+    if (!disc || !disc->mounted || disc->track_count == 0u ||
+        lba >= disc->sector_count || !track_number || !index_number ||
+        !relative_frames || !absolute_frames ||
+        disc->first_sector > SIZE_MAX - lba ||
+        disc->first_sector + lba > SIZE_MAX - 150u)
+        return false;
+    for (unsigned i = 0u; i < disc->track_count; ++i) {
+        if (lba >= disc->tracks[i].start_lba &&
+            lba < disc->tracks[i].end_lba) {
+            track = &disc->tracks[i];
+            break;
+        }
+    }
+    if (!track) return false;
+    *track_number = track->number;
+    if (lba < track->index01_lba) {
+        *index_number = 0u;
+        *relative_frames = track->index01_lba - lba;
+    } else {
+        *index_number = 1u;
+        *relative_frames = lba - track->index01_lba;
+    }
+    *absolute_frames = disc->first_sector + lba + 150u;
+    return true;
+}
+
 bool psx_disc_read_sector_info(const PsxDiscImage *disc, size_t lba,
                                uint8_t header[4], uint8_t subheader[4])
 {
