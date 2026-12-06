@@ -362,11 +362,16 @@ int main(void)
             "FILE \"cdda.bin\" BINARY\n"
             "TRACK 01 AUDIO\n"
             "INDEX 01 00:00:00\n";
+        static const char cdda_second_sector_cue[] =
+            "FILE \"cdda.bin\" BINARY\n"
+            "TRACK 01 AUDIO\n"
+            "INDEX 01 00:00:01\n";
         for (size_t i = 0u; i < sizeof(cdda_image); ++i)
             cdda_image[i] = (uint8_t)(i * 13u + 7u);
         psx_machine_reset(&machine);
-        assert(psx_cdrom_mount_cue(&machine.cdrom, cdda_cue,
-                                   sizeof(cdda_cue) - 1u,
+        assert(psx_cdrom_mount_cue(&machine.cdrom,
+                                   cdda_second_sector_cue,
+                                   sizeof(cdda_second_sector_cue) - 1u,
                                    cdda_image, sizeof(cdda_image)));
         assert(psx_cdrom_write8(&machine.cdrom,
                                 PSX_CDROM_BASE_ADDR + 2u, 0x01u));
