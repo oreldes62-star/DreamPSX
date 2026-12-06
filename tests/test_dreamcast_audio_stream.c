@@ -17,8 +17,8 @@ int main(void)
     assert(((uintptr_t)stream.pcm & 31u) == 0u);
 
     assert(psx_audio_buffer_write(&queue, source, 4u) == 4u);
-    pcm = (int16_t *)psx_dreamcast_audio_stream_callback(&stream, 3, &received);
-    assert(pcm != NULL && received == 3);
+    pcm = (int16_t *)psx_dreamcast_audio_stream_callback(&stream, 12, &received);
+    assert(pcm != NULL && received == 12);
     assert(pcm[0] == 100 && pcm[1] == -100);
     assert(pcm[4] == 300 && pcm[5] == -300);
     assert(queue.frame_count == 1u);
@@ -32,9 +32,11 @@ int main(void)
     assert(queue.underrun_frames == 2u);
 
     pcm = (int16_t *)psx_dreamcast_audio_stream_callback(
-        &stream, (int)PSX_DREAMCAST_AUDIO_CALLBACK_MAX_FRAMES + 10, &received);
+        &stream, (int)(PSX_DREAMCAST_AUDIO_CALLBACK_MAX_FRAMES *
+              PSX_AUDIO_CHANNEL_COUNT * sizeof(int16_t)) + 40, &received);
     assert(pcm != NULL);
-    assert(received == (int)PSX_DREAMCAST_AUDIO_CALLBACK_MAX_FRAMES);
+    assert(received == (int)(PSX_DREAMCAST_AUDIO_CALLBACK_MAX_FRAMES *
+                                  PSX_AUDIO_CHANNEL_COUNT * sizeof(int16_t)));
     assert(stream.oversized_requests == 1u);
     assert(stream.silence_frames ==
            2u + PSX_DREAMCAST_AUDIO_CALLBACK_MAX_FRAMES);
@@ -43,7 +45,7 @@ int main(void)
     received = 123;
     assert(psx_dreamcast_audio_stream_callback(&stream, -1, &received) == NULL);
     assert(received == 0);
-    assert(psx_dreamcast_audio_stream_callback(&stream, 1, NULL) == NULL);
+    assert(psx_dreamcast_audio_stream_callback(&stream, 4, NULL) == NULL);
     assert(!psx_dreamcast_audio_stream_init(NULL, &queue));
     assert(!psx_dreamcast_audio_stream_init(&stream, NULL));
 
