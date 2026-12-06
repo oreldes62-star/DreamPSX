@@ -96,10 +96,7 @@ static void reset_xa_audio(PsxCdrom *cdrom)
     cdrom->xa_audio_clock_rate_hz = 0u;
     cdrom->xa_audio_due_frames = 0u;
     cdrom->xa_audio_underrun_frames = 0u;
-    cdrom->cdda_pcm_index = 0u;
-    cdrom->cdda_play_active = false;
-    memset(cdrom->cdda_pcm_left, 0, sizeof(cdrom->cdda_pcm_left));
-    memset(cdrom->cdda_pcm_right, 0, sizeof(cdrom->cdda_pcm_right));
+
 }
 
 static PsxCdromXaPcmSegment *xa_pcm_segment_at(PsxCdrom *cdrom,
@@ -628,6 +625,8 @@ void psx_cdrom_reset(PsxCdrom *cdrom)
     cdrom->data_index = 0u;
     cdrom->data_count = 0u;
     cdrom->read_active = false;
+    cdrom->cdda_play_active = false;
+    cdrom->cdda_pcm_index = 0u;
     cdrom->mode = 0u;
     cdrom->xa_filter_file = 0u;
     cdrom->xa_filter_channel = 0u;
@@ -656,6 +655,8 @@ bool psx_cdrom_mount_iso(PsxCdrom *cdrom, const uint8_t *image, size_t size)
     cdrom->data_index = 0u;
     cdrom->data_count = 0u;
     cdrom->read_active = false;
+    cdrom->cdda_play_active = false;
+    cdrom->cdda_pcm_index = 0u;
     clear_sector_info(cdrom);
     reset_xa_audio(cdrom);
     cdrom->drive_status &= (uint8_t)~0x01u;
@@ -698,6 +699,8 @@ void psx_cdrom_unmount(PsxCdrom *cdrom)
     cdrom->data_index = 0u;
     cdrom->data_count = 0u;
     cdrom->read_active = false;
+    cdrom->cdda_play_active = false;
+    cdrom->cdda_pcm_index = 0u;
     clear_sector_info(cdrom);
     reset_xa_audio(cdrom);
     cdrom->drive_status |= 0x01u;
