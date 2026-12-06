@@ -487,6 +487,23 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
     if (!bus || !bus->initialized || !bus->dma) return false;
     dma = bus->dma;
 
+    /* If software clears CHCR.START during an active transfer, discard
+     * the outstanding timed window. Already committed words remain valid;
+     * cancellation must not generate a completion flag or IRQ. */
+    if (bus->cdrom_dma_in_progress &&
+        (dma->channel[3].chcr & (1u << 24u)) == 0u) {
+        psx_dma_abort_channel(dma, 3u);
+        bus->cdrom_dma_in_progress = false;
+        bus->cdrom_dma_completion_pending = false;
+        bus->cdrom_dma_cycles_remaining = 0u;
+        psx_dma_record_transfer_event(
+            dma, 3u, bus->cdrom_dma_control,
+            bus->cdrom_dma_payload_before,
+            bus->cdrom_dma_headers_before, false);
+        psx_dma_refresh_queue(dma);
+        psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(dma));
+    }
+
     /* DMA3 retains channel ownership while each bounded CD-ROM FIFO window
      * consumes its modeled bus interval. A large clock advance may cross
      * several windows; process every elapsed boundary deterministically. */
