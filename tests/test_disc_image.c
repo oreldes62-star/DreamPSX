@@ -63,7 +63,7 @@ int main(void)
         "FILE \"game.bin\" BINARY\n"
         "TRACK 01 MODE1/2352\n"
         "INDEX 01 00:00:00\n"
-        "TRACK 02 MODE1/2352\n"
+        "TRACK 02 MODE2/2352\n"
         "INDEX 00 00:00:02\n"
         "INDEX 01 00:00:03\n";
     const char cue_data_audio[] =
@@ -76,7 +76,7 @@ int main(void)
     make_raw(raw, 1u, 0x10u);
     make_raw(raw + 2352u, 1u, 0x20u);
     make_raw(raw + 4704u, 1u, 0x30u);
-    make_raw(raw + 7056u, 1u, 0x40u);
+    make_raw(raw + 7056u, 2u, 0x40u);
     assert(psx_disc_mount_cue(&disc, cue1, sizeof(cue1) - 1u,
                               raw, sizeof(raw)));
     assert(disc.first_sector == 1u && disc.sector_count == 3u);
