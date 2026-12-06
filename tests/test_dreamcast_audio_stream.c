@@ -23,8 +23,8 @@ int main(void)
     assert(pcm[4] == 300 && pcm[5] == -300);
     assert(queue.frame_count == 1u);
 
-    pcm = (int16_t *)psx_dreamcast_audio_stream_callback(&stream, 3, &received);
-    assert(pcm != NULL && received == 3);
+    pcm = (int16_t *)psx_dreamcast_audio_stream_callback(&stream, 12, &received);
+    assert(pcm != NULL && received == 12);
     assert(pcm[0] == 400 && pcm[1] == -400);
     assert(pcm[2] == 0 && pcm[3] == 0);
     assert(pcm[4] == 0 && pcm[5] == 0);
