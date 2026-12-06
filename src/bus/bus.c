@@ -546,6 +546,20 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
                 dma, bus->memory, bus->cdrom,
                 PSX_CDROM_DMA_WINDOW_WORDS, &completed);
             if (!transfer_ok) {
+                /* A sector boundary is a normal CD-ROM backpressure point:
+                 * keep CHCR pending and release the DMA bus until the drive
+                 * publishes the next sector. A real endpoint/RAM error while
+                 * FIFO data remains is still an incomplete transfer failure. */
+                if (bus->cdrom && bus->cdrom->data_count == 0u) {
+                    psx_dma_abort_channel(dma, 3u);
+                    bus->cdrom_dma_in_progress = false;
+                    bus->cdrom_dma_completion_pending = false;
+                    bus->cdrom_dma_cycles_remaining = 0u;
+                    psx_dma_refresh_queue(dma);
+                    psx_irq_set_line(bus->irq, 3u,
+                                     psx_dma_irq_output(dma));
+                    return true;
+                }
                 psx_dma_abort_channel(dma, 3u);
                 bus->cdrom_dma_in_progress = false;
                 bus->cdrom_dma_completion_pending = false;
