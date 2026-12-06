@@ -1476,6 +1476,66 @@ int main(void)
         psx_bus_attach_dma(&bus, NULL);
     }
 
+    /* SPU request-mode DMA read refills the output FIFO from SPU RAM,
+     * yields after one 16-word block, then resumes on the retry clock. */
+    {
+        PsxDmaController dma = {0};
+        size_t serviced = 0u;
+        uint32_t value = 0u;
+
+        assert(psx_dma_init(&dma));
+        psx_bus_attach_dma(&bus, &dma);
+        for (uint32_t i = 0u; i < PSX_SPU_FIFO_CAPACITY; ++i) {
+            spu.ram[0x800u + i * 2u] = (uint8_t)i;
+            spu.ram[0x801u + i * 2u] = (uint8_t)(0x80u + i);
+        }
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0100u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_CONTROL_OFFSET, 0x0030u));
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 19u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x40u, 0x1a00u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x44u,
+                               0x00010020u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x48u,
+                               0x11000200u));
+
+        assert(psx_dma_data_words_transferred(&dma) == 16u);
+        assert(dma.channel[4].madr == 0x1a40u);
+        assert(dma.spu_request_delay_cycles_remaining ==
+               PSX_DMA_SPU_REQUEST_RETRY_CYCLES);
+        assert((dma.channel[4].chcr & (1u << 24u)) != 0u);
+        assert((dma.dicr & (1u << 28u)) == 0u);
+        assert(psx_spu_fifo_count(&spu) == 0u);
+        assert(psx_bus_read32(&bus, 0x1a00u, &value));
+        assert(value == 0x81018000u);
+        assert(psx_bus_read32(&bus, 0x1a3cu, &value));
+        assert(value == 0x8f0f8e0eu);
+
+        /* The second FIFO window is not produced early. */
+        assert(psx_bus_advance_dma_cycles(
+            &bus, PSX_DMA_SPU_REQUEST_RETRY_CYCLES - 1u));
+        assert(psx_dma_data_words_transferred(&dma) == 16u);
+        assert(dma.spu_request_delay_cycles_remaining == 1u);
+        assert(psx_bus_advance_dma_cycles(&bus, 1u));
+
+        assert(psx_dma_data_words_transferred(&dma) == 32u);
+        assert(dma.spu_request_delay_cycles_remaining == 0u);
+        assert(dma.channel[4].madr == 0x1a80u);
+        assert((dma.channel[4].chcr & (1u << 24u)) == 0u);
+        assert((dma.channel[4].bcr >> 16u) == 0u);
+        assert((dma.dicr & (1u << 28u)) != 0u);
+        assert(psx_bus_read32(&bus, 0x1a40u, &value));
+        assert(value == 0x9f1f9e1eu);
+        assert(psx_spu_fifo_count(&spu) == 0u);
+        assert(psx_spu_fifo_service_block(&spu, &serviced));
+        assert(serviced == PSX_SPU_FIFO_CAPACITY);
+        assert(psx_spu_fifo_count(&spu) == PSX_SPU_FIFO_CAPACITY);
+        assert(spu.transfer_address == 0x0140u);
+        psx_bus_attach_dma(&bus, NULL);
+    }
+
     /* SPU manual DMA is exercised end-to-end through the shared bus in
      * both directions: RAM -> SPU RAM, then SPU RAM -> main RAM. */
     {
