@@ -460,6 +460,8 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         {
             size_t relative_frames;
             size_t absolute_frames;
+            uint8_t track_number = 1u;
+            uint8_t index_number = 1u;
             uint8_t position[8];
             if (!cdrom->sector_info_valid ||
                 cdrom->response_count > PSX_CDROM_FIFO_CAPACITY - 8u) {
@@ -467,11 +469,14 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
                 break;
             }
             if (cdrom->disc.mounted) {
-                if (!cdrom->current_disc_lba_valid) {
+                if (!cdrom->current_disc_lba_valid ||
+                    !psx_disc_get_track_position(
+                        &cdrom->disc, cdrom->current_disc_lba,
+                        &track_number, &index_number, &relative_frames,
+                        &absolute_frames)) {
                     command_error(cdrom);
                     break;
                 }
-                relative_frames = cdrom->current_disc_lba;
             } else {
                 unsigned minute = (unsigned)(cdrom->location[0] >> 4u) * 10u +
                                   (unsigned)(cdrom->location[0] & 0x0fu);
@@ -487,21 +492,8 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
                 }
                 relative_frames = absolute_frames - 150u;
             }
-            if (relative_frames > SIZE_MAX - 150u) {
-                command_error(cdrom);
-                break;
-            }
-            absolute_frames = relative_frames + 150u;
-            if (cdrom->disc.mounted) {
-                if (cdrom->disc.first_sector >
-                    SIZE_MAX - absolute_frames) {
-                    command_error(cdrom);
-                    break;
-                }
-                absolute_frames += cdrom->disc.first_sector;
-            }
-            position[0] = 0x01u; /* single-track images currently mounted */
-            position[1] = 0x01u; /* INDEX 01 */
+            position[0] = track_number;
+            position[1] = index_number;
             if (!encode_msf_bcd(relative_frames, position + 2u) ||
                 !encode_msf_bcd(absolute_frames, position + 5u)) {
                 command_error(cdrom);
