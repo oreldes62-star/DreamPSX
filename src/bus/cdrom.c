@@ -66,12 +66,74 @@ static void reset_xa_audio(PsxCdrom *cdrom)
     memset(&cdrom->xa_decoder_format, 0, sizeof(cdrom->xa_decoder_format));
     cdrom->xa_pcm_head = 0u;
     cdrom->xa_pcm_count = 0u;
+    cdrom->xa_pcm_segment_head = 0u;
+    cdrom->xa_pcm_segment_count = 0u;
+    memset(cdrom->xa_pcm_segments, 0, sizeof(cdrom->xa_pcm_segments));
     cdrom->xa_pcm_sample_rate = 0u;
     cdrom->xa_dropped_sectors = 0u;
     cdrom->xa_audio_clock_phase = 0u;
     cdrom->xa_audio_clock_rate_hz = 0u;
     cdrom->xa_audio_due_frames = 0u;
     cdrom->xa_audio_underrun_frames = 0u;
+}
+
+static PsxCdromXaPcmSegment *xa_pcm_segment_at(PsxCdrom *cdrom,
+                                                       uint8_t offset)
+{
+    uint8_t index = (uint8_t)((cdrom->xa_pcm_segment_head + offset) %
+                              PSX_CDROM_XA_PCM_SEGMENTS);
+    return &cdrom->xa_pcm_segments[index];
+}
+
+static bool xa_pcm_can_append_segment(const PsxCdrom *cdrom,
+                                      uint16_t sample_rate_hz)
+{
+    uint8_t tail;
+    if (cdrom->xa_pcm_segment_count == 0u) return true;
+    tail = (uint8_t)((cdrom->xa_pcm_segment_head +
+                      cdrom->xa_pcm_segment_count - 1u) %
+                     PSX_CDROM_XA_PCM_SEGMENTS);
+    return cdrom->xa_pcm_segments[tail].sample_rate_hz == sample_rate_hz ||
+           cdrom->xa_pcm_segment_count < PSX_CDROM_XA_PCM_SEGMENTS;
+}
+
+static void xa_pcm_append_segment(PsxCdrom *cdrom, uint32_t frames,
+                                  uint16_t sample_rate_hz)
+{
+    uint8_t tail;
+    if (cdrom->xa_pcm_segment_count != 0u) {
+        tail = (uint8_t)((cdrom->xa_pcm_segment_head +
+                          cdrom->xa_pcm_segment_count - 1u) %
+                         PSX_CDROM_XA_PCM_SEGMENTS);
+        if (cdrom->xa_pcm_segments[tail].sample_rate_hz == sample_rate_hz) {
+            cdrom->xa_pcm_segments[tail].frames += frames;
+            return;
+        }
+    }
+    tail = (uint8_t)((cdrom->xa_pcm_segment_head +
+                      cdrom->xa_pcm_segment_count) %
+                     PSX_CDROM_XA_PCM_SEGMENTS);
+    cdrom->xa_pcm_segments[tail].frames = frames;
+    cdrom->xa_pcm_segments[tail].sample_rate_hz = sample_rate_hz;
+    ++cdrom->xa_pcm_segment_count;
+}
+
+static uint16_t xa_pcm_rate_at_offset(const PsxCdrom *cdrom,
+                                      uint32_t frame_offset)
+{
+    for (uint8_t i = 0u; i < cdrom->xa_pcm_segment_count; ++i) {
+        uint8_t index = (uint8_t)((cdrom->xa_pcm_segment_head + i) %
+                                  PSX_CDROM_XA_PCM_SEGMENTS);
+        const PsxCdromXaPcmSegment *segment = &cdrom->xa_pcm_segments[index];
+        if (frame_offset < segment->frames)
+            return segment->sample_rate_hz;
+        frame_offset -= segment->frames;
+    }
+    return cdrom->xa_pcm_segment_count != 0u
+        ? cdrom->xa_pcm_segments[(cdrom->xa_pcm_segment_head +
+            cdrom->xa_pcm_segment_count - 1u) % PSX_CDROM_XA_PCM_SEGMENTS]
+              .sample_rate_hz
+        : 0u;
 }
 
 /* Returns true when the sector is consumed by XA, including a bounded-queue drop. */
@@ -97,8 +159,7 @@ static bool queue_xa_sector(PsxCdrom *cdrom)
         frames = format.channels == 1u ? 2016u : 1008u;
 
     if (frames > PSX_CDROM_XA_PCM_QUEUE_FRAMES - cdrom->xa_pcm_count ||
-        (cdrom->xa_pcm_count != 0u &&
-         cdrom->xa_pcm_sample_rate != format.sample_rate_hz)) {
+        !xa_pcm_can_append_segment(cdrom, format.sample_rate_hz)) {
         ++cdrom->xa_dropped_sectors;
         /* Resume with fresh predictors after this discontinuity. */
         cdrom->xa_decoder_format_valid = false;
@@ -150,6 +211,7 @@ static bool queue_xa_sector(PsxCdrom *cdrom)
         cdrom->xa_audio_clock_rate_hz = format.sample_rate_hz;
         cdrom->xa_audio_clock_phase = 0u;
     }
+    xa_pcm_append_segment(cdrom, (uint32_t)frames, format.sample_rate_hz);
     cdrom->xa_decoder_state[0] = next_state[0];
     cdrom->xa_decoder_state[1] = next_state[1];
     cdrom->xa_decoder_format = format;
@@ -631,12 +693,20 @@ bool psx_cdrom_read_xa_audio(PsxCdrom *cdrom, int16_t *left, int16_t *right,
                              uint16_t *sample_rate_hz)
 {
     size_t count;
+    uint16_t read_rate;
     if (!cdrom || !cdrom->initialized || !left || !right ||
         !frames_read || !sample_rate_hz)
         return false;
 
+    read_rate = cdrom->xa_pcm_sample_rate;
     count = max_frames < cdrom->xa_pcm_count
         ? max_frames : cdrom->xa_pcm_count;
+    if (cdrom->xa_pcm_segment_count != 0u) {
+        PsxCdromXaPcmSegment *segment =
+            xa_pcm_segment_at(cdrom, 0u);
+        if (count > segment->frames) count = segment->frames;
+        read_rate = segment->sample_rate_hz;
+    }
     for (size_t i = 0u; i < count; ++i) {
         size_t index = ((size_t)cdrom->xa_pcm_head + i) %
                        PSX_CDROM_XA_PCM_QUEUE_FRAMES;
@@ -651,12 +721,36 @@ bool psx_cdrom_read_xa_audio(PsxCdrom *cdrom, int16_t *left, int16_t *right,
         cdrom->xa_audio_due_frames -= (uint32_t)count;
     else
         cdrom->xa_audio_due_frames = 0u;
+
+    if (cdrom->xa_pcm_segment_count != 0u && count != 0u) {
+        PsxCdromXaPcmSegment *segment = xa_pcm_segment_at(cdrom, 0u);
+        segment->frames -= (uint32_t)count;
+        if (segment->frames == 0u) {
+            memset(segment, 0, sizeof(*segment));
+            cdrom->xa_pcm_segment_head = (uint8_t)(
+                (cdrom->xa_pcm_segment_head + 1u) %
+                PSX_CDROM_XA_PCM_SEGMENTS);
+            --cdrom->xa_pcm_segment_count;
+        }
+    }
+
     *frames_read = count;
-    *sample_rate_hz = cdrom->xa_pcm_count == 0u
-        ? 0u : cdrom->xa_pcm_sample_rate;
+    *sample_rate_hz = count != 0u ? read_rate : 0u;
     if (cdrom->xa_pcm_count == 0u) {
         cdrom->xa_pcm_head = 0u;
         cdrom->xa_pcm_sample_rate = 0u;
+        cdrom->xa_pcm_segment_head = 0u;
+        cdrom->xa_pcm_segment_count = 0u;
+        cdrom->xa_audio_clock_rate_hz = 0u;
+        cdrom->xa_audio_clock_phase = 0u;
+    } else if (cdrom->xa_pcm_segment_count != 0u) {
+        cdrom->xa_pcm_sample_rate =
+            xa_pcm_segment_at(cdrom, 0u)->sample_rate_hz;
+        cdrom->xa_audio_clock_rate_hz =
+            xa_pcm_rate_at_offset(cdrom, cdrom->xa_audio_due_frames);
+    } else {
+        /* Compatibility for callers that populate the legacy PCM queue. */
+        cdrom->xa_pcm_sample_rate = read_rate;
     }
     return true;
 }
@@ -664,31 +758,95 @@ bool psx_cdrom_read_xa_audio(PsxCdrom *cdrom, int16_t *left, int16_t *right,
 
 void psx_cdrom_advance_xa_audio_cycles(PsxCdrom *cdrom, uint32_t cycles)
 {
-    uint64_t accumulated;
-    uint64_t elapsed_frames;
-    uint32_t available;
-
+    uint64_t remaining_cycles = cycles;
     if (!cdrom || !cdrom->initialized || cycles == 0u ||
         cdrom->xa_audio_clock_rate_hz == 0u)
         return;
 
-    accumulated = cdrom->xa_audio_clock_phase +
-        (uint64_t)cycles * cdrom->xa_audio_clock_rate_hz;
-    elapsed_frames = accumulated / PSX_CDROM_SYSTEM_CLOCK_HZ;
-    cdrom->xa_audio_clock_phase =
-        accumulated % PSX_CDROM_SYSTEM_CLOCK_HZ;
-    if (elapsed_frames == 0u) return;
+    /* Legacy queues have no segment metadata; retain their original clock. */
+    if (cdrom->xa_pcm_segment_count == 0u) {
+        uint64_t accumulated = cdrom->xa_audio_clock_phase +
+            remaining_cycles * cdrom->xa_audio_clock_rate_hz;
+        uint64_t elapsed_frames = accumulated / PSX_CDROM_SYSTEM_CLOCK_HZ;
+        uint32_t available = cdrom->xa_pcm_count > cdrom->xa_audio_due_frames
+            ? (uint32_t)cdrom->xa_pcm_count - cdrom->xa_audio_due_frames : 0u;
+        cdrom->xa_audio_clock_phase =
+            accumulated % PSX_CDROM_SYSTEM_CLOCK_HZ;
+        if (elapsed_frames > available) {
+            uint64_t missing = elapsed_frames - available;
+            uint64_t total = (uint64_t)cdrom->xa_audio_underrun_frames + missing;
+            cdrom->xa_audio_underrun_frames = total > UINT32_MAX
+                ? UINT32_MAX : (uint32_t)total;
+            cdrom->xa_audio_due_frames += available;
+        } else {
+            cdrom->xa_audio_due_frames += (uint32_t)elapsed_frames;
+        }
+        return;
+    }
 
-    available = cdrom->xa_pcm_count > cdrom->xa_audio_due_frames
-        ? (uint32_t)cdrom->xa_pcm_count - cdrom->xa_audio_due_frames : 0u;
-    if (elapsed_frames > available) {
-        uint64_t missing = elapsed_frames - available;
-        uint64_t total = (uint64_t)cdrom->xa_audio_underrun_frames + missing;
-        cdrom->xa_audio_underrun_frames = total > UINT32_MAX
-            ? UINT32_MAX : (uint32_t)total;
-        cdrom->xa_audio_due_frames += available;
-    } else {
-        cdrom->xa_audio_due_frames += (uint32_t)elapsed_frames;
+    while (remaining_cycles != 0u) {
+        uint32_t offset = cdrom->xa_audio_due_frames;
+        PsxCdromXaPcmSegment *active = NULL;
+        uint32_t segment_remaining = 0u;
+        uint16_t rate;
+        for (uint8_t i = 0u; i < cdrom->xa_pcm_segment_count; ++i) {
+            PsxCdromXaPcmSegment *segment = xa_pcm_segment_at(cdrom, i);
+            if (offset < segment->frames) {
+                active = segment;
+                segment_remaining = segment->frames - offset;
+                break;
+            }
+            offset -= segment->frames;
+        }
+
+        if (active == NULL) {
+            rate = cdrom->xa_audio_clock_rate_hz;
+            {
+                uint64_t accumulated = cdrom->xa_audio_clock_phase +
+                    remaining_cycles * rate;
+                uint64_t missing = accumulated / PSX_CDROM_SYSTEM_CLOCK_HZ;
+                uint64_t total = (uint64_t)cdrom->xa_audio_underrun_frames +
+                                 missing;
+                cdrom->xa_audio_clock_phase =
+                    accumulated % PSX_CDROM_SYSTEM_CLOCK_HZ;
+                cdrom->xa_audio_underrun_frames = total > UINT32_MAX
+                    ? UINT32_MAX : (uint32_t)total;
+            }
+            break;
+        }
+
+        rate = active->sample_rate_hz;
+        cdrom->xa_audio_clock_rate_hz = rate;
+        {
+            uint64_t accumulated = cdrom->xa_audio_clock_phase +
+                remaining_cycles * rate;
+            uint64_t elapsed = accumulated / PSX_CDROM_SYSTEM_CLOCK_HZ;
+            if (elapsed < segment_remaining) {
+                cdrom->xa_audio_due_frames += (uint32_t)elapsed;
+                cdrom->xa_audio_clock_phase =
+                    accumulated % PSX_CDROM_SYSTEM_CLOCK_HZ;
+                break;
+            }
+            {
+                uint64_t needed = (uint64_t)segment_remaining *
+                                  PSX_CDROM_SYSTEM_CLOCK_HZ;
+                uint64_t cycles_to_boundary =
+                    needed > cdrom->xa_audio_clock_phase
+                    ? (needed - cdrom->xa_audio_clock_phase + rate - 1u) /
+                      rate : 0u;
+                if (cycles_to_boundary > remaining_cycles) {
+                    cdrom->xa_audio_due_frames += (uint32_t)elapsed;
+                    cdrom->xa_audio_clock_phase =
+                        accumulated % PSX_CDROM_SYSTEM_CLOCK_HZ;
+                    break;
+                }
+                cdrom->xa_audio_due_frames += segment_remaining;
+                remaining_cycles -= cycles_to_boundary;
+                /* The boundary is quantized to a PS1 cycle; at most one
+                   cycle of fractional timing is rounded at a rate change. */
+                cdrom->xa_audio_clock_phase = 0u;
+            }
+        }
     }
 }
 
@@ -703,8 +861,12 @@ bool psx_cdrom_read_xa_audio_timed(PsxCdrom *cdrom, int16_t *left,
         return false;
     allowed = max_frames < cdrom->xa_audio_due_frames
         ? max_frames : cdrom->xa_audio_due_frames;
+    if (cdrom->xa_pcm_segment_count != 0u &&
+        allowed > xa_pcm_segment_at(cdrom, 0u)->frames)
+        allowed = xa_pcm_segment_at(cdrom, 0u)->frames;
     if (!psx_cdrom_read_xa_audio(cdrom, left, right, allowed,
                                  frames_read, sample_rate_hz))
         return false;
     return true;
+}
 }
