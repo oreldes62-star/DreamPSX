@@ -698,7 +698,8 @@ bool psx_cdrom_read_xa_audio(PsxCdrom *cdrom, int16_t *left, int16_t *right,
         !frames_read || !sample_rate_hz)
         return false;
 
-    read_rate = cdrom->xa_pcm_sample_rate;
+    read_rate = cdrom->xa_pcm_sample_rate != 0u
+        ? cdrom->xa_pcm_sample_rate : cdrom->xa_audio_clock_rate_hz;
     count = max_frames < cdrom->xa_pcm_count
         ? max_frames : cdrom->xa_pcm_count;
     if (cdrom->xa_pcm_segment_count != 0u) {
