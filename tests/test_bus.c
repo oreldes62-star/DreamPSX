@@ -1499,6 +1499,9 @@ int main(void)
         assert(dma_spu.ram[0x202u] == 0x34u && dma_spu.ram[0x203u] == 0x12u);
         assert(dma_spu.ram[0x204u] == 0xf0u && dma_spu.ram[0x205u] == 0xdeu);
         assert(dma_spu.ram[0x206u] == 0x78u && dma_spu.ram[0x207u] == 0x56u);
+        assert(dma_spu.transfer_address == 0x208u);
+        assert(dma.channel[4].madr == 0x0208u);
+        assert(dma.channel[4].bcr == 0u);
         assert((dma.channel[4].chcr & (1u << 24u)) == 0u);
         assert((dma.dicr & (1u << 28u)) != 0u);
 
