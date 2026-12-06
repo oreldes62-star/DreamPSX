@@ -1,6 +1,7 @@
 #include "dreampsx/disc_image.h"
 
 #include <string.h>
+#include <stdio.h>
 
 static bool read_source(const PsxDiscImage *disc, size_t offset,
                         void *destination, size_t length)
@@ -184,8 +185,9 @@ static bool mount_cue_common(PsxDiscImage *disc, const char *cue_text,
         }
     }
 
+    fprintf(stderr, "CUE parsed file=%d tracks=%zu idx=%d size=%u bin=%zu\\n", file_seen, track_count, parsed[0].has_index01, common_sector_size, bin_size);
     if (!file_seen || track_count == 0u || !parsed[0].has_index01 ||
-        bin_size % common_sector_size != 0u)
+        common_sector_size == 0u || bin_size % common_sector_size != 0u)
         return false;
     total_sectors = bin_size / common_sector_size;
     first_index01 = parsed[0].index01;
@@ -194,6 +196,7 @@ static bool mount_cue_common(PsxDiscImage *disc, const char *cue_text,
     for (size_t i = 0u; i < track_count; ++i) {
         size_t track_start, track_program, track_end;
         CueTrack *current = &parsed[i];
+        fprintf(stderr, "track %zu num=%u i00=%d:%zu i01=%d:%zu total=%zu\\n", i, current->number, current->has_index00, current->index00, current->has_index01, current->index01, total_sectors);
         if (!current->has_index01 || current->index01 >= total_sectors ||
             (i != 0u && current->index01 <= parsed[i - 1u].index01))
             return false;
@@ -206,6 +209,7 @@ static bool mount_cue_common(PsxDiscImage *disc, const char *cue_text,
             (parsed[i + 1u].has_index00 ? parsed[i + 1u].index00 :
                                          parsed[i + 1u].index01) :
             total_sectors;
+        fprintf(stderr, "bounds start=%zu program=%zu end=%zu\\n", track_start, track_program, track_end);
         if (track_end <= track_start || track_end > total_sectors ||
             track_program < track_start || track_program >= track_end)
             return false;
