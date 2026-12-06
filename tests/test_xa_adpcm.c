@@ -125,6 +125,11 @@ int main(void)
             sector_left[i] = (int16_t)0x5a5a;
             sector_right[i] = (int16_t)0x5a5a;
         }
+        format.sample_rate_hz = 22050u;
+        assert(!psx_xa_adpcm_decode_sector(
+            sector, sizeof(sector), &format, states, sector_left,
+            sector_right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES, &unchanged_count));
+        format.sample_rate_hz = 37800u;
         assert(!psx_xa_adpcm_decode_sector(
             sector, sizeof(sector) - 1u, &format, states, sector_left,
             sector_right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES, &unchanged_count));
