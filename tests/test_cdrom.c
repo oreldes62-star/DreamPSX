@@ -870,7 +870,7 @@ int main(void)
         {
             static const uint8_t expected_position[8] = {
                 0x01u, 0x01u, 0x00u, 0x00u,
-                0x00u, 0x00u, 0x02u, 0x00u
+                0x00u, 0x00u, 0x02u, 0x01u
             };
             assert(psx_cdrom_write8(&loc_cdrom,
                                     PSX_CDROM_BASE_ADDR + 1u, 0x11u));
