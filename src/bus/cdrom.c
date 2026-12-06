@@ -262,7 +262,10 @@ static bool load_current_sector(PsxCdrom *cdrom)
     cdrom->xa_subheader_valid = false;
     clear_sector_info(cdrom);
     if (cdrom->disc.mounted) {
-        if (cdrom->disc.mode == PSX_DISC_MODE2_2352 &&
+        PsxDiscTrackMode track_mode;
+        if (!psx_disc_get_track_mode(&cdrom->disc, offset, &track_mode))
+            return false;
+        if (track_mode == PSX_DISC_MODE2_2352 &&
             psx_disc_read_sector_form2_ex(&cdrom->disc, offset,
                                           cdrom->sector_data,
                                           &cdrom->xa_subheader)) {
