@@ -606,11 +606,15 @@ int main(void)
                                    sizeof(mixed_cue) - 1u,
                                    mixed_disc, sizeof(mixed_disc)));
         select_bank(&cdda, 0u);
+        assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 1u, 0x0eu));
         assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
         assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 1u, 0x03u));
         assert(cdda.cdda_play_active && cdda.read_active);
         assert(cdda.current_disc_lba_valid && cdda.current_disc_lba == 1u);
         assert(cdda.data_count == 0u);
+        assert(psx_cdrom_sector_period_cycles(&cdda) ==
+               PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES);
         {
             int16_t left_sample = 0;
             int16_t right_sample = 0;
