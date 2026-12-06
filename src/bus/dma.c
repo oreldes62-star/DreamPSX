@@ -1125,6 +1125,8 @@ bool psx_dma_execute_cdrom_window(PsxDmaController *dma,
         if (!psx_cdrom_read_data32(cdrom, &data) ||
             !psx_memory_write32(memory, address, data)) {
             channel->madr = address;
+            channel->bcr = (channel->bcr & 0xffff0000u) |
+                           (remaining & 0xffffu);
             return false;
         }
         address = (address + 4u) & 0x00fffffcu;
