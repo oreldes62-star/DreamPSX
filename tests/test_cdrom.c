@@ -670,6 +670,25 @@ int main(void)
             assert(psx_cdrom_advance_sector(&cdda));
             assert(cdda.cdda_play_active && cdda.current_disc_lba_valid);
             assert(cdda.current_disc_lba == 2u);
+            /* GetlocP must follow the actual track across the boundary. */
+            while (cdda.response_count != 0u)
+                assert(psx_cdrom_read8(
+                    &cdda, PSX_CDROM_BASE_ADDR + 1u, &value));
+            assert(psx_cdrom_write8(
+                &cdda, PSX_CDROM_BASE_ADDR + 1u, 0x11u));
+            {
+                static const uint8_t expected_track_position[8] = {
+                    0x03u, 0x01u, 0x00u, 0x00u,
+                    0x00u, 0x00u, 0x02u, 0x02u
+                };
+                for (size_t position_byte = 0u;
+                     position_byte < sizeof(expected_track_position);
+                     ++position_byte) {
+                    assert(psx_cdrom_read8(
+                        &cdda, PSX_CDROM_BASE_ADDR + 1u, &value));
+                    assert(value == expected_track_position[position_byte]);
+                }
+            }
             assert(psx_cdrom_read_cdda_sample(
                 &cdda, &next_left_sample, &next_right_sample));
             assert(next_left_sample == 0x2345);
