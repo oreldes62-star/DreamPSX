@@ -586,13 +586,15 @@ int main(void)
 
     /* Play selects a CDDA track and exposes byte-exact little-endian PCM. */
     {
-        static uint8_t mixed_disc[2u * 2352u];
+        static uint8_t mixed_disc[3u * 2352u];
         static const char mixed_cue[] =
             "FILE \"mixed.bin\" BINARY\n"
             "TRACK 01 MODE1/2352\n"
             "INDEX 01 00:00:00\n"
             "TRACK 02 AUDIO\n"
-            "INDEX 01 00:00:01\n";
+            "INDEX 01 00:00:01\n"
+            "TRACK 03 MODE1/2352\n"
+            "INDEX 01 00:00:02\n";
         PsxCdrom cdda;
         for (size_t frame = 0u; frame < PSX_CDROM_CDDA_SECTOR_FRAMES; ++frame) {
             const size_t byte = 2352u + frame * 4u;
