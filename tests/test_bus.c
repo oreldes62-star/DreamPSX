@@ -1473,15 +1473,21 @@ int main(void)
 
         assert(psx_dma_init(&dma));
         psx_bus_attach_dma(&bus, &dma);
-        assert(psx_bus_write32(&bus, 0x1900u, 0x1234abcdu));
-        assert(psx_bus_write32(&bus, 0x1904u, 0x5678def0u));
+        /* Reuse the same low-RAM fixture as the DMA unit test so this
+         * integration case isolates bus arbitration and endpoint routing. */
+        assert(psx_bus_write32(&bus, 0x0200u, 0x1234abcdu));
+        assert(psx_bus_write32(&bus, 0x0204u, 0x5678def0u));
+        assert(psx_bus_read32(&bus, 0x0200u, &value));
+        assert(value == 0x1234abcdu);
+        assert(psx_bus_read32(&bus, 0x0204u, &value));
+        assert(value == 0x5678def0u);
         assert(psx_bus_write16(&bus, PSX_SPU_BASE_ADDR +
                                PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0040u));
         assert(psx_bus_write16(&bus, PSX_SPU_BASE_ADDR +
                                PSX_SPU_CONTROL_OFFSET, 0x0020u));
         assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
                                dma.dpcr | (1u << 19u)));
-        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x40u, 0x1900u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x40u, 0x0200u));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x44u, 2u));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x48u,
                                0x11000001u));
@@ -1499,16 +1505,16 @@ int main(void)
                                PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0040u));
         assert(psx_bus_write16(&bus, PSX_SPU_BASE_ADDR +
                                PSX_SPU_CONTROL_OFFSET, 0x0030u));
-        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x40u, 0x1940u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x40u, 0x0240u));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x44u, 2u));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x48u,
                                0x11000000u));
         assert(psx_dma_data_words_transferred(&dma) == 4u);
-        assert(psx_bus_read32(&bus, 0x1940u, &value));
+        assert(psx_bus_read32(&bus, 0x0240u, &value));
         assert(value == 0x1234abcdu);
-        assert(psx_bus_read32(&bus, 0x1944u, &value));
+        assert(psx_bus_read32(&bus, 0x0244u, &value));
         assert(value == 0x5678def0u);
-        assert(dma.channel[4].madr == 0x1948u);
+        assert(dma.channel[4].madr == 0x0248u);
         assert((dma.channel[4].chcr & (1u << 24u)) == 0u);
         assert((dma.dicr & (1u << 28u)) != 0u);
         psx_bus_attach_dma(&bus, NULL);
