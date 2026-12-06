@@ -1408,6 +1408,63 @@ int main(void)
         psx_bus_attach_dma(&bus, NULL);
     }
 
+    /* SPU request-mode DMA yields between 16-word FIFO blocks and
+     * resumes only after the modeled shared-clock retry interval. */
+    {
+        PsxDmaController dma = {0};
+        size_t serviced = 0u;
+        uint32_t value = 0u;
+
+        assert(psx_dma_init(&dma));
+        psx_bus_attach_dma(&bus, &dma);
+        for (uint32_t i = 0u; i < 32u; ++i)
+            assert(psx_memory_write32(&memory, 0x1800u + i * 4u,
+                                      0x90000000u + i));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0100u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_CONTROL_OFFSET, 0x0020u));
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 19u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x40u, 0x1800u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x44u,
+                               0x00010020u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x48u,
+                               0x11000201u));
+
+        assert(psx_dma_data_words_transferred(&dma) == 16u);
+        assert(dma.channel[4].madr == 0x1840u);
+        assert(dma.spu_request_delay_cycles_remaining ==
+               PSX_DMA_SPU_REQUEST_RETRY_CYCLES);
+        assert((dma.channel[4].chcr & (1u << 24u)) != 0u);
+        assert((dma.dicr & (1u << 28u)) == 0u);
+        assert(psx_spu_fifo_count(&spu) == PSX_SPU_FIFO_CAPACITY);
+
+        /* The endpoint must consume the first FIFO block before it can
+         * accept the next one; elapsed time alone cannot replay samples. */
+        assert(psx_spu_fifo_service_block(&spu, &serviced));
+        assert(serviced == PSX_SPU_FIFO_CAPACITY);
+        assert(psx_bus_advance_dma_cycles(
+            &bus, PSX_DMA_SPU_REQUEST_RETRY_CYCLES - 1u));
+        assert(psx_dma_data_words_transferred(&dma) == 16u);
+        assert(dma.spu_request_delay_cycles_remaining == 1u);
+        assert(dma.channel[4].madr == 0x1840u);
+
+        assert(psx_bus_advance_dma_cycles(&bus, 1u));
+        assert(psx_dma_data_words_transferred(&dma) == 32u);
+        assert(dma.spu_request_delay_cycles_remaining == 0u);
+        assert(dma.channel[4].madr == 0x1880u);
+        assert((dma.channel[4].chcr & (1u << 24u)) == 0u);
+        assert((dma.channel[4].bcr >> 16u) == 0u);
+        assert((dma.dicr & (1u << 28u)) != 0u);
+        assert(psx_bus_read32(&bus, 0x1800u, &value));
+        assert(value == 0x90000000u);
+        assert(psx_bus_read32(&bus, 0x183cu, &value));
+        assert(value == 0x9000000fu);
+        assert(psx_spu_fifo_count(&spu) == PSX_SPU_FIFO_CAPACITY);
+        psx_bus_attach_dma(&bus, NULL);
+    }
+
     puts("bus tests passed");
     return 0;
 }
