@@ -217,8 +217,9 @@ int main(void)
                 memset(sound + 16u, 0x11u, PSX_XA_ADPCM_GROUP_SIZE - 16u);
             }
         }
-        /* Sector four recovers as stereo 8-bit/37.8 kHz; sector five
-           switches only the sampling rate to 18.9 kHz. */
+        /* Sector three uses reserved XA shift 13, which decodes as shift 9.
+           Sector four switches to stereo 8-bit/37.8 kHz; sector five changes
+           only the sampling rate to 18.9 kHz. */
         stream[3u * 2352u + 24u + 4u] = 0x1du;
         stream[4u * 2352u + 19u] = 0x11u;
         stream[4u * 2352u + 23u] = 0x11u;
@@ -294,10 +295,13 @@ int main(void)
                                        &frames, &rate));
         assert(frames == PSX_XA_ADPCM_MAX_SECTOR_SAMPLES);
         assert(psx_cdrom_advance_sector(&stream_cdrom));
-        assert(stream_cdrom.xa_pcm_count == 0u);
+        assert(stream_cdrom.xa_pcm_count == 4032u);
         assert(stream_cdrom.data_count == 0u);
-        assert(!stream_cdrom.xa_decoder_format_valid);
-        assert(stream_cdrom.xa_dropped_sectors == 1u);
+        assert(stream_cdrom.xa_decoder_format_valid);
+        assert(stream_cdrom.xa_dropped_sectors == 0u);
+        assert(psx_cdrom_read_xa_audio(&stream_cdrom, left, right,
+                                       4032u, &frames, &rate));
+        assert(frames == 4032u && rate == 18900u);
         assert(psx_cdrom_advance_sector(&stream_cdrom));
         assert(stream_cdrom.xa_decoder_file == 2u);
         assert(stream_cdrom.xa_decoder_channel == 2u);
