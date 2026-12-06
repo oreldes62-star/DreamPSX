@@ -92,6 +92,27 @@ int main(void)
         assert(machine.cdrom.sector_data[1] == 0x81u);
         assert((machine.cdrom.interrupt_flags & 0x01u) != 0u);
         assert((psx_irq_read_stat(&machine.irq) & (1u << 2u)) != 0u);
+        /* The real CD-ROM INT1 must reach the R3000A as a maskable IRQ,
+         * not merely appear in I_STAT. */
+        machine.cpu.pc = 0x500u;
+        machine.cpu.next_pc = 0x504u;
+        machine.cpu.delay_slot_pending = false;
+        machine.cpu.load_delay_pending = false;
+        psx_irq_write_mask(&machine.irq, (uint16_t)(1u << 2u));
+        machine.cop0_status = PSX_COP0_STATUS_IEC | PSX_COP0_CAUSE_IP2;
+        assert(psx_machine_step(&machine));
+        assert(machine.cop0_epc == 0x500u);
+        assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) ==
+               ((uint32_t)PSX_EXCEPTION_INTERRUPT <<
+                PSX_COP0_CAUSE_EXCCODE_SHIFT));
+        assert(machine.cpu.pc == 0x80000080u);
+        /* Acknowledge CD-ROM INT1 before testing DMA3 completion IRQ. */
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+        psx_irq_write_stat(&machine.irq, (uint16_t)~(1u << 2u));
+        psx_irq_write_mask(&machine.irq, 0u);
+        machine.cop0_status = 0u;
+        psx_machine_refresh_interrupts(&machine);
         /* Let DMA3 drain the sector into RAM, then verify completion IRQ3. */
         assert(psx_bus_write32(&machine.bus, PSX_DMA_DPCR_ADDR,
             machine.dma.dpcr | (1u << (3u * 4u + 3u))));
