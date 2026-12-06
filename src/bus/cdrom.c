@@ -1,6 +1,11 @@
 #include "dreampsx/cdrom.h"
 #include <string.h>
 
+static void clear_sector_info(PsxCdrom *cdrom)
+{
+    clear_sector_info(cdrom);
+}
+
 static uint8_t cdrom_status(const PsxCdrom *cdrom)
 {
     uint8_t status = (uint8_t)(cdrom->index & 3u);
@@ -239,10 +244,7 @@ static bool load_current_sector(PsxCdrom *cdrom)
         return false;
     offset = (size_t)(absolute_frame - 150u);
     cdrom->xa_subheader_valid = false;
-    cdrom->sector_info_valid = false;
-    cdrom->current_disc_lba_valid = false;
-    memset(cdrom->sector_header, 0, sizeof(cdrom->sector_header));
-    memset(cdrom->sector_subheader, 0, sizeof(cdrom->sector_subheader));
+    clear_sector_info(cdrom);
     if (cdrom->disc.mounted) {
         if (cdrom->disc.mode == PSX_DISC_MODE2_2352 &&
             psx_disc_read_sector_form2_ex(&cdrom->disc, offset,
@@ -494,6 +496,10 @@ bool psx_cdrom_mount_iso(PsxCdrom *cdrom, const uint8_t *image, size_t size)
     psx_disc_unmount(&cdrom->disc);
     cdrom->iso_data = image;
     cdrom->iso_size = size;
+    cdrom->data_index = 0u;
+    cdrom->data_count = 0u;
+    cdrom->read_active = false;
+    clear_sector_info(cdrom);
     reset_xa_audio(cdrom);
     cdrom->drive_status &= (uint8_t)~0x01u;
     return true;
@@ -510,6 +516,7 @@ bool psx_cdrom_mount_disc(PsxCdrom *cdrom, const PsxDiscImage *disc)
     cdrom->data_index = 0u;
     cdrom->data_count = 0u;
     cdrom->read_active = false;
+    clear_sector_info(cdrom);
     reset_xa_audio(cdrom);
     cdrom->drive_status &= (uint8_t)~0x01u;
     return true;
@@ -534,6 +541,7 @@ void psx_cdrom_unmount(PsxCdrom *cdrom)
     cdrom->data_index = 0u;
     cdrom->data_count = 0u;
     cdrom->read_active = false;
+    clear_sector_info(cdrom);
     reset_xa_audio(cdrom);
     cdrom->drive_status |= 0x01u;
     cdrom->drive_status &= (uint8_t)~0x20u;
