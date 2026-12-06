@@ -509,8 +509,22 @@ int main(void)
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x38u,
                                (1u << 24u) | (1u << 28u)));
 
+        /* The first bounded window is copied, but channel 3 remains
+         * active and DICR completion/IRQ stay clear until its bus interval
+         * and every subsequent window have elapsed. */
+        assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE - 128u);
+        assert(psx_dma_cdrom_words_transferred(&dma) == 32u);
+        assert((dma.channel[3].chcr & (1u << 24u)) != 0u);
+        assert((dma.dicr & (1u << 27u)) == 0u);
+        assert((irq.source_level & (1u << 3u)) == 0u);
+        assert(psx_bus_advance_dma_cycles(&bus, 31u));
+        assert(psx_dma_cdrom_words_transferred(&dma) == 32u);
+        assert((dma.channel[3].chcr & (1u << 24u)) != 0u);
+        assert((dma.dicr & (1u << 27u)) == 0u);
+        assert(psx_bus_advance_dma_cycles(&bus, 481u));
         assert(cdrom.data_count == 0u);
         assert(psx_dma_cdrom_words_transferred(&dma) == 512u);
+        assert((dma.channel[3].chcr & (1u << 24u)) == 0u);
         assert(psx_bus_read32(&bus, 0x300u, &word));
         assert(word == ((uint32_t)iso[0] | ((uint32_t)iso[1] << 8u) |
                         ((uint32_t)iso[2] << 16u) |
