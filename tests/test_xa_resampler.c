@@ -1,5 +1,6 @@
 #include "dreampsx/xa_resampler.h"
 #include <assert.h>
+#include <stddef.h>
 
 static void test_18900(void)
 {
