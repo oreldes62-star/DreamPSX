@@ -292,6 +292,20 @@ bool psx_disc_get_track_mode(const PsxDiscImage *disc, size_t lba,
     return true;
 }
 
+bool psx_disc_get_track_start_lba(const PsxDiscImage *disc,
+                                  uint8_t track_number, size_t *lba)
+{
+    if (!disc || !disc->mounted || !lba || track_number == 0u)
+        return false;
+    for (unsigned i = 0u; i < disc->track_count; ++i) {
+        if (disc->tracks[i].number == track_number) {
+            *lba = disc->tracks[i].index01_lba;
+            return true;
+        }
+    }
+    return false;
+}
+
 bool psx_disc_read_audio_sector(const PsxDiscImage *disc, size_t lba,
                                 uint8_t destination[2352u])
 {
