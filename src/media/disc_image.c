@@ -81,10 +81,11 @@ static bool mount_cue_common(PsxDiscImage *disc, const char *cue_text,
                              size_t bin_size, PsxDiscReadAt read_at,
                              void *read_context)
 {
-    size_t position = 0u, index_frames = 0u;
+    size_t position = 0u, index_frames = 0u, index00_frames = 0u;
     uint16_t sector_size = 0u, data_offset = 0u;
     PsxDiscTrackMode mode = PSX_DISC_MODE1_2048;
-    bool file_seen = false, track_seen = false, index_seen = false;
+    bool file_seen = false, track_seen = false;
+    bool index00_seen = false, index_seen = false;
     if (!disc) return false;
     memset(disc, 0, sizeof(*disc));
     if (!cue_text || cue_size == 0u || (!bin_data && !read_at) ||
@@ -134,13 +135,25 @@ static bool mount_cue_common(PsxDiscImage *disc, const char *cue_text,
             unsigned index_number;
             char *time_text;
             const char *cursor = argument;
-            if (!track_seen || index_seen ||
+            if (!track_seen ||
                 !parse_two_digits(&cursor, &index_number) ||
-                index_number != 1u || (*cursor != ' ' && *cursor != '\t'))
+                (*cursor != ' ' && *cursor != '\t'))
                 return false;
             time_text = skip_spaces((char *)cursor);
-            if (!parse_index_time(time_text, &index_frames)) return false;
-            index_seen = true;
+            if (index_number == 0u) {
+                if (index00_seen || index_seen ||
+                    !parse_index_time(time_text, &index00_frames))
+                    return false;
+                index00_seen = true;
+            } else if (index_number == 1u) {
+                if (index_seen ||
+                    !parse_index_time(time_text, &index_frames) ||
+                    (index00_seen && index00_frames > index_frames))
+                    return false;
+                index_seen = true;
+            } else {
+                return false;
+            }
         }
     }
 
