@@ -35,6 +35,66 @@ int main(void)
         assert(machine.spu_audio_cycle_phase == 1u);
     }
     psx_machine_reset(&machine);
+    /* A ReadN stream must deliver its next sector at the exact 75 Hz
+     * boundary after DMA/CPU has drained the previous sector, and route the
+     * sector-ready INT1 through CD-ROM IRQ2 into I_STAT. */
+    {
+        static uint8_t cd_image[2u * PSX_CDROM_SECTOR_SIZE];
+        uint32_t first_word = 0u;
+        const uint32_t sector_period =
+            PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES;
+        for (size_t i = 0u; i < PSX_CDROM_SECTOR_SIZE; ++i) {
+            cd_image[i] = (uint8_t)i;
+            cd_image[PSX_CDROM_SECTOR_SIZE + i] =
+                (uint8_t)(0x80u + (i & 0x7fu));
+        }
+        assert(psx_cdrom_mount_iso(&machine.cdrom, cd_image,
+                                   sizeof(cd_image)));
+        /* Enable all CD-ROM interrupt reasons, then ReadN from LBA 0. */
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 2u, 0x1fu));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+        assert(machine.cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+        /* Acknowledge the immediate first-sector notification. */
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR, 2u));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR, 0u));
+        for (size_t i = 0u; i < PSX_CDROM_SECTOR_SIZE / 4u; ++i)
+            assert(psx_cdrom_read_data32(&machine.cdrom, &first_word));
+        assert(machine.cdrom.data_count == 0u);
+        assert(psx_machine_advance_system_cycles(&machine,
+                                                  sector_period - 1u));
+        assert(machine.cdrom.data_count == 0u);
+        assert(machine.cdrom_sector_cycle_phase == sector_period - 1u);
+        assert(psx_machine_advance_system_cycles(&machine, 1u));
+        assert(machine.cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+        assert(machine.cdrom.sector_data[0] == 0x80u);
+        assert(machine.cdrom.sector_data[1] == 0x81u);
+        assert((machine.cdrom.interrupt_flags & 0x01u) != 0u);
+        assert((psx_irq_read_stat(&machine.irq) & (1u << 2u)) != 0u);
+        assert(psx_cdrom_read_data32(&machine.cdrom, &first_word));
+        assert(first_word == 0x83828180u);
+        psx_cdrom_unmount(&machine.cdrom);
+        psx_machine_reset(&machine);
+    }
     /* SPU output cadence is clocked at 44.1 kHz: 768 master cycles/frame. */
     {
         int16_t frame[2] = {1, 1};
