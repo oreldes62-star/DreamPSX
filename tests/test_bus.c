@@ -1465,6 +1465,55 @@ int main(void)
         psx_bus_attach_dma(&bus, NULL);
     }
 
+    /* SPU manual DMA is exercised end-to-end through the shared bus in
+     * both directions: RAM -> SPU RAM, then SPU RAM -> main RAM. */
+    {
+        PsxDmaController dma = {0};
+        uint32_t value = 0u;
+
+        assert(psx_dma_init(&dma));
+        psx_bus_attach_dma(&bus, &dma);
+        assert(psx_bus_write32(&bus, 0x1900u, 0x1234abcdu));
+        assert(psx_bus_write32(&bus, 0x1904u, 0x5678def0u));
+        assert(psx_bus_write16(&bus, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0120u));
+        assert(psx_bus_write16(&bus, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_CONTROL_OFFSET, 0x0020u));
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 19u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x40u, 0x1900u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x44u, 2u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x48u,
+                               0x11000001u));
+        assert(psx_dma_data_words_transferred(&dma) == 2u);
+        assert(spu.ram[0x900u] == 0xcdu && spu.ram[0x901u] == 0xabu);
+        assert(spu.ram[0x902u] == 0x34u && spu.ram[0x903u] == 0x12u);
+        assert(spu.ram[0x904u] == 0xf0u && spu.ram[0x905u] == 0xdeu);
+        assert(spu.ram[0x906u] == 0x78u && spu.ram[0x907u] == 0x56u);
+        assert((dma.channel[4].chcr & (1u << 24u)) == 0u);
+        assert((dma.dicr & (1u << 28u)) != 0u);
+
+        /* Reverse direction: the SPU read FIFO is filled from SPU RAM,
+         * then DMA writes the two reconstructed words into main RAM. */
+        assert(psx_bus_write16(&bus, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0120u));
+        assert(psx_bus_write16(&bus, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_CONTROL_OFFSET, 0x0030u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x40u, 0x1940u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x44u, 2u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x48u,
+                               0x11000000u));
+        assert(psx_dma_data_words_transferred(&dma) == 4u);
+        assert(psx_bus_read32(&bus, 0x1940u, &value));
+        assert(value == 0x1234abcdu);
+        assert(psx_bus_read32(&bus, 0x1944u, &value));
+        assert(value == 0x5678def0u);
+        assert(dma.channel[4].madr == 0x1948u);
+        assert((dma.channel[4].chcr & (1u << 24u)) == 0u);
+        assert((dma.dicr & (1u << 28u)) != 0u);
+        psx_bus_attach_dma(&bus, NULL);
+    }
+
     /* SPU IRQA reached through the CPU transfer-data port must pulse
      * IRQ9 once, latch I_STAT, and allow a later address hit to re-arm it. */
     {
