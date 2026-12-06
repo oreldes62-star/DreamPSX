@@ -39,7 +39,7 @@ int main(void)
      * boundary after DMA/CPU has drained the previous sector, and route the
      * sector-ready INT1 through CD-ROM IRQ2 into I_STAT. */
     {
-        static uint8_t cd_image[2u * PSX_CDROM_SECTOR_SIZE];
+        static uint8_t cd_image[3u * PSX_CDROM_SECTOR_SIZE];
         uint32_t first_word = 0u;
         const uint32_t sector_period =
             PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES;
@@ -47,6 +47,8 @@ int main(void)
             cd_image[i] = (uint8_t)i;
             cd_image[PSX_CDROM_SECTOR_SIZE + i] =
                 (uint8_t)(0x80u + (i & 0x7fu));
+            cd_image[2u * PSX_CDROM_SECTOR_SIZE + i] =
+                (uint8_t)(0x40u + (i & 0x3fu));
         }
         assert(psx_cdrom_mount_iso(&machine.cdrom, cd_image,
                                    sizeof(cd_image)));
@@ -109,6 +111,29 @@ int main(void)
         assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) != 0u);
         assert(psx_memory_read32(&machine.memory, 0x1000u, &first_word));
         assert(first_word == 0x83828180u);
+
+        /* The stream continues: the next sector arrives one full period
+         * later, and a second DMA3 transaction writes to a new RAM range. */
+        assert(psx_dma_write32(&machine.dma, PSX_DMA_DICR_ADDR,
+            (1u << 27u) | (1u << 23u) | (1u << (16u + 3u))));
+        assert((machine.dma.dicr & (1u << (24u + 3u))) == 0u);
+        assert(psx_machine_advance_system_cycles(&machine, sector_period));
+        assert(machine.cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+        assert(machine.cdrom.sector_data[0] == 0x40u);
+        assert(machine.cdrom.sector_data[1] == 0x41u);
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x30u,
+                               0x00001800u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x34u,
+                               PSX_CDROM_SECTOR_SIZE / 4u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x38u,
+                               (1u << 24u) | (1u << 28u)));
+        assert(machine.cdrom.data_count == 0u);
+        assert(psx_dma_cdrom_words_transferred(&machine.dma) ==
+               2u * (PSX_CDROM_SECTOR_SIZE / 4u));
+        assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
+        assert((machine.dma.dicr & (1u << (24u + 3u))) != 0u);
+        assert(psx_memory_read32(&machine.memory, 0x1800u, &first_word));
+        assert(first_word == 0x43424140u);
         psx_cdrom_unmount(&machine.cdrom);
         psx_machine_reset(&machine);
     }
