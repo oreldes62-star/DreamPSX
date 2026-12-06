@@ -633,6 +633,7 @@ int main(void)
         }
         assert(!psx_cdrom_advance_sector(&cdda));
         assert(!cdda.read_active && !cdda.cdda_play_active);
+        assert((cdda.drive_status & 0x01u) == 0u);
         psx_cdrom_unmount(&cdda);
     }
 
