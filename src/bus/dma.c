@@ -1093,50 +1093,78 @@ bool psx_dma_execute_otc(PsxDmaController *dma, PsxMemory *memory)
     return psx_dma_complete_channel(dma, 6u);
 }
 
-bool psx_dma_execute_cdrom(PsxDmaController *dma, PsxMemory *memory,
-                           PsxCdrom *cdrom)
+bool psx_dma_execute_cdrom_window(PsxDmaController *dma,
+                                  PsxMemory *memory, PsxCdrom *cdrom,
+                                  uint32_t max_words, bool *completed)
 {
     PsxDmaChannel *channel;
-    uint32_t control;
-    uint32_t words;
-    uint32_t address;
+    uint32_t control, remaining, count, address;
 
+    if (completed) *completed = false;
     if (!dma || !dma->initialized || !memory || !memory->initialized ||
-        !cdrom || !cdrom->initialized)
+        !cdrom || !cdrom->initialized || !completed || max_words == 0u)
         return false;
 
     channel = &dma->channel[3];
     control = channel->chcr;
-
-    /* CD-ROM DMA is device-to-RAM, SyncMode 0. The CD-ROM does not
-     * generate DREQ for DMA3, so software must force-start with bit 28. */
+    /* CD-ROM DMA is device-to-RAM, SyncMode 0, force-started by software. */
     if ((control & (1u << 24u)) == 0u ||
         (control & (1u << 28u)) == 0u ||
         (control & 1u) != 0u ||
         ((control >> 9u) & 3u) != 0u ||
         !psx_dma_channel_enabled(dma, 3u))
-        return true;
+        return false;
 
-    words = channel->bcr & 0xffffu;
-    if (words == 0u) words = 0x10000u;
+    remaining = channel->bcr & 0xffffu;
+    if (remaining == 0u) remaining = 0x10000u;
+    count = remaining < max_words ? remaining : max_words;
     address = channel->madr;
 
-    for (uint32_t i = 0u; i < words; ++i) {
+    for (uint32_t i = 0u; i < count; ++i) {
         uint32_t data;
         if (!psx_cdrom_read_data32(cdrom, &data) ||
             !psx_memory_write32(memory, address, data)) {
-            /* On an aborted burst, expose the first word not committed.
-             * A successful burst still follows the existing register model. */
             channel->madr = address;
             return false;
         }
         address = (address + 4u) & 0x00fffffcu;
+        --remaining;
         ++dma->data_words_transferred;
         ++dma->cdrom_words_transferred;
     }
 
-    /* In burst mode the hardware retains the programmed MADR/BCR values. */
-    return psx_dma_complete_channel(dma, 3u);
+    channel->madr = address;
+    channel->bcr = (channel->bcr & 0xffff0000u) |
+                   (remaining & 0xffffu);
+    if (remaining == 0u) {
+        *completed = psx_dma_complete_channel(dma, 3u);
+        return *completed;
+    }
+    return true;
+}
+
+bool psx_dma_execute_cdrom(PsxDmaController *dma, PsxMemory *memory,
+                           PsxCdrom *cdrom)
+{
+    PsxDmaChannel *channel;
+    uint32_t remaining;
+    bool completed = false;
+
+    if (!dma || !dma->initialized || !memory || !memory->initialized ||
+        !cdrom || !cdrom->initialized)
+        return false;
+    channel = &dma->channel[3];
+    remaining = channel->bcr & 0xffffu;
+    if (remaining == 0u) remaining = 0x10000u;
+    while (remaining != 0u) {
+        const uint32_t window = remaining > 256u ? 256u : remaining;
+        if (!psx_dma_execute_cdrom_window(dma, memory, cdrom, window,
+                                          &completed))
+            return false;
+        if (completed) return true;
+        remaining -= window;
+    }
+    return false;
 }
 
 bool psx_dma_irq_output(const PsxDmaController *dma)
