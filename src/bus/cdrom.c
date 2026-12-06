@@ -720,11 +720,19 @@ bool psx_cdrom_advance_sector(PsxCdrom *cdrom)
         return false;
     increment_location(cdrom);
     if (!load_current_sector(cdrom)) {
+        const bool was_cdda = cdrom->cdda_play_active;
         cdrom->read_active = false;
         cdrom->cdda_play_active = false;
-        cdrom->drive_status |= 0x01u;
         cdrom->drive_status &= (uint8_t)~0x20u;
-        command_complete(cdrom, 5u);
+        if (was_cdda) {
+            /* Reaching the end of a CDDA track/disc is normal playback
+               completion, not a failed data-sector read. */
+            cdrom->drive_status &= (uint8_t)~0x01u;
+            command_complete(cdrom, 3u);
+        } else {
+            cdrom->drive_status |= 0x01u;
+            command_complete(cdrom, 5u);
+        }
         return false;
     }
     return true;
