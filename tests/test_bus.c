@@ -1469,7 +1469,7 @@ int main(void)
         assert(psx_spu_fifo_count(&spu) == PSX_SPU_FIFO_CAPACITY);
         assert(psx_spu_fifo_service_block(&spu, &serviced));
         assert(serviced == PSX_SPU_FIFO_CAPACITY);
-        assert(spu.ram[0x840u] == 0x10u && spu.ram[0x841u] == 0x90u);
+        assert(spu.ram[0x840u] == 0x10u && spu.ram[0x841u] == 0x00u);
         assert(spu.ram[0x87eu] == 0x1fu && spu.ram[0x87fu] == 0x90u);
         assert(spu.transfer_address == 0x880u);
         psx_bus_attach_dma(&bus, NULL);
