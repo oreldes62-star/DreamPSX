@@ -316,6 +316,26 @@ int main(void)
         assert(machine.audio_output.frame_count == 0u);
         assert(machine.audio_output.dropped_frames == 0u);
     }
+    /* A playing CDDA sector is routed through the SPU CD-input mixer. */
+    {
+        int16_t output[2] = {0, 0};
+        size_t queued = 0u;
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x7fu));
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x7fu));
+        machine.cdrom.cdda_play_active = true;
+        machine.cdrom.cdda_pcm_index = 0u;
+        machine.cdrom.cdda_pcm_left[0] = 12000;
+        machine.cdrom.cdda_pcm_right[0] = -8000;
+        assert(psx_machine_render_audio(&machine, 1u, &queued));
+        assert(queued == 1u);
+        assert(psx_machine_read_audio(&machine, output, 1u) == 1u);
+        assert(output[0] > 11000);
+        assert(output[1] < -7000);
+        machine.cdrom.cdda_play_active = false;
+        psx_machine_reset(&machine);
+    }
     assert(psx_memory_write32(&machine.memory, 0u, 0xdecafbad));
     uint32_t memory_probe = 0u;
     assert(psx_memory_read32(&machine.memory, 0x80000000u, &memory_probe));
