@@ -1475,7 +1475,7 @@ int main(void)
         psx_bus_attach_dma(&bus, &dma);
         assert(psx_bus_write16(&bus, PSX_IRQ_MASK_ADDR,
                                (uint16_t)(1u << 9u)));
-        assert(psx_bus_write16(&bus, PSX_IRQ_STATUS_ADDR,
+        assert(psx_bus_write16(&bus, PSX_IRQ_STAT_ADDR,
                                (uint16_t)~(1u << 9u)));
         assert(psx_bus_write16(&bus, PSX_SPU_BASE_ADDR +
                                PSX_SPU_IRQ_ADDRESS_OFFSET, 0x0020u));
@@ -1486,15 +1486,15 @@ int main(void)
         assert(psx_bus_write32(&bus, PSX_SPU_BASE_ADDR +
                                PSX_SPU_TRANSFER_DATA_OFFSET, 0x12345678u));
         assert((irq.source_level & (1u << 9u)) == 0u);
-        assert(psx_bus_read16(&bus, PSX_IRQ_STATUS_ADDR, &irq_status));
+        assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &irq_status));
         assert((irq_status & (1u << 9u)) != 0u);
 
         /* Clear the latched event; the next transfer starts beyond IRQA. */
-        assert(psx_bus_write16(&bus, PSX_IRQ_STATUS_ADDR,
+        assert(psx_bus_write16(&bus, PSX_IRQ_STAT_ADDR,
                                (uint16_t)~(1u << 9u)));
         assert(psx_bus_write32(&bus, PSX_SPU_BASE_ADDR +
                                PSX_SPU_TRANSFER_DATA_OFFSET, 0x9abcdef0u));
-        assert(psx_bus_read16(&bus, PSX_IRQ_STATUS_ADDR, &irq_status));
+        assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &irq_status));
         assert((irq_status & (1u << 9u)) == 0u);
         psx_bus_attach_dma(&bus, NULL);
     }
