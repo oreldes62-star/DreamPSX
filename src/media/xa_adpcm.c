@@ -143,6 +143,8 @@ bool psx_xa_adpcm_decode_sector(
 
     if (!payload || payload_size < PSX_XA_ADPCM_SECTOR_PAYLOAD_SIZE ||
         !format || !states || !left || !right || !samples_per_channel ||
+        (format->sample_rate_hz != 18900u &&
+         format->sample_rate_hz != 37800u) ||
         (format->channels != 1u && format->channels != 2u) ||
         (format->bits_per_sample != 4u && format->bits_per_sample != 8u))
         return false;
