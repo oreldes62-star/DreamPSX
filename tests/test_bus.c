@@ -1521,6 +1521,8 @@ int main(void)
         assert(psx_bus_read32(&bus, 0x0244u, &value));
         assert(value == 0x5678def0u);
         assert(dma.channel[4].madr == 0x0248u);
+        assert(dma.channel[4].bcr == 0u);
+        assert(dma_spu.transfer_address == 0x208u);
         assert((dma.channel[4].chcr & (1u << 24u)) == 0u);
         assert((dma.dicr & (1u << 28u)) != 0u);
         psx_bus_attach_dma(&bus, NULL);
