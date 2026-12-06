@@ -598,10 +598,12 @@ int main(void)
         PsxCdrom cdda;
         for (size_t frame = 0u; frame < PSX_CDROM_CDDA_SECTOR_FRAMES; ++frame) {
             const size_t byte = 2352u + frame * 4u;
-            mixed_disc[byte] = 0x34u;
-            mixed_disc[byte + 1u] = 0x12u;
-            mixed_disc[byte + 2u] = 0xccu;
-            mixed_disc[byte + 3u] = 0xedu;
+            const uint16_t left = (uint16_t)(0x1234u + frame);
+            const uint16_t right = (uint16_t)(0xedccu - frame);
+            mixed_disc[byte] = (uint8_t)left;
+            mixed_disc[byte + 1u] = (uint8_t)(left >> 8u);
+            mixed_disc[byte + 2u] = (uint8_t)right;
+            mixed_disc[byte + 3u] = (uint8_t)(right >> 8u);
         }
         assert(psx_cdrom_init(&cdda));
         assert(psx_cdrom_mount_cue(&cdda, mixed_cue,
@@ -624,10 +626,31 @@ int main(void)
                                               &right_sample));
             assert(left_sample == 0x1234);
             assert(right_sample == (int16_t)0xedcc);
-            for (size_t frame = 1u;
-                 frame < PSX_CDROM_CDDA_SECTOR_FRAMES; ++frame)
+
+            /* Pause preserves the current sector and exact PCM frame cursor. */
+            assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 1u, 0x09u));
+            assert(cdda.cdda_paused && !cdda.cdda_play_active);
+            assert(cdda.cdda_pcm_index == 1u);
+            psx_cdrom_advance_cycles(&cdda, PSX_CDROM_PAUSE_NORMAL_CYCLES);
+            assert(cdda.pending_command == 0u);
+            assert(cdda.cdda_paused && cdda.cdda_pcm_index == 1u);
+
+            /* Play without a track parameter resumes, not reloads, the sector. */
+            assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 1u, 0x03u));
+            assert(cdda.cdda_play_active && !cdda.cdda_paused);
+            assert(cdda.cdda_pcm_index == 1u);
+            assert(psx_cdrom_read_cdda_sample(
+                &cdda, &left_sample, &right_sample));
+            assert(left_sample == 0x1235);
+            assert(right_sample == (int16_t)0xedcb);
+
+            for (size_t frame = 2u;
+                 frame < PSX_CDROM_CDDA_SECTOR_FRAMES; ++frame) {
                 assert(psx_cdrom_read_cdda_sample(
                     &cdda, &left_sample, &right_sample));
+                assert(left_sample == (int16_t)(0x1234u + frame));
+                assert(right_sample == (int16_t)(0xedccu - frame));
+            }
             assert(!psx_cdrom_read_cdda_sample(
                 &cdda, &left_sample, &right_sample));
         }
