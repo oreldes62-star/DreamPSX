@@ -584,6 +584,52 @@ int main(void)
         psx_cdrom_unmount(&cdrom);
     }
 
+    /* Play selects a CDDA track and exposes byte-exact little-endian PCM. */
+    {
+        static uint8_t mixed_disc[2u * 2352u];
+        static const char mixed_cue[] =
+            "FILE \"mixed.bin\" BINARY\n"
+            "TRACK 01 MODE1/2352\n"
+            "INDEX 01 00:00:00\n"
+            "TRACK 02 AUDIO\n"
+            "INDEX 01 00:00:01\n";
+        PsxCdrom cdda;
+        for (size_t frame = 0u; frame < PSX_CDROM_CDDA_SECTOR_FRAMES; ++frame) {
+            const size_t byte = 2352u + frame * 4u;
+            mixed_disc[byte] = 0x34u;
+            mixed_disc[byte + 1u] = 0x12u;
+            mixed_disc[byte + 2u] = 0xccu;
+            mixed_disc[byte + 3u] = 0xedu;
+        }
+        assert(psx_cdrom_init(&cdda));
+        assert(psx_cdrom_mount_cue(&cdda, mixed_cue,
+                                   sizeof(mixed_cue) - 1u,
+                                   mixed_disc, sizeof(mixed_disc)));
+        select_bank(&cdda, 0u);
+        assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+        assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 1u, 0x03u));
+        assert(cdda.cdda_play_active && cdda.read_active);
+        assert(cdda.current_disc_lba_valid && cdda.current_disc_lba == 1u);
+        assert(cdda.data_count == 0u);
+        {
+            int16_t left_sample = 0;
+            int16_t right_sample = 0;
+            assert(psx_cdrom_read_cdda_sample(&cdda, &left_sample,
+                                              &right_sample));
+            assert(left_sample == 0x1234);
+            assert(right_sample == (int16_t)0xedcc);
+            for (size_t frame = 1u;
+                 frame < PSX_CDROM_CDDA_SECTOR_FRAMES; ++frame)
+                assert(psx_cdrom_read_cdda_sample(
+                    &cdda, &left_sample, &right_sample));
+            assert(!psx_cdrom_read_cdda_sample(
+                &cdda, &left_sample, &right_sample));
+        }
+        assert(!psx_cdrom_advance_sector(&cdda) == false);
+        assert(!cdda.read_active && !cdda.cdda_play_active);
+        psx_cdrom_unmount(&cdda);
+    }
+
     /* XA audio+realtime sectors are filtered and decoded into the PCM queue. */
     {
         static uint8_t xa_stream[3u * 2352u];
