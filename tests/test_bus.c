@@ -534,6 +534,27 @@ int main(void)
         assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
         assert((stat & (1u << 3u)) == 0u);
 
+        /* A deferred final window copies its payload but must not retire
+         * CHCR or latch DICR until the bus scheduler accounts for its time. */
+        cdrom.data_index = 0u;
+        cdrom.data_count = 4u;
+        dma.channel[3].madr = 0x480u;
+        dma.channel[3].bcr = 1u;
+        dma.channel[3].chcr = (1u << 24u) | (1u << 28u);
+        {
+            bool completed = false;
+            assert(psx_dma_execute_cdrom_window_deferred(
+                &dma, &memory, &cdrom, 1u, &completed));
+            assert(completed);
+            assert(dma.channel[3].madr == 0x484u);
+            assert(dma.channel[3].bcr == 0u);
+            assert((dma.channel[3].chcr & (1u << 24u)) != 0u);
+            assert((dma.dicr & (1u << 27u)) == 0u);
+            assert(psx_dma_complete_channel(&dma, 3u));
+            assert((dma.channel[3].chcr & (1u << 24u)) == 0u);
+            assert((dma.dicr & (1u << 27u)) != 0u);
+        }
+
         /* If the CD-ROM FIFO runs dry mid-burst, bus arbitration records
          * an incomplete transfer and leaves MADR at the next uncommitted
          * word without raising a completion interrupt. */
