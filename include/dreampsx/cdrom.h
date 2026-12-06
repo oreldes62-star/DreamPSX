@@ -16,6 +16,7 @@
 #define PSX_CDROM_SYSTEM_CLOCK_HZ 33868800u
 #define PSX_CDROM_XA_PCM_STORAGE_FRAMES \
     (PSX_CDROM_XA_PCM_QUEUE_FRAMES + PSX_XA_ADPCM_MAX_SECTOR_SAMPLES)
+#define PSX_CDROM_CDDA_SECTOR_FRAMES 588u
 /* PS1 system cycles per sector at double speed (33,868,800 / 150). */
 #define PSX_CDROM_DOUBLE_SPEED_SECTOR_CYCLES 225792u
 #define PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES 451584u
@@ -77,6 +78,10 @@ typedef struct {
     uint16_t xa_audio_clock_rate_hz;
     uint32_t xa_audio_due_frames;
     uint32_t xa_audio_underrun_frames;
+    int16_t cdda_pcm_left[PSX_CDROM_CDDA_SECTOR_FRAMES];
+    int16_t cdda_pcm_right[PSX_CDROM_CDDA_SECTOR_FRAMES];
+    uint16_t cdda_pcm_index;
+    bool cdda_play_active;
     const uint8_t *iso_data;
     size_t iso_size;
     uint8_t location[3];
@@ -120,5 +125,8 @@ bool psx_cdrom_read_xa_audio_timed(PsxCdrom *cdrom, int16_t *left,
 bool psx_cdrom_read_xa_audio(PsxCdrom *cdrom, int16_t *left, int16_t *right,
                              size_t max_frames, size_t *frames_read,
                              uint16_t *sample_rate_hz);
+/* Drain one decoded CDDA stereo frame from the currently playing audio track. */
+bool psx_cdrom_read_cdda_sample(PsxCdrom *cdrom, int16_t *left,
+                                int16_t *right);
 
 #endif
