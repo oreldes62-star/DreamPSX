@@ -40,6 +40,7 @@ typedef struct {
     uint64_t cdrom_dma_headers_before;
     bool cdrom_dma_in_progress;
     bool cdrom_dma_completion_pending;
+    bool cdrom_dma_suspended;
     bool initialized;
 } PsxBus;
 
