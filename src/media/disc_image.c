@@ -122,6 +122,7 @@ static bool mount_cue_common(PsxDiscImage *disc, const char *cue_text,
         while (*p && *p != ' ' && *p != '\t') ++p;
         if (*p) *p++ = '\0';
         argument = skip_spaces(p);
+        fprintf(stderr, "CUE line command=[%s] argument=[%s]\\n", command, argument);
 
         if (equal_ci(command, "FILE")) {
             char *end;
@@ -145,8 +146,10 @@ static bool mount_cue_common(PsxDiscImage *disc, const char *cue_text,
             mode_text = skip_spaces((char *)cursor);
             if (!parse_track_mode(mode_text, &track->mode,
                                   &track->sector_size,
-                                  &track->data_offset))
+                                  &track->data_offset)) {
+                fprintf(stderr, "CUE mode rejected [%s]\\n", mode_text);
                 return false;
+            }
             if (track_count == 0u) {
                 common_sector_size = track->sector_size;
                 common_mode = track->mode;
@@ -167,8 +170,10 @@ static bool mount_cue_common(PsxDiscImage *disc, const char *cue_text,
                 (*cursor != ' ' && *cursor != '\t'))
                 return false;
             track = &parsed[track_count - 1u];
-            if (!parse_index_time(skip_spaces((char *)cursor), &frames))
+            if (!parse_index_time(skip_spaces((char *)cursor), &frames)) {
+                fprintf(stderr, "CUE INDEX time rejected arg=[%s]\\n", argument);
                 return false;
+            }
             if (index_number == 0u) {
                 if (track->has_index00 || track->has_index01) return false;
                 track->index00 = frames;
