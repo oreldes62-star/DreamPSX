@@ -810,12 +810,15 @@ bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
                     return false;
             }
             {
-                const bool have_xa = psx_xa_resampler_read(
-                    &machine->xa_resampler, &mixed_left, &mixed_right);
-                if (!have_xa)
-                    (void)psx_cdrom_read_cdda_sample(
+                bool have_cd_audio = false;
+                if (machine->cdrom.cdda_play_active) {
+                    have_cd_audio = psx_cdrom_read_cdda_sample(
                         &machine->cdrom, &mixed_left, &mixed_right);
-                if ((have_xa || mixed_left != 0 || mixed_right != 0) &&
+                } else {
+                    have_cd_audio = psx_xa_resampler_read(
+                        &machine->xa_resampler, &mixed_left, &mixed_right);
+                }
+                if (have_cd_audio &&
                     !psx_spu_push_cd_audio_sample(
                         &machine->spu, mixed_left, mixed_right))
                     return false;
