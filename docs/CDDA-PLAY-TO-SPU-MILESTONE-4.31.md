@@ -8,27 +8,32 @@
 - Added a one-sector bounded PCM staging buffer and a frame-drain API. No complete disc image is copied or preloaded.
 - The existing CD-ROM sector cadence advances playback one sector at a time. At normal 1x speed, one 588-frame sector spans 1/75 second, matching 44.1 kHz.
 - The machine audio renderer routes active CDDA frames through the PS1 SPU CD-input mixer and prioritizes CDDA over stale XA interpolation state.
-- Stop, pause, reset and media replacement stop the active CDDA stream. Reaching the end of an audio track or the next data track is treated as normal playback completion, not a read error.
+- Pause preserves the current sector and exact PCM frame cursor; Play without a track parameter resumes from that cursor instead of reloading the sector.
+- Stop, Init/reset and media replacement clear the paused state and discard the partial PCM cursor. Setloc cancels stale CDDA playback before changing position; ReadN leaves CDDA mode cleanly.
+- Consecutive AUDIO/2352 tracks are streamed continuously across their boundary. Reaching a following data track or the end of the disc is treated as normal playback completion, not a read error.
 
 ## Regression coverage
 
 - CD-ROM Play selects track 02 from a mixed MODE1/AUDIO CUE.
 - PCM channel samples are checked byte-for-byte, including signed little-endian conversion.
-- The test drains all 588 frames and verifies clean stop at end-of-disc and at the boundary before a following data track.
+- The test drains all 588 frames, pauses after a known sample, resumes and verifies the exact next PCM sample.
+- A four-track mixed-disc fixture verifies continuous playback from one AUDIO track into the next, then clean stop at the following data-track boundary.
+- Stop after Pause is checked to ensure the paused state and PCM cursor are discarded.
 - A machine-level integration test injects a CDDA frame, renders one SPU output frame, and verifies left/right samples arrive in the machine audio queue.
-- Host CI on commit `b08c006088a94b21df6b29cae2ea1906249c5b12`: **54/54 tests passed**.
-- Dreamcast KallistiOS cross-build, ELF verification, diagnostic CDI packaging and CDI validation all succeeded on commit `2dbccc8142d40014a511fba9f1c40aae3e7e49e0` (workflow run 47706504647). This verifies compilation and image structure, not audible playback on Flycast or hardware.
+- Host CI on commit `4176aa8d0e00fb3cfa81a73e510ec225fee1754b`: **54/54 tests passed** (workflow run 47707271207).
+- Dreamcast KallistiOS cross-build, ELF verification, diagnostic CDI packaging and CDI validation all succeeded on commit `943b3b7fe73429d6f8bd598ccd3793bb34315898` (workflow run 47707059610). The subsequent change only extends host regression coverage for adjacent audio tracks. This verifies compilation and image structure, not audible playback on Flycast or hardware.
 
 ## Current limitations
 
-- CDDA playback currently supports one AUDIO/2352 track per Play stream and normal 1x sector cadence.
-- Track pregaps, index transitions, Subchannel-Q, Play range/end-track parameters, and double-speed CDDA timing need further implementation.
+- Play currently selects a starting AUDIO/2352 track; explicit start/end range parameters are not implemented.
+- Track pregaps/index transitions and Subchannel-Q are not yet modeled fully.
+- CDDA currently runs at normal 1x cadence regardless of the CD-ROM double-speed bit; double-speed audio timing needs further implementation.
 - CDDA and XA share the SPU CD input path; simultaneous source arbitration is currently CDDA priority, not a fully modeled hardware arbitration policy.
 - Audible playback still needs listening tests in Flycast and on physical Dreamcast hardware.
 
 ## Next steps
 
-- Add Play range/end-track and pause/resume behavior with correct track boundaries.
+- Implement Play range/end-track parameters and improve pregap/index semantics.
 - Model CDDA sector cadence and audio sample timing across speed-mode changes.
 - Add integration coverage that verifies CDDA reaches the SPU output queue.
 - Validate a diagnostic CDI in Flycast and then refine real-game CD audio behavior.
