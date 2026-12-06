@@ -28,6 +28,62 @@ static void select_bank(PsxCdrom *cdrom, uint8_t bank)
     assert(psx_cdrom_write8(cdrom, PSX_CDROM_BASE_ADDR, bank));
 }
 
+static void setup_xa_clock_fixture(PsxCdrom *cdrom)
+{
+    assert(psx_cdrom_init(cdrom));
+    cdrom->xa_pcm_count = 4u;
+    cdrom->xa_audio_clock_rate_hz = 18900u;
+    cdrom->xa_pcm_sample_rate = 18900u;
+    cdrom->xa_pcm_segment_count = 2u;
+    cdrom->xa_pcm_segments[0].frames = 2u;
+    cdrom->xa_pcm_segments[0].sample_rate_hz = 18900u;
+    cdrom->xa_pcm_segments[1].frames = 2u;
+    cdrom->xa_pcm_segments[1].sample_rate_hz = 37800u;
+}
+
+static void test_xa_clock_chunking_across_rate_boundary(void)
+{
+    PsxCdrom whole;
+    PsxCdrom chunked;
+    static const uint32_t chunks[] = {701u, 1091u, 1792u, 17u, 400u, 1374u};
+    const uint32_t total_cycles = 5375u;
+    uint32_t consumed = 0u;
+
+    setup_xa_clock_fixture(&whole);
+    setup_xa_clock_fixture(&chunked);
+    psx_cdrom_advance_xa_audio_cycles(&whole, total_cycles);
+    for (size_t i = 0u; i < sizeof(chunks) / sizeof(chunks[0]); ++i) {
+        psx_cdrom_advance_xa_audio_cycles(&chunked, chunks[i]);
+        consumed += chunks[i];
+    }
+
+    assert(consumed == total_cycles);
+    assert(whole.xa_audio_due_frames == 3u);
+    assert(whole.xa_audio_clock_rate_hz == 37800u);
+    assert(whole.xa_audio_clock_phase == 33831000u);
+    assert(chunked.xa_audio_due_frames == whole.xa_audio_due_frames);
+    assert(chunked.xa_audio_clock_rate_hz == whole.xa_audio_clock_rate_hz);
+    assert(chunked.xa_audio_clock_phase == whole.xa_audio_clock_phase);
+    assert(chunked.xa_audio_underrun_frames == whole.xa_audio_underrun_frames);
+
+    {
+        int16_t left[4] = {0};
+        int16_t right[4] = {0};
+        size_t whole_frames = 0u;
+        size_t chunked_frames = 0u;
+        uint16_t whole_rate = 0u;
+        uint16_t chunked_rate = 0u;
+        assert(psx_cdrom_read_xa_audio_timed(
+            &whole, left, right, 4u, &whole_frames, &whole_rate));
+        assert(psx_cdrom_read_xa_audio_timed(
+            &chunked, left, right, 4u, &chunked_frames, &chunked_rate));
+        assert(whole_frames == 2u && whole_rate == 18900u);
+        assert(chunked_frames == whole_frames && chunked_rate == whole_rate);
+        assert(whole.xa_audio_due_frames == 1u);
+        assert(chunked.xa_audio_due_frames == 1u);
+    }
+}
+
 int main(void)
 {
     PsxCdrom cdrom;
@@ -712,6 +768,8 @@ int main(void)
         assert(clock_cdrom.xa_audio_due_frames ==
                PSX_CDROM_XA_PCM_QUEUE_FRAMES - 1u);
     }
+
+    test_xa_clock_chunking_across_rate_boundary();
 
     puts("cdrom tests passed");
     return 0;
