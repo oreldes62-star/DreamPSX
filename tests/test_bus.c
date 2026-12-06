@@ -653,6 +653,87 @@ int main(void)
         psx_bus_attach_dma(&bus, NULL);
     }
 
+    /* A DMA3 request larger than one sector must pause at FIFO
+     * exhaustion, then resume on the next sector without losing its
+     * original transfer accounting or reporting a false failure. */
+    {
+        PsxDmaController dma = {0};
+        PsxCdrom cdrom = {0};
+        PsxDmaTransferEvent event = {0};
+        static uint8_t iso[PSX_CDROM_SECTOR_SIZE * 2u];
+        uint32_t first = 0u, second = 0u;
+
+        for (unsigned i = 0u; i < PSX_CDROM_SECTOR_SIZE; ++i) {
+            iso[i] = (uint8_t)(i * 3u + 7u);
+            iso[PSX_CDROM_SECTOR_SIZE + i] = (uint8_t)(i * 5u + 0x91u);
+        }
+        assert(psx_dma_init(&dma));
+        assert(psx_cdrom_init(&cdrom));
+        assert(psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso)));
+        psx_bus_attach_dma(&bus, &dma);
+        psx_bus_attach_cdrom(&bus, &cdrom);
+
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 0u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 2u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 0u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+        assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 2u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
+
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 15u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x30u, 0x300u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x34u, 1024u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x38u,
+                               (1u << 24u) | (1u << 28u)));
+        assert(bus.cdrom_dma_in_progress);
+        assert(psx_bus_advance_dma_cycles(&bus, 512u));
+        assert(!bus.cdrom_dma_in_progress);
+        assert(psx_dma_active_mask(&dma) == 0u);
+        assert((psx_dma_queued_mask(&dma) & (1u << 3u)) != 0u);
+        assert((dma.channel[3].chcr & (1u << 24u)) != 0u);
+        assert(psx_dma_cdrom_words_transferred(&dma) == 512u);
+        assert(cdrom.data_count == 0u);
+        assert((dma.dicr & (1u << 27u)) == 0u);
+        assert((irq.source_level & (1u << 3u)) == 0u);
+
+        assert(psx_cdrom_advance_sector(&cdrom));
+        assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+        assert(psx_bus_advance_dma_cycles(&bus, 1u));
+        assert(bus.cdrom_dma_in_progress);
+        assert(psx_dma_cdrom_words_transferred(&dma) == 544u);
+        assert(psx_bus_advance_dma_cycles(&bus, 480u));
+        assert(bus.cdrom_dma_in_progress);
+        assert(psx_dma_cdrom_words_transferred(&dma) == 1024u);
+        assert(psx_bus_advance_dma_cycles(&bus, 32u));
+        assert(!bus.cdrom_dma_in_progress);
+        assert((dma.channel[3].chcr & (1u << 24u)) == 0u);
+        assert(psx_dma_active_mask(&dma) == 0u);
+        assert(psx_dma_cdrom_words_transferred(&dma) == 1024u);
+        assert(psx_bus_read32(&bus, 0x300u, &first));
+        assert(psx_bus_read32(&bus, 0xb00u, &second));
+        assert(first == ((uint32_t)iso[0] |
+                         ((uint32_t)iso[1] << 8u) |
+                         ((uint32_t)iso[2] << 16u) |
+                         ((uint32_t)iso[3] << 24u)));
+        assert(second == ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE] |
+                          ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 1u] << 8u) |
+                          ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 2u] << 16u) |
+                          ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 3u] << 24u)));
+        assert(psx_dma_last_transfer_event(&dma, &event));
+        assert(event.channel == 3u);
+        assert(event.payload_words == 1024u);
+        assert(event.completed);
+        assert((dma.dicr & (1u << 27u)) != 0u);
+        psx_cdrom_unmount(&cdrom);
+        psx_bus_attach_cdrom(&bus, NULL);
+        psx_bus_attach_dma(&bus, NULL);
+    }
+
     /* Clearing CHCR.START cancels an in-flight CD-ROM DMA3 after the
      * already copied first window. The uncommitted FIFO tail must remain
      * available, and cancellation must not latch the completion IRQ. */
