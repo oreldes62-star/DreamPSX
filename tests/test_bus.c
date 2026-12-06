@@ -521,7 +521,12 @@ int main(void)
         assert(psx_dma_cdrom_words_transferred(&dma) == 32u);
         assert((dma.channel[3].chcr & (1u << 24u)) != 0u);
         assert((dma.dicr & (1u << 27u)) == 0u);
-        assert(psx_bus_advance_dma_cycles(&bus, 481u));
+        assert(psx_bus_advance_dma_cycles(&bus, 1u));
+        assert(psx_dma_cdrom_words_transferred(&dma) == 64u);
+        assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE - 256u);
+        assert((dma.channel[3].chcr & (1u << 24u)) != 0u);
+        assert((dma.dicr & (1u << 27u)) == 0u);
+        assert(psx_bus_advance_dma_cycles(&bus, 480u));
         assert(cdrom.data_count == 0u);
         assert(psx_dma_cdrom_words_transferred(&dma) == 512u);
         assert((dma.channel[3].chcr & (1u << 24u)) == 0u);
