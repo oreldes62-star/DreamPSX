@@ -64,11 +64,35 @@ static void test_long_run_cadence(uint32_t input_rate_hz)
     assert(r.phase == 0u);
 }
 
+static void test_reset_preserves_input_rate(uint32_t input_rate_hz)
+{
+    PsxXaResampler r;
+    int16_t left = 0;
+    int16_t right = 0;
+
+    assert(psx_xa_resampler_init(&r, input_rate_hz));
+    assert(psx_xa_resampler_push(&r, 100, -100));
+    assert(psx_xa_resampler_push(&r, 200, -200));
+    assert(psx_xa_resampler_read(&r, &left, &right));
+    assert(left == 100 && right == -100);
+
+    psx_xa_resampler_reset(&r);
+    assert(r.input_rate_hz == input_rate_hz);
+    assert(r.phase == 0u);
+    assert(psx_xa_resampler_needs_input(&r));
+    assert(psx_xa_resampler_push(&r, 300, -300));
+    assert(psx_xa_resampler_push(&r, 500, -500));
+    assert(psx_xa_resampler_read(&r, &left, &right));
+    assert(left == 300 && right == -300);
+}
+
 int main(void)
 {
     test_18900();
     test_37800();
     test_long_run_cadence(18900u);
     test_long_run_cadence(37800u);
+    test_reset_preserves_input_rate(18900u);
+    test_reset_preserves_input_rate(37800u);
     return 0;
 }
