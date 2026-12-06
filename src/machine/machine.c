@@ -782,7 +782,10 @@ bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
              * window. The rational phase accumulator converts either XA
              * rate to 44.1 kHz without floating-point drift.
              */
-            while (psx_xa_resampler_needs_input(&machine->xa_resampler)) {
+            if (machine->cdrom.cdda_play_active)
+                psx_xa_resampler_reset(&machine->xa_resampler);
+            while (!machine->cdrom.cdda_play_active &&
+                   psx_xa_resampler_needs_input(&machine->xa_resampler)) {
                 if (!psx_cdrom_read_xa_audio_timed(
                         &machine->cdrom, &xa_left, &xa_right, 1u,
                         &xa_frames_read, &xa_sample_rate))
