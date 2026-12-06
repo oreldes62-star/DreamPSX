@@ -1476,7 +1476,7 @@ int main(void)
         assert(psx_bus_write32(&bus, 0x1900u, 0x1234abcdu));
         assert(psx_bus_write32(&bus, 0x1904u, 0x5678def0u));
         assert(psx_bus_write16(&bus, PSX_SPU_BASE_ADDR +
-                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0120u));
+                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0040u));
         assert(psx_bus_write16(&bus, PSX_SPU_BASE_ADDR +
                                PSX_SPU_CONTROL_OFFSET, 0x0020u));
         assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
@@ -1486,10 +1486,10 @@ int main(void)
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x48u,
                                0x11000001u));
         assert(psx_dma_data_words_transferred(&dma) == 2u);
-        assert(spu.ram[0x900u] == 0xcdu && spu.ram[0x901u] == 0xabu);
-        assert(spu.ram[0x902u] == 0x34u && spu.ram[0x903u] == 0x12u);
-        assert(spu.ram[0x904u] == 0xf0u && spu.ram[0x905u] == 0xdeu);
-        assert(spu.ram[0x906u] == 0x78u && spu.ram[0x907u] == 0x56u);
+        assert(spu.ram[0x200u] == 0xcdu && spu.ram[0x201u] == 0xabu);
+        assert(spu.ram[0x202u] == 0x34u && spu.ram[0x203u] == 0x12u);
+        assert(spu.ram[0x204u] == 0xf0u && spu.ram[0x205u] == 0xdeu);
+        assert(spu.ram[0x206u] == 0x78u && spu.ram[0x207u] == 0x56u);
         assert((dma.channel[4].chcr & (1u << 24u)) == 0u);
         assert((dma.dicr & (1u << 28u)) != 0u);
 
