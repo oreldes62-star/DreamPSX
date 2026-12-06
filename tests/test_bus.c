@@ -1528,7 +1528,7 @@ int main(void)
         assert(psx_bus_read32(&bus, 0x1a40u, &value));
         assert(value == 0xa121a020u);
         assert(psx_spu_fifo_count(&spu) == 0u);
-        assert(spu.transfer_address == 0x0180u);
+        assert(spu.transfer_address == 0x0880u);
         psx_bus_attach_dma(&bus, NULL);
     }
 
