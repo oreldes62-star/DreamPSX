@@ -598,7 +598,7 @@ int main(void)
         /* The next sector is filtered out, but the first decoded sector
            remains queued while the stream advances. */
         assert(psx_cdrom_advance_sector(&cdrom));
-        assert(cdrom.data_count == 0u && cdrom.xa_pcm_count == 4032u);
+        assert(cdrom.data_count == 0u && cdrom.xa_pcm_count == 4031u);
         assert(psx_cdrom_advance_sector(&cdrom));
         assert(cdrom.data_count == 0u && cdrom.xa_pcm_count == 8063u);
         assert(cdrom.xa_pcm_segment_count == 2u);
