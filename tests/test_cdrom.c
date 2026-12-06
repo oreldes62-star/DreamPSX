@@ -657,6 +657,21 @@ int main(void)
         assert(!psx_cdrom_advance_sector(&cdda));
         assert(!cdda.read_active && !cdda.cdda_play_active);
         assert((cdda.drive_status & 0x01u) == 0u);
+
+        /* Stop cancels a paused CDDA stream and discards its partial cursor. */
+        assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+        assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 1u, 0x03u));
+        assert(cdda.cdda_play_active);
+        assert(psx_cdrom_read_cdda_sample(&cdda, &left_sample,
+                                          &right_sample));
+        assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 1u, 0x09u));
+        assert(cdda.cdda_paused);
+        psx_cdrom_advance_cycles(&cdda, PSX_CDROM_PAUSE_DOUBLE_CYCLES);
+        assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 1u, 0x08u));
+        assert(!cdda.cdda_paused && !cdda.cdda_play_active);
+        assert(cdda.cdda_pcm_index == 0u);
+        psx_cdrom_advance_cycles(&cdda, PSX_CDROM_STOP_DOUBLE_CYCLES);
+        assert(!cdda.read_active && !cdda.cdda_paused);
         psx_cdrom_unmount(&cdda);
     }
 
