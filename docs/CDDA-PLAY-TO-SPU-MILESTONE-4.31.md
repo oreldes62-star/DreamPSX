@@ -8,7 +8,7 @@
 - Added a one-sector bounded PCM staging buffer and a frame-drain API. No complete disc image is copied or preloaded.
 - The existing CD-ROM sector cadence advances playback one sector at a time. At normal 1x speed, one 588-frame sector spans 1/75 second, matching 44.1 kHz.
 - The machine audio renderer routes active CDDA frames through the PS1 SPU CD-input mixer and prioritizes CDDA over stale XA interpolation state.
-- Stop, pause, reset, media replacement and end-of-disc stop the active CDDA stream.
+- Stop, pause, reset and media replacement stop the active CDDA stream. Reaching the end of an audio track or the next data track is treated as normal playback completion, not a read error.
 
 ## Regression coverage
 
@@ -16,7 +16,7 @@
 - PCM channel samples are checked byte-for-byte, including signed little-endian conversion.
 - The test drains all 588 frames and verifies clean stop at end-of-disc and at the boundary before a following data track.
 - A machine-level integration test injects a CDDA frame, renders one SPU output frame, and verifies left/right samples arrive in the machine audio queue.
-- Host CI on commit `ebdbbca19e9e1aa083540caeabfcc360ca8b278c`: **54/54 tests passed**.
+- Host CI on commit `b08c006088a94b21df6b29cae2ea1906249c5b12`: **54/54 tests passed**.
 - Dreamcast KallistiOS cross-build and CDI packaging are running separately; this host result does not establish audible runtime playback on Flycast or hardware.
 
 ## Current limitations
