@@ -605,20 +605,18 @@ int main(void)
         assert(cdrom.xa_pcm_segments[cdrom.xa_pcm_segment_head].sample_rate_hz
                == 18900u);
         /* One earlier timed read already consumed one frame from segment 1. */
+        /* One clock advance crosses the 18.9 -> 37.8 kHz boundary and
+           includes exactly one sample from the new segment. */
         psx_cdrom_advance_xa_audio_cycles(&cdrom,
-            (uint32_t)((uint64_t)4031u * PSX_CDROM_SYSTEM_CLOCK_HZ / 18900u));
-        assert(cdrom.xa_audio_due_frames == 4031u);
+            (uint32_t)((uint64_t)4031u * 1792u + 896u));
+        assert(cdrom.xa_audio_due_frames == 4032u);
         assert(psx_cdrom_read_xa_audio_timed(
             &cdrom, left, right, PSX_XA_ADPCM_MAX_SECTOR_SAMPLES,
             &frames, &rate));
         assert(frames == 4031u && rate == 18900u);
+        assert(cdrom.xa_audio_due_frames == 1u);
         assert(cdrom.xa_pcm_count == 4032u);
         assert(cdrom.xa_pcm_sample_rate == 37800u);
-        psx_cdrom_advance_xa_audio_cycles(&cdrom, 895u);
-        assert(psx_cdrom_read_xa_audio_timed(
-            &cdrom, left, right, 8u, &frames, &rate));
-        assert(frames == 0u);
-        psx_cdrom_advance_xa_audio_cycles(&cdrom, 1u);
         assert(psx_cdrom_read_xa_audio_timed(
             &cdrom, left, right, 8u, &frames, &rate));
         assert(frames == 1u && rate == 37800u);
