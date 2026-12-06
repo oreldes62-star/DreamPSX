@@ -49,6 +49,16 @@ int main(void)
         "FILE \"game.iso\" BINARY\n"
         "TRACK 01 MODE1/2048\n"
         "INDEX 01 00:00:00\n";
+    const char cue_with_pregap[] =
+        "FILE \"game.bin\" BINARY\n"
+        "TRACK 01 MODE1/2352\n"
+        "INDEX 00 00:00:00\n"
+        "INDEX 01 00:00:01\n";
+    const char cue_bad_index_order[] =
+        "FILE \"game.bin\" BINARY\n"
+        "TRACK 01 MODE1/2352\n"
+        "INDEX 00 00:00:02\n"
+        "INDEX 01 00:00:01\n";
 
     make_raw(raw, 1u, 0x10u);
     make_raw(raw + 2352u, 1u, 0x20u);
@@ -60,6 +70,17 @@ int main(void)
     assert(psx_disc_read_sector(&disc, 0u, output));
     assert(output[0] == 0x20u && output[2047] == (uint8_t)(0x20u + 2047u));
     assert(!psx_disc_read_sector(&disc, 3u, output));
+    /* Real CUE sheets commonly declare INDEX 00 before INDEX 01.
+     * The mounted data-track origin must remain INDEX 01, excluding pregap. */
+    assert(psx_disc_mount_cue(&disc, cue_with_pregap,
+                              sizeof(cue_with_pregap) - 1u,
+                              raw, sizeof(raw)));
+    assert(disc.first_sector == 1u && disc.sector_count == 3u);
+    assert(psx_disc_read_sector(&disc, 0u, output));
+    assert(output[0] == 0x20u);
+    assert(!psx_disc_mount_cue(&disc, cue_bad_index_order,
+                              sizeof(cue_bad_index_order) - 1u,
+                              raw, sizeof(raw)));
     {
         PsxDiscImage damaged = disc;
         damaged.user_data_offset = UINT16_MAX;
