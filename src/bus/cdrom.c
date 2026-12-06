@@ -391,6 +391,17 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
                 command_error(cdrom);
                 break;
             }
+            if (track_number == 0u && cdrom->cdda_paused) {
+                /* Resume the buffered sector at its exact PCM frame cursor. */
+                cdrom->cdda_paused = false;
+                cdrom->cdda_play_active = true;
+                cdrom->read_active = true;
+                cdrom->drive_status &= (uint8_t)~0x02u;
+                cdrom->drive_status |= 0x22u;
+                (void)push_response(cdrom, cdrom->drive_status);
+                command_complete(cdrom, 3u);
+                break;
+            }
             if (track_number != 0u) {
                 if (!psx_disc_get_track_start_lba(&cdrom->disc,
                                                   track_number, &track_lba) ||
@@ -421,6 +432,7 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
                     break;
                 }
             }
+            cdrom->cdda_paused = false;
             cdrom->cdda_play_active = true;
             cdrom->read_active = true;
             if (!load_current_sector(cdrom)) {
@@ -476,6 +488,12 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         }
         cdrom->pending_command = command;
         cdrom->command_cycles_remaining = delay;
+        if (command == 0x09u && cdrom->cdda_play_active)
+            cdrom->cdda_paused = true;
+        else if (command == 0x08u) {
+            cdrom->cdda_paused = false;
+            cdrom->cdda_pcm_index = 0u;
+        }
         cdrom->read_active = false;
         cdrom->cdda_play_active = false;
         (void)push_response(cdrom, cdrom->drive_status);
@@ -489,6 +507,7 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         cdrom->data_count = 0u;
         cdrom->read_active = false;
         cdrom->cdda_play_active = false;
+        cdrom->cdda_paused = false;
         cdrom->cdda_pcm_index = 0u;
         cdrom->mode = 0u;
         reset_xa_audio(cdrom);
@@ -665,6 +684,7 @@ bool psx_cdrom_mount_iso(PsxCdrom *cdrom, const uint8_t *image, size_t size)
     cdrom->data_count = 0u;
     cdrom->read_active = false;
     cdrom->cdda_play_active = false;
+    cdrom->cdda_paused = false;
     cdrom->cdda_pcm_index = 0u;
     clear_sector_info(cdrom);
     reset_xa_audio(cdrom);
