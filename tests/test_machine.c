@@ -90,7 +90,24 @@ int main(void)
         assert(machine.cdrom.sector_data[1] == 0x81u);
         assert((machine.cdrom.interrupt_flags & 0x01u) != 0u);
         assert((psx_irq_read_stat(&machine.irq) & (1u << 2u)) != 0u);
-        assert(psx_cdrom_read_data32(&machine.cdrom, &first_word));
+        /* Let DMA3 drain the sector into RAM, then verify completion IRQ3. */
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_DPCR_ADDR,
+            machine.dma.dpcr | (1u << (3u * 4u + 3u))));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR,
+            (1u << 23u) | (1u << (16u + 3u))));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x30u,
+                               0x00001000u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x34u,
+                               PSX_CDROM_SECTOR_SIZE / 4u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x38u,
+                               (1u << 24u) | (1u << 28u)));
+        assert(machine.cdrom.data_count == 0u);
+        assert(psx_dma_cdrom_words_transferred(&machine.dma) ==
+               PSX_CDROM_SECTOR_SIZE / 4u);
+        assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
+        assert((machine.dma.dicr & (1u << (24u + 3u))) != 0u);
+        assert((psx_irq_read_stat(&machine.irq) & (1u << 3u)) != 0u);
+        assert(psx_memory_read32(&machine.memory, 0x1000u, &first_word));
         assert(first_word == 0x83828180u);
         psx_cdrom_unmount(&machine.cdrom);
         psx_machine_reset(&machine);
