@@ -184,6 +184,84 @@ int main(void)
         psx_cdrom_unmount(&machine.cdrom);
         psx_machine_reset(&machine);
     }
+    /* Exercise a two-sector CD-ROM DMA3 transfer through the real machine
+     * step loop. The CPU keeps executing NOPs while DMA3 waits at the sector
+     * boundary; the next sector is delivered by the shared master clock. */
+    {
+        static uint8_t stream_image[2u * PSX_CDROM_SECTOR_SIZE];
+        const uint32_t sector_period =
+            PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES;
+        uint32_t first_word = 0u;
+        uint32_t steps = 0u;
+        for (size_t i = 0u; i < PSX_CDROM_SECTOR_SIZE; ++i) {
+            stream_image[i] = (uint8_t)i;
+            stream_image[PSX_CDROM_SECTOR_SIZE + i] =
+                (uint8_t)(0x80u + (i & 0x7fu));
+        }
+        assert(psx_cdrom_mount_iso(&machine.cdrom, stream_image,
+                                   sizeof(stream_image)));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 2u, 0x1fu));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+        assert(machine.cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR, 2u));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR, 0u));
+
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_DPCR_ADDR,
+            machine.dma.dpcr | (1u << (3u * 4u + 3u))));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR,
+            (1u << 23u) | (1u << (16u + 3u))));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x30u,
+                               0x00002000u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x34u,
+                               2u * (PSX_CDROM_SECTOR_SIZE / 4u)));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x38u,
+                               (1u << 24u) | (1u << 28u)));
+
+        /* RAM is zero-filled, so this region is a stream of valid NOPs. */
+        machine.cpu.pc = 0x400u;
+        machine.cpu.next_pc = 0x404u;
+        machine.cpu.delay_slot_pending = false;
+        machine.cpu.load_delay_pending = false;
+        while ((machine.dma.channel[3].chcr & (1u << 24u)) != 0u &&
+               steps < sector_period + 2048u) {
+            assert(psx_machine_step(&machine));
+            ++steps;
+        }
+        assert(steps >= sector_period);
+        assert(machine.cpu.pc > 0x400u);
+        assert(machine.elapsed_system_cycles >= sector_period);
+        assert(machine.cdrom.data_count == 0u);
+        assert(psx_dma_cdrom_words_transferred(&machine.dma) ==
+               2u * (PSX_CDROM_SECTOR_SIZE / 4u));
+        assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
+        assert((machine.dma.dicr & (1u << (24u + 3u))) != 0u);
+        assert(psx_memory_read32(&machine.memory, 0x2000u, &first_word));
+        assert(first_word == 0x03020100u);
+        assert(psx_memory_read32(&machine.memory, 0x2800u, &first_word));
+        assert(first_word == 0x83828180u);
+        psx_cdrom_unmount(&machine.cdrom);
+        psx_machine_reset(&machine);
+    }
     /* SPU output cadence is clocked at 44.1 kHz: 768 master cycles/frame. */
     {
         int16_t frame[2] = {1, 1};
