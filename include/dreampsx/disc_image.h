@@ -8,6 +8,7 @@
 #define PSX_DISC_SECTOR_DATA_SIZE 2048u
 #define PSX_DISC_SECTOR_FORM2_DATA_SIZE 2324u
 #define PSX_DISC_CUE_LINE_MAX 256u
+#define PSX_DISC_MAX_TRACKS 99u
 
 typedef enum {
     PSX_DISC_MODE1_2048 = 0,
@@ -33,6 +34,13 @@ typedef bool (*PsxDiscReadAt)(void *context, size_t offset,
                               void *destination, size_t length);
 
 typedef struct {
+    uint8_t number;
+    size_t start_lba;
+    size_t index01_lba;
+    size_t end_lba;
+} PsxDiscTrack;
+
+typedef struct {
     const uint8_t *source;
     size_t source_size;
     size_t first_sector;
@@ -40,14 +48,17 @@ typedef struct {
     uint16_t source_sector_size;
     uint16_t user_data_offset;
     PsxDiscTrackMode mode;
+    PsxDiscTrack tracks[PSX_DISC_MAX_TRACKS];
+    uint8_t track_count;
     bool mounted;
     PsxDiscReadAt read_at;
     void *read_context;
 } PsxDiscImage;
 
-/* Parses a single-file, single-track CUE sheet against caller-owned BIN
- * bytes. Track 01 and INDEX 01 are required; only BINARY data tracks in
- * MODE1/2048, MODE1/2352 or MODE2/2352 are accepted. */
+/* Parses a single-file CUE sheet against caller-owned BIN bytes. Multiple
+ * sequential data tracks are accepted when they share one sector layout.
+ * Track 01 and INDEX 01 are required; audio tracks and mixed sector sizes
+ * remain unsupported. */
 bool psx_disc_mount_cue(PsxDiscImage *disc, const char *cue_text,
                         size_t cue_size, const uint8_t *bin_data,
                         size_t bin_size);
