@@ -366,6 +366,8 @@ int main(void)
             "FILE \"cdda.bin\" BINARY\n"
             "TRACK 01 AUDIO\n"
             "INDEX 01 00:00:01\n";
+        int16_t second_sector_output[
+            PSX_CDROM_CDDA_SECTOR_FRAMES * PSX_AUDIO_CHANNEL_COUNT];
         for (size_t i = 0u; i < sizeof(cdda_image); ++i)
             cdda_image[i] = (uint8_t)(i * 13u + 7u);
         psx_machine_reset(&machine);
@@ -433,12 +435,15 @@ int main(void)
         assert(machine.cdrom.cdda_pcm_index ==
                PSX_CDROM_CDDA_SECTOR_FRAMES);
         assert(psx_machine_read_audio(
-            &machine, output, PSX_CDROM_CDDA_SECTOR_FRAMES) ==
+            &machine, second_sector_output,
+            PSX_CDROM_CDDA_SECTOR_FRAMES) ==
                PSX_CDROM_CDDA_SECTOR_FRAMES);
         for (size_t frame = 0u;
              frame < PSX_CDROM_CDDA_SECTOR_FRAMES; ++frame) {
-            assert(output[frame * PSX_AUDIO_CHANNEL_COUNT] > 3500);
-            assert(output[frame * PSX_AUDIO_CHANNEL_COUNT + 1u] < -3500);
+            assert(second_sector_output[
+                frame * PSX_AUDIO_CHANNEL_COUNT] > 3500);
+            assert(second_sector_output[
+                frame * PSX_AUDIO_CHANNEL_COUNT + 1u] < -3500);
         }
         psx_machine_reset(&machine);
     }
