@@ -38,6 +38,40 @@ static void test_37800(void)
     assert(!psx_xa_resampler_read(&r, &l, &right));
 }
 
+static void test_reset_and_input_backpressure(void)
+{
+    PsxXaResampler r;
+    int16_t left = 123;
+    int16_t right = -123;
+
+    assert(psx_xa_resampler_init(&r, 18900u));
+    assert(psx_xa_resampler_push(&r, 100, -100));
+    assert(psx_xa_resampler_push(&r, 200, -200));
+    /* A third source frame must not overwrite the interpolation window. */
+    assert(!psx_xa_resampler_push(&r, 300, -300));
+    assert(!psx_xa_resampler_read(&r, NULL, &right));
+    assert(!psx_xa_resampler_read(&r, &left, NULL));
+    assert(left == 123 && right == -123);
+
+    assert(psx_xa_resampler_read(&r, &left, &right));
+    assert(left == 100 && right == -100);
+    psx_xa_resampler_reset(&r);
+    assert(r.input_rate_hz == 0u);
+    assert(r.phase == 0u);
+    assert(!r.have_previous && !r.have_next);
+    assert(psx_xa_resampler_needs_input(&r));
+    assert(!psx_xa_resampler_push(&r, 400, -400));
+    assert(!psx_xa_resampler_read(&r, &left, &right));
+
+    /* A new stream starts with no samples or phase carried from the old one. */
+    assert(psx_xa_resampler_init(&r, 37800u));
+    assert(psx_xa_resampler_push(&r, -500, 500));
+    assert(psx_xa_resampler_push(&r, 500, -500));
+    assert(psx_xa_resampler_read(&r, &left, &right));
+    assert(left == -500 && right == 500);
+    psx_xa_resampler_reset(NULL);
+}
+
 static void test_long_run_cadence(uint32_t input_rate_hz)
 {
     PsxXaResampler r;
@@ -68,6 +102,7 @@ int main(void)
 {
     test_18900();
     test_37800();
+    test_reset_and_input_backpressure();
     test_long_run_cadence(18900u);
     test_long_run_cadence(37800u);
     return 0;
