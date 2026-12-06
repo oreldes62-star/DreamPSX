@@ -339,8 +339,10 @@ int main(void)
         assert(psx_machine_render_audio(
             &machine, PSX_CDROM_CDDA_SECTOR_FRAMES, &queued));
         assert(queued == PSX_CDROM_CDDA_SECTOR_FRAMES);
-        assert(machine.cdrom.cdda_pcm_index ==
-               PSX_CDROM_CDDA_SECTOR_FRAMES);
+        /* The machine drains all 588 frames and advances to the
+         * end of this one-sector track, which resets the PCM cursor. */
+        assert(!machine.cdrom.cdda_play_active);
+        assert(machine.cdrom.cdda_pcm_index == 0u);
         assert(psx_machine_read_audio(
             &machine, output, PSX_CDROM_CDDA_SECTOR_FRAMES) ==
                PSX_CDROM_CDDA_SECTOR_FRAMES);
