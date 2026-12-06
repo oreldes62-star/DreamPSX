@@ -70,6 +70,10 @@ static bool parse_track_mode(char *p, PsxDiscTrackMode *mode,
         *mode = PSX_DISC_MODE2_2352;
         *sector_size = 2352u;
         *data_offset = 24u;
+    } else if (equal_ci(p, "AUDIO/2352")) {
+        *mode = PSX_DISC_AUDIO_2352;
+        *sector_size = 2352u;
+        *data_offset = 0u;
     } else {
         return false;
     }
@@ -153,9 +157,8 @@ static bool mount_cue_common(PsxDiscImage *disc, const char *cue_text,
             if (track_count == 0u) {
                 common_sector_size = track->sector_size;
                 common_mode = track->mode;
-            } else if (track->sector_size != common_sector_size ||
-                       track->mode != common_mode) {
-                /* Mixed sector layouts need a byte-offset-aware file map. */
+            } else if (track->sector_size != common_sector_size) {
+                /* Mixed sector sizes need a byte-offset-aware file map. */
                 return false;
             }
             track->number = (uint8_t)number;
@@ -217,6 +220,8 @@ static bool mount_cue_common(PsxDiscImage *disc, const char *cue_text,
         disc->tracks[i].start_lba = track_start - first_index01;
         disc->tracks[i].index01_lba = track_program - first_index01;
         disc->tracks[i].end_lba = track_end - first_index01;
+        disc->tracks[i].mode = current->mode;
+        disc->tracks[i].user_data_offset = current->data_offset;
         if (i != 0u &&
             disc->tracks[i].start_lba <= disc->tracks[i - 1u].start_lba)
             return false;
@@ -257,26 +262,52 @@ void psx_disc_unmount(PsxDiscImage *disc)
     if (disc) memset(disc, 0, sizeof(*disc));
 }
 
+static const PsxDiscTrack *find_track(const PsxDiscImage *disc, size_t lba)
+{
+    if (!disc || !disc->mounted || lba >= disc->sector_count) return NULL;
+    for (unsigned i = 0u; i < disc->track_count; ++i) {
+        if (lba >= disc->tracks[i].start_lba &&
+            lba < disc->tracks[i].end_lba)
+            return &disc->tracks[i];
+    }
+    return NULL;
+}
+
+bool psx_disc_get_track_mode(const PsxDiscImage *disc, size_t lba,
+                             PsxDiscTrackMode *mode)
+{
+    const PsxDiscTrack *track = find_track(disc, lba);
+    if (!track || !mode) return false;
+    *mode = track->mode;
+    return true;
+}
+
+bool psx_disc_read_audio_sector(const PsxDiscImage *disc, size_t lba,
+                                uint8_t destination[2352u])
+{
+    const PsxDiscTrack *track = find_track(disc, lba);
+    size_t source_sector, offset;
+    if (!track || !destination || track->mode != PSX_DISC_AUDIO_2352 ||
+        disc->source_sector_size != 2352u ||
+        disc->first_sector > SIZE_MAX - lba)
+        return false;
+    source_sector = disc->first_sector + lba;
+    if (source_sector > SIZE_MAX / 2352u) return false;
+    offset = source_sector * 2352u;
+    return read_source(disc, offset, destination, 2352u);
+}
+
 bool psx_disc_get_track_position(const PsxDiscImage *disc, size_t lba,
                                 uint8_t *track_number, uint8_t *index_number,
                                 size_t *relative_frames,
                                 size_t *absolute_frames)
 {
-    const PsxDiscTrack *track = NULL;
-    if (!disc || !disc->mounted || disc->track_count == 0u ||
-        lba >= disc->sector_count || !track_number || !index_number ||
+    const PsxDiscTrack *track = find_track(disc, lba);
+    if (!track || !track_number || !index_number ||
         !relative_frames || !absolute_frames ||
         disc->first_sector > SIZE_MAX - lba ||
         disc->first_sector + lba > SIZE_MAX - 150u)
         return false;
-    for (unsigned i = 0u; i < disc->track_count; ++i) {
-        if (lba >= disc->tracks[i].start_lba &&
-            lba < disc->tracks[i].end_lba) {
-            track = &disc->tracks[i];
-            break;
-        }
-    }
-    if (!track) return false;
     *track_number = track->number;
     if (lba < track->index01_lba) {
         *index_number = 0u;
