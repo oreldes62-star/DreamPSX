@@ -809,11 +809,17 @@ bool psx_machine_render_audio(PsxMachine *machine, size_t frame_count,
                                            xa_left, xa_right))
                     return false;
             }
-            if (psx_xa_resampler_read(&machine->xa_resampler,
-                                      &mixed_left, &mixed_right) &&
-                !psx_spu_push_cd_audio_sample(
-                    &machine->spu, mixed_left, mixed_right))
-                return false;
+            {
+                const bool have_xa = psx_xa_resampler_read(
+                    &machine->xa_resampler, &mixed_left, &mixed_right);
+                if (!have_xa)
+                    (void)psx_cdrom_read_cdda_sample(
+                        &machine->cdrom, &mixed_left, &mixed_right);
+                if ((have_xa || mixed_left != 0 || mixed_right != 0) &&
+                    !psx_spu_push_cd_audio_sample(
+                        &machine->spu, mixed_left, mixed_right))
+                    return false;
+            }
             /* A false return means a valid silent frame, not an error. */
             (void)psx_spu_mix_sample(&machine->spu, &mixed_left,
                                      &mixed_right);
