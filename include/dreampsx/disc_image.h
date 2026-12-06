@@ -13,7 +13,8 @@
 typedef enum {
     PSX_DISC_MODE1_2048 = 0,
     PSX_DISC_MODE1_2352,
-    PSX_DISC_MODE2_2352
+    PSX_DISC_MODE2_2352,
+    PSX_DISC_AUDIO_2352
 } PsxDiscTrackMode;
 
 typedef struct {
@@ -38,6 +39,8 @@ typedef struct {
     size_t start_lba;
     size_t index01_lba;
     size_t end_lba;
+    uint16_t user_data_offset;
+    PsxDiscTrackMode mode;
 } PsxDiscTrack;
 
 typedef struct {
@@ -57,8 +60,8 @@ typedef struct {
 
 /* Parses a single-file CUE sheet against caller-owned BIN bytes. Multiple
  * sequential data tracks are accepted when they share one sector layout.
- * Track 01 and INDEX 01 are required; audio tracks and mixed sector sizes
- * remain unsupported. */
+ * Track 01 and INDEX 01 are required. Data and AUDIO/2352 tracks may be
+ * mixed when all tracks use 2352-byte sectors; MODE1/2048 remains homogeneous. */
 bool psx_disc_mount_cue(PsxDiscImage *disc, const char *cue_text,
                         size_t cue_size, const uint8_t *bin_data,
                         size_t bin_size);
@@ -74,6 +77,11 @@ bool psx_disc_get_track_position(const PsxDiscImage *disc, size_t lba,
                                 uint8_t *track_number, uint8_t *index_number,
                                 size_t *relative_frames,
                                 size_t *absolute_frames);
+bool psx_disc_get_track_mode(const PsxDiscImage *disc, size_t lba,
+                             PsxDiscTrackMode *mode);
+/* Reads one raw 2352-byte sector only when LBA belongs to an AUDIO track. */
+bool psx_disc_read_audio_sector(const PsxDiscImage *disc, size_t lba,
+                                uint8_t destination[2352u]);
 /* Reads the raw 4-byte sector header and optional 4-byte XA subheader.
  * MODE1/2048 images receive a synthesized header from their disc LBA. */
 bool psx_disc_read_sector_info(const PsxDiscImage *disc, size_t lba,
