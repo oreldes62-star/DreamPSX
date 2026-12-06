@@ -489,8 +489,16 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
         if (sector_period != 0u && phase >= sector_period)
             phase = sector_period;
         machine->cdrom_sector_cycle_phase = (uint32_t)phase;
+        /* CDDA sectors are sample-clocked: after Pause/Resume the
+         * remaining PCM frames may be fewer than 588. Advance as soon as
+         * that sector is drained instead of waiting a fresh full 1/75 s. */
+        const bool cdda_sector_drained =
+            machine->cdrom.cdda_play_active &&
+            machine->cdrom.cdda_pcm_index >=
+                PSX_CDROM_CDDA_SECTOR_FRAMES;
         if (sector_period != 0u &&
-            machine->cdrom_sector_cycle_phase >= sector_period &&
+            (machine->cdrom_sector_cycle_phase >= sector_period ||
+             cdda_sector_drained) &&
             machine->cdrom.data_count == 0u) {
             if (psx_machine_cdrom_advance_sector(machine))
                 machine->cdrom_sector_cycle_phase = 0u;
