@@ -556,6 +556,9 @@ int main(void)
             assert(psx_dma_complete_channel(&dma, 3u));
             assert((dma.channel[3].chcr & (1u << 24u)) == 0u);
             assert((dma.dicr & (1u << 27u)) != 0u);
+            /* Clear the completion latch before testing the subsequent
+             * incomplete-transfer path, which must not raise it. */
+            dma.dicr &= ~(1u << 27u);
         }
 
         /* If the CD-ROM FIFO runs dry mid-burst, bus arbitration records
