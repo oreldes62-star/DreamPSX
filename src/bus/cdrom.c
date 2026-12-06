@@ -752,7 +752,8 @@ bool psx_cdrom_read_xa_audio(PsxCdrom *cdrom, int16_t *left, int16_t *right,
             xa_pcm_rate_at_offset(cdrom, cdrom->xa_audio_due_frames);
     } else {
         /* Compatibility for callers that populate the legacy PCM queue. */
-        cdrom->xa_pcm_sample_rate = read_rate;
+        cdrom->xa_pcm_sample_rate = cdrom->xa_pcm_count != 0u
+            ? read_rate : 0u;
     }
     return true;
 }
