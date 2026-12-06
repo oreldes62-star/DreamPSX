@@ -167,6 +167,11 @@ bool psx_dma_execute_gpu_request(PsxDmaController *dma,
                                   PsxMemory *memory, PsxGpu *gpu);
 
 /* Execute channel-3 CD-ROM burst transfer from the data FIFO to RAM. */
+/* Execute one bounded DMA3 CD-ROM FIFO-to-RAM window. MADR/BCR advance
+ * after each committed word; completed is true only on final retirement. */
+bool psx_dma_execute_cdrom_window(PsxDmaController *dma, PsxMemory *memory,
+                                  PsxCdrom *cdrom, uint32_t max_words,
+                                  bool *completed);
 bool psx_dma_execute_cdrom(PsxDmaController *dma, PsxMemory *memory,
                            PsxCdrom *cdrom);
 /* Execute channel-6 OTC mode: build a descending ordering table in RAM. */
