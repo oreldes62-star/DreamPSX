@@ -354,6 +354,51 @@ int main(void)
         machine.cdrom.cdda_play_active = false;
         psx_machine_reset(&machine);
     }
+    /* Pause/resume must advance the next CDDA sector after only the
+       remaining PCM frames, not after another full 588-frame interval. */
+    {
+        static uint8_t cdda_image[2u * 2352u];
+        static const char cdda_cue[] =
+            "FILE \"cdda.bin\" BINARY\n"
+            "TRACK 01 AUDIO\n"
+            "INDEX 01 00:00:00\n";
+        for (size_t i = 0u; i < sizeof(cdda_image); ++i)
+            cdda_image[i] = (uint8_t)(i * 13u + 7u);
+        psx_machine_reset(&machine);
+        assert(psx_cdrom_mount_cue(&machine.cdrom, cdda_cue,
+                                   sizeof(cdda_cue) - 1u,
+                                   cdda_image, sizeof(cdda_image)));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 2u, 0x01u));
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 1u, 0x03u));
+        assert(machine.cdrom.cdda_play_active);
+        assert(machine.cdrom.current_disc_lba == 0u);
+        assert(psx_machine_advance_system_cycles(&machine, 100u * 768u));
+        assert(machine.cdrom.cdda_pcm_index == 100u);
+
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 1u, 0x09u));
+        assert(machine.cdrom.cdda_paused);
+        /* Let the machine observe the stopped stream and reset sector phase. */
+        assert(psx_machine_advance_system_cycles(&machine, 1u));
+        psx_cdrom_advance_cycles(
+            &machine.cdrom, PSX_CDROM_PAUSE_NORMAL_CYCLES);
+        assert(machine.cdrom.pending_command == 0u);
+        assert(psx_cdrom_write8(&machine.cdrom,
+                                PSX_CDROM_BASE_ADDR + 1u, 0x03u));
+        assert(machine.cdrom.cdda_play_active &&
+               !machine.cdrom.cdda_paused);
+        assert(machine.cdrom.cdda_pcm_index == 100u);
+
+        assert(psx_machine_advance_system_cycles(
+            &machine, (PSX_CDROM_CDDA_SECTOR_FRAMES - 100u) * 768u - 1u));
+        assert(machine.cdrom.cdda_play_active);
+        assert(machine.cdrom.current_disc_lba_valid);
+        assert(machine.cdrom.current_disc_lba == 1u);
+        assert(machine.cdrom.cdda_pcm_index == 0u);
+        psx_machine_reset(&machine);
+    }
     assert(psx_memory_write32(&machine.memory, 0u, 0xdecafbad));
     uint32_t memory_probe = 0u;
     assert(psx_memory_read32(&machine.memory, 0x80000000u, &memory_probe));
