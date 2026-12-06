@@ -871,6 +871,48 @@ int main(void)
         assert(left_nonzero && right_nonzero && stereo_difference);
     }
 
+    /* An XA underrun must discard an incomplete interpolation pair.
+       The next same-rate sector must start from its own first sample. */
+    {
+        int16_t output[2] = {0, 0};
+        size_t queued = 0u;
+        psx_machine_reset(&machine);
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x0080u));
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x0080u));
+        assert(psx_xa_resampler_init(&machine.xa_resampler, 37800u));
+        machine.cdrom.xa_audio_clock_rate_hz = 37800u;
+        machine.cdrom.xa_pcm_sample_rate = 37800u;
+        machine.cdrom.xa_pcm_count = 1u;
+        machine.cdrom.xa_audio_due_frames = 1u;
+        machine.cdrom.xa_pcm_left[0] = 30000;
+        machine.cdrom.xa_pcm_right[0] = -30000;
+        assert(psx_machine_render_audio(&machine, 1u, &queued));
+        assert(queued == 1u);
+        assert(psx_machine_read_audio(&machine, output, 1u) == 1u);
+        assert(output[0] == 0 && output[1] == 0);
+        assert(!machine.xa_resampler.have_previous);
+        assert(!machine.xa_resampler.have_next);
+
+        machine.cdrom.xa_pcm_head = 0u;
+        machine.cdrom.xa_pcm_count = 2u;
+        machine.cdrom.xa_pcm_sample_rate = 37800u;
+        machine.cdrom.xa_audio_due_frames = 2u;
+        machine.cdrom.xa_pcm_left[0] = -4000;
+        machine.cdrom.xa_pcm_right[0] = 4000;
+        machine.cdrom.xa_pcm_left[1] = -2000;
+        machine.cdrom.xa_pcm_right[1] = 2000;
+        assert(psx_machine_render_audio(&machine, 1u, &queued));
+        assert(queued == 1u);
+        assert(psx_machine_read_audio(&machine, output, 1u) == 1u);
+        assert(output[0] < 0 && output[1] > 0);
+    }
+
     free(gpu_vram);
     free(bios);
     free(ram);
