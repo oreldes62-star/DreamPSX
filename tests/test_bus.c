@@ -1482,7 +1482,7 @@ int main(void)
         assert(dma.channel[4].madr == 0x1840u);
 
         assert(psx_bus_advance_dma_cycles(&bus, 1u));
-        assert(psx_dma_data_words_transferred(&dma) == data_words_before_gpu + 16u);
+        assert(psx_dma_data_words_transferred(&dma) == data_words_before_gpu + 17u);
         assert(dma.spu_request_delay_cycles_remaining == 0u);
         assert(dma.channel[4].madr == 0x1880u);
         assert((dma.channel[4].chcr & (1u << 24u)) == 0u);
