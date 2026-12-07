@@ -475,6 +475,14 @@ bool psx_disc_mount_cue_files(PsxDiscImage *disc, const char *cue_text,
             return false;
         file->sector_size = parsed[i].sector_size;
     }
+    /* Every declared FILE must contribute at least one track. An empty
+       FILE otherwise leaves a mounted source with no sector geometry. */
+    for (size_t i = 0u; i < file_count; ++i) {
+        if (disc->files[i].sector_size == 0u) {
+            memset(disc, 0, sizeof(*disc));
+            return false;
+        }
+    }
     disc->source = files[parsed[0].file_index].source;
     disc->source_size = files[parsed[0].file_index].source_size;
     disc->read_at = files[parsed[0].file_index].read_at;
