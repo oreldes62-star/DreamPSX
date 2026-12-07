@@ -482,22 +482,13 @@ bool psx_disc_read_sector_form2_ex(
     PsxDiscXaSubheader *subheader)
 {
     const PsxDiscTrack *track = find_track(disc, lba);
-    size_t source_sector, offset;
     uint8_t sector[2352];
 
-    if (!track || !destination || (!disc->source && !disc->read_at) ||
+    if (!track || !destination || track->file_index >= disc->file_count ||
         track->mode != PSX_DISC_MODE2_2352 ||
-        disc->source_sector_size != 2352u ||
+        disc->files[track->file_index].sector_size != 2352u ||
         track->user_data_offset != 24u ||
-        disc->source_size % 2352u != 0u ||
-        disc->first_sector > SIZE_MAX - lba)
-        return false;
-    source_sector = disc->first_sector + lba;
-    if (source_sector >= disc->source_size / 2352u ||
-        source_sector > SIZE_MAX / 2352u)
-        return false;
-    offset = source_sector * 2352u;
-    if (!read_source(disc, offset, sector, 2352u))
+        !read_track_source(disc, track, lba, sector, 2352u))
         return false;
     if (sector[0] != 0x00u || sector[11] != 0x00u ||
         sector[1] != 0xffu || sector[10] != 0xffu)
