@@ -618,12 +618,21 @@ int main(void)
         assert(psx_cdrom_mount_cue(&cdda, mixed_cue,
                                    sizeof(mixed_cue) - 1u,
                                    mixed_disc, sizeof(mixed_disc)));
+        /* A fresh CDDA Play must not expose stale XA samples/predictors. */
+        cdda.xa_pcm_count = 32u;
+        cdda.xa_pcm_segment_count = 1u;
+        cdda.xa_pcm_segments[0].frames = 32u;
+        cdda.xa_pcm_segments[0].sample_rate_hz = 37800u;
+        cdda.xa_decoder_format_valid = true;
         select_bank(&cdda, 0u);
         assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
         assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 1u, 0x0eu));
         assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
         assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 1u, 0x03u));
         assert(cdda.cdda_play_active && cdda.read_active);
+        assert(cdda.xa_pcm_count == 0u &&
+               cdda.xa_pcm_segment_count == 0u &&
+               !cdda.xa_decoder_format_valid);
         assert(cdda.current_disc_lba_valid && cdda.current_disc_lba == 1u);
         assert(cdda.data_count == 0u);
         assert(psx_cdrom_sector_period_cycles(&cdda) ==
