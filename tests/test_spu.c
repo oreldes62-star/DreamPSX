@@ -1551,21 +1551,69 @@ int main(void)
         assert(spu.reverb_buffer_address == 0x110u);
     }
 
-    /* CD/XA stereo input is consumed once and independently attenuated. */
+    /* CD/XA input obeys SPUCNT enable/reverb routing and signed Q15 AVOL. */
     {
         int16_t l = 0, r = 0;
         psx_spu_reset(&spu);
-        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
-        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
-        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x0080u));
-        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x0040u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x4000u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x2000u));
+
+        /* CD input is consumed but inaudible while ATTR bit 0 is clear. */
+        assert(psx_spu_push_cd_audio_sample(&spu, 12000, -12000));
+        assert(!psx_spu_mix_sample(&spu, &l, &r));
+        assert(l == 0 && r == 0 && !spu.cd_audio_pending);
+
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_CONTROL_OFFSET, PSX_SPU_CD_AUDIO_ENABLE));
         assert(psx_spu_push_cd_audio_sample(&spu, 12000, -12000));
         assert(!psx_spu_push_cd_audio_sample(&spu, 1, 1));
         assert(psx_spu_mix_sample(&spu, &l, &r));
         assert(l > 0 && r < 0 && l > -r);
+        assert(l > 5900 && l < 6100);
+        assert(r < -2900 && r > -3100);
         assert(!spu.cd_audio_pending);
         assert(!psx_spu_mix_sample(&spu, &l, &r));
         assert(l == 0 && r == 0);
+
+        /* ATTR bit 2 sends the enabled CD input into the reverb FIR path. */
+        psx_spu_reset(&spu);
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x4000u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x4000u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_CONTROL_OFFSET,
+            PSX_SPU_CD_AUDIO_ENABLE | PSX_SPU_CD_AUDIO_REVERB_ENABLE));
+        assert(psx_spu_push_cd_audio_sample(&spu, 10000, 8000));
+        assert(psx_spu_mix_sample(&spu, &l, &r));
+        assert(spu.reverb_input_history_left[0] != 0);
+        assert(spu.reverb_input_history_right[0] != 0);
+
+        /* AVOL is signed: negative gain reverses CD input phase. */
+        psx_spu_reset(&spu);
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0xc000u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x4000u));
+        assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
+            PSX_SPU_CONTROL_OFFSET, PSX_SPU_CD_AUDIO_ENABLE));
+        assert(psx_spu_push_cd_audio_sample(&spu, 10000, 10000));
+        assert(psx_spu_mix_sample(&spu, &l, &r));
+        assert(l < 0 && r > 0);
         assert(!psx_spu_push_cd_audio_sample(NULL, 1, 1));
     }
 
