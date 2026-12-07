@@ -233,6 +233,23 @@ int main(void)
     }
 
     {
+        static const char empty_file_cue[] =
+            "FILE \"unused.bin\" BINARY\n"
+            "FILE \"game.iso\" BINARY\n"
+            "TRACK 01 MODE1/2048\n"
+            "INDEX 01 00:00:00\n";
+        const PsxDiscFileSource sources[] = {
+            {"unused.bin", plain, sizeof(plain), NULL, NULL},
+            {"game.iso", plain, sizeof(plain), NULL, NULL}
+        };
+        /* Reject declared source files that are not referenced by any track. */
+        assert(!psx_disc_mount_cue_files(&disc, empty_file_cue,
+                                         sizeof(empty_file_cue) - 1u,
+                                         sources, 2u));
+        assert(!disc.mounted && disc.file_count == 0u);
+    }
+
+    {
         static uint8_t second_raw[2u * 2352u];
         static uint8_t second_plain[2u * 2048u];
         static const char multi_cue[] =
