@@ -618,12 +618,21 @@ int main(void)
         assert(psx_cdrom_mount_cue(&cdda, mixed_cue,
                                    sizeof(mixed_cue) - 1u,
                                    mixed_disc, sizeof(mixed_disc)));
+        /* A fresh CDDA Play must not expose stale XA samples/predictors. */
+        cdda.xa_pcm_count = 32u;
+        cdda.xa_pcm_segment_count = 1u;
+        cdda.xa_pcm_segments[0].frames = 32u;
+        cdda.xa_pcm_segments[0].sample_rate_hz = 37800u;
+        cdda.xa_decoder_format_valid = true;
         select_bank(&cdda, 0u);
         assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
         assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 1u, 0x0eu));
         assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
         assert(psx_cdrom_write8(&cdda, PSX_CDROM_BASE_ADDR + 1u, 0x03u));
         assert(cdda.cdda_play_active && cdda.read_active);
+        assert(cdda.xa_pcm_count == 0u &&
+               cdda.xa_pcm_segment_count == 0u &&
+               !cdda.xa_decoder_format_valid);
         assert(cdda.current_disc_lba_valid && cdda.current_disc_lba == 1u);
         assert(cdda.data_count == 0u);
         assert(psx_cdrom_sector_period_cycles(&cdda) ==
@@ -1029,6 +1038,51 @@ int main(void)
         psx_cdrom_unmount(&loc_cdrom);
         assert(!loc_cdrom.sector_info_valid);
         assert(!loc_cdrom.current_disc_lba_valid);
+    }
+
+
+    /* The CD-ROM controller accepts a CUE whose data tracks are backed by
+       independent files with different sector sizes. */
+    {
+        PsxCdrom multi_cdrom;
+        static uint8_t first_file[2u * 2352u];
+        static uint8_t second_file[2u * 2048u];
+        static const char multi_cue[] =
+            "FILE \"track1.bin\" BINARY\n"
+            "TRACK 01 MODE1/2352\n"
+            "INDEX 01 00:00:00\n"
+            "FILE \"track2.iso\" BINARY\n"
+            "TRACK 02 MODE1/2048\n"
+            "INDEX 01 00:00:00\n";
+        CdromReaderFixture second_reader = {
+            second_file, sizeof(second_file), 0u
+        };
+        const PsxDiscFileSource sources[] = {
+            {"track1.bin", first_file, sizeof(first_file), NULL, NULL},
+            {"track2.iso", NULL, sizeof(second_file),
+             cdrom_memory_read_at, &second_reader}
+        };
+        uint8_t sector[PSX_DISC_SECTOR_DATA_SIZE];
+        memset(second_file, 0x7du, sizeof(second_file));
+        assert(psx_cdrom_init(&multi_cdrom));
+        assert(psx_cdrom_mount_cue_files(&multi_cdrom, multi_cue,
+                                         sizeof(multi_cue) - 1u,
+                                         sources, 2u));
+        assert(multi_cdrom.disc.track_count == 2u);
+        assert(psx_disc_read_sector(&multi_cdrom.disc, 2u, sector));
+        assert(sector[0] == 0x7du && sector[2047] == 0x7du);
+        assert(second_reader.reads == 1u);
+
+        /* Mounting a copied disc must validate every FILE source, not only
+           the compatibility alias for the first source. */
+        {
+            PsxDiscImage invalid_disc = multi_cdrom.disc;
+            invalid_disc.files[1].read_at = NULL;
+            invalid_disc.files[1].read_context = NULL;
+            assert(!psx_cdrom_mount_disc(&multi_cdrom, &invalid_disc));
+            assert(multi_cdrom.disc.mounted);
+        }
+        psx_cdrom_unmount(&multi_cdrom);
     }
 
     test_xa_clock_chunking_across_rate_boundary();

@@ -432,6 +432,10 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
                     break;
                 }
             }
+            /* Starting a new CDDA program is a stream boundary: never
+               let queued XA samples or decoder history leak into it. */
+            reset_xa_audio(cdrom);
+            cdrom->cdda_pcm_index = 0u;
             cdrom->cdda_paused = false;
             cdrom->cdda_play_active = true;
             cdrom->read_active = true;
@@ -467,6 +471,8 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         command_complete(cdrom, 3u);
         break;
     case 0x06u: /* ReadN starts a continuous data-sector stream. */
+        /* Discard any queued audio from the previous CDDA/XA stream. */
+        reset_xa_audio(cdrom);
         cdrom->cdda_paused = false;
         cdrom->cdda_pcm_index = 0u;
         cdrom->cdda_play_active = false;
@@ -702,10 +708,44 @@ bool psx_cdrom_mount_iso(PsxCdrom *cdrom, const uint8_t *image, size_t size)
     return true;
 }
 
+static bool disc_sources_valid(const PsxDiscImage *disc)
+{
+    if (!disc || !disc->mounted || disc->sector_count == 0u ||
+        disc->track_count == 0u ||
+        disc->track_count > PSX_DISC_MAX_TRACKS ||
+        disc->file_count == 0u ||
+        disc->file_count > PSX_DISC_MAX_FILES)
+        return false;
+
+    for (unsigned i = 0u; i < disc->file_count; ++i) {
+        const PsxDiscFile *file = &disc->files[i];
+        if (file->sector_size == 0u || file->source_size == 0u ||
+            (!file->source && !file->read_at) ||
+            file->source_size % file->sector_size != 0u)
+            return false;
+    }
+
+    for (unsigned i = 0u; i < disc->track_count; ++i) {
+        const PsxDiscTrack *track = &disc->tracks[i];
+        if (track->file_index >= disc->file_count ||
+            track->start_lba >= track->end_lba ||
+            track->end_lba > disc->sector_count ||
+            disc->files[track->file_index].sector_size == 0u)
+            return false;
+        if (i != 0u &&
+            (track->start_lba != disc->tracks[i - 1u].end_lba ||
+             track->number <= disc->tracks[i - 1u].number))
+            return false;
+    }
+
+    return disc->tracks[disc->track_count - 1u].end_lba ==
+           disc->sector_count;
+}
+
 bool psx_cdrom_mount_disc(PsxCdrom *cdrom, const PsxDiscImage *disc)
 {
-    if (!cdrom || !cdrom->initialized || !disc || !disc->mounted ||
-        (!disc->source && !disc->read_at) || disc->sector_count == 0u)
+    if (!cdrom || !cdrom->initialized ||
+        !disc_sources_valid(disc))
         return false;
     cdrom->disc = *disc;
     cdrom->iso_data = NULL;
@@ -729,6 +769,18 @@ bool psx_cdrom_mount_cue(PsxCdrom *cdrom, const char *cue_text,
     PsxDiscImage disc;
     return cdrom && cdrom->initialized &&
            psx_disc_mount_cue(&disc, cue_text, cue_size, bin_data, bin_size) &&
+           psx_cdrom_mount_disc(cdrom, &disc);
+}
+
+bool psx_cdrom_mount_cue_files(PsxCdrom *cdrom, const char *cue_text,
+                               size_t cue_size,
+                               const PsxDiscFileSource *files,
+                               size_t file_count)
+{
+    PsxDiscImage disc;
+    return cdrom && cdrom->initialized &&
+           psx_disc_mount_cue_files(&disc, cue_text, cue_size,
+                                    files, file_count) &&
            psx_cdrom_mount_disc(cdrom, &disc);
 }
 

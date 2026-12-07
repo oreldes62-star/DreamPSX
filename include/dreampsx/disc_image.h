@@ -9,6 +9,7 @@
 #define PSX_DISC_SECTOR_FORM2_DATA_SIZE 2324u
 #define PSX_DISC_CUE_LINE_MAX 256u
 #define PSX_DISC_MAX_TRACKS 99u
+#define PSX_DISC_MAX_FILES 99u
 
 typedef enum {
     PSX_DISC_MODE1_2048 = 0,
@@ -36,6 +37,8 @@ typedef bool (*PsxDiscReadAt)(void *context, size_t offset,
 
 typedef struct {
     uint8_t number;
+    uint8_t file_index;
+    size_t source_start_sector;
     size_t start_lba;
     size_t index01_lba;
     size_t end_lba;
@@ -46,12 +49,30 @@ typedef struct {
 typedef struct {
     const uint8_t *source;
     size_t source_size;
+    PsxDiscReadAt read_at;
+    void *read_context;
+    uint16_t sector_size;
+} PsxDiscFile;
+
+typedef struct {
+    const char *name;
+    const uint8_t *source;
+    size_t source_size;
+    PsxDiscReadAt read_at;
+    void *read_context;
+} PsxDiscFileSource;
+
+typedef struct {
+    const uint8_t *source;
+    size_t source_size;
     size_t first_sector;
     size_t sector_count;
     uint16_t source_sector_size;
     uint16_t user_data_offset;
     PsxDiscTrackMode mode;
     PsxDiscTrack tracks[PSX_DISC_MAX_TRACKS];
+    PsxDiscFile files[PSX_DISC_MAX_FILES];
+    uint8_t file_count;
     uint8_t track_count;
     bool mounted;
     PsxDiscReadAt read_at;
@@ -70,6 +91,12 @@ bool psx_disc_mount_cue(PsxDiscImage *disc, const char *cue_text,
 bool psx_disc_mount_cue_reader(PsxDiscImage *disc, const char *cue_text,
                                size_t cue_size, size_t source_size,
                                PsxDiscReadAt read_at, void *read_context);
+/* Mounts a CUE sheet whose FILE entries are resolved against caller-provided
+ * sources. Each source may use memory or a random-access callback. */
+bool psx_disc_mount_cue_files(PsxDiscImage *disc, const char *cue_text,
+                              size_t cue_size,
+                              const PsxDiscFileSource *files,
+                              size_t file_count);
 void psx_disc_unmount(PsxDiscImage *disc);
 /* Returns CUE track/index and relative/absolute frame positions for an LBA
  * measured from the first track's INDEX 01. */

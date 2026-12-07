@@ -80,6 +80,9 @@ int main(void)
     assert(psx_disc_mount_cue(&disc, cue1, sizeof(cue1) - 1u,
                               raw, sizeof(raw)));
     assert(disc.first_sector == 1u && disc.sector_count == 3u);
+    assert(disc.file_count == 1u && disc.files[0].source == raw);
+    assert(disc.tracks[0].file_index == 0u &&
+           disc.tracks[0].source_start_sector == 1u);
     assert(psx_disc_read_sector(&disc, 0u, output));
     assert(output[0] == 0x20u && output[2047] == (uint8_t)(0x20u + 2047u));
     assert(!psx_disc_read_sector(&disc, 3u, output));
@@ -98,6 +101,7 @@ int main(void)
         assert(!psx_disc_read_sector(&damaged, 0u, output));
         damaged = disc;
         damaged.source = NULL;
+        damaged.files[0].source = NULL;
         assert(!psx_disc_read_sector(&damaged, 0u, output));
         damaged = disc;
         damaged.sector_count = SIZE_MAX;
@@ -118,11 +122,15 @@ int main(void)
     assert(disc.track_count == 2u && disc.sector_count == 4u);
     assert(disc.tracks[0].number == 1u &&
            disc.tracks[0].start_lba == 0u &&
-           disc.tracks[0].end_lba == 2u);
+           disc.tracks[0].end_lba == 2u &&
+           disc.tracks[0].file_index == 0u &&
+           disc.tracks[0].source_start_sector == 0u);
     assert(disc.tracks[1].number == 2u &&
            disc.tracks[1].start_lba == 2u &&
            disc.tracks[1].index01_lba == 3u &&
-           disc.tracks[1].end_lba == 4u);
+           disc.tracks[1].end_lba == 4u &&
+           disc.tracks[1].file_index == 0u &&
+           disc.tracks[1].source_start_sector == 2u);
     assert(psx_disc_read_sector(&disc, 3u, output));
     assert(output[0] == 0x40u);
     {
@@ -223,6 +231,184 @@ int main(void)
                                    sizeof(multi_file_cue) - 1u,
                                    plain, sizeof(plain)));
     }
+
+    {
+        static const char empty_file_cue[] =
+            "FILE \"unused.bin\" BINARY\n"
+            "FILE \"game.iso\" BINARY\n"
+            "TRACK 01 MODE1/2048\n"
+            "INDEX 01 00:00:00\n";
+        const PsxDiscFileSource sources[] = {
+            {"unused.bin", plain, sizeof(plain), NULL, NULL},
+            {"game.iso", plain, sizeof(plain), NULL, NULL}
+        };
+        /* Reject declared source files that are not referenced by any track. */
+        assert(!psx_disc_mount_cue_files(&disc, empty_file_cue,
+                                         sizeof(empty_file_cue) - 1u,
+                                         sources, 2u));
+        assert(!disc.mounted && disc.file_count == 0u);
+    }
+
+    {
+        static uint8_t second_raw[2u * 2352u];
+        static uint8_t second_plain[2u * 2048u];
+        static const char multi_cue[] =
+            "FILE \"first.bin\" BINARY\n"
+            "TRACK 01 MODE1/2352\n"
+            "INDEX 01 00:00:00\n"
+            "FILE \"second.iso\" BINARY\n"
+            "TRACK 02 MODE1/2048\n"
+            "INDEX 01 00:00:00\n";
+        const PsxDiscFileSource sources[] = {
+            {"first.bin", second_raw, sizeof(second_raw), NULL, NULL},
+            {"second.iso", second_plain, sizeof(second_plain), NULL, NULL}
+        };
+        make_raw(second_raw, 1u, 0x61u);
+        make_raw(second_raw + 2352u, 1u, 0x62u);
+        /* The first file is raw 2352-byte sectors; the second is 2048-byte ISO. */
+        assert(psx_disc_mount_cue_files(&disc, multi_cue,
+                                        sizeof(multi_cue) - 1u,
+                                        sources, 2u));
+        assert(disc.file_count == 2u && disc.track_count == 2u);
+        assert(disc.tracks[0].file_index == 0u &&
+               disc.tracks[0].source_start_sector == 0u);
+        assert(disc.tracks[1].file_index == 1u &&
+               disc.tracks[1].source_start_sector == 0u &&
+               disc.tracks[1].start_lba == 2u);
+        assert(psx_disc_read_sector(&disc, 0u, output));
+        assert(output[0] == 0x61u);
+        assert(psx_disc_read_sector(&disc, 2u, output));
+        assert(output[0] == 0u);
+        psx_disc_unmount(&disc);
+    }
+
+    /* INDEX 00 pregap on a track in a new FILE remains part of the
+       logical disc timeline, while INDEX 01 marks the playable program. */
+    {
+        static uint8_t first_file[2352u];
+        static uint8_t second_file[3u * 2352u];
+        static const char pregap_cue[] =
+            "FILE \"first.bin\" BINARY\n"
+            "TRACK 01 MODE1/2352\n"
+            "INDEX 01 00:00:00\n"
+            "FILE \"second.bin\" BINARY\n"
+            "TRACK 02 MODE1/2352\n"
+            "INDEX 00 00:00:00\n"
+            "INDEX 01 00:00:02\n";
+        const PsxDiscFileSource sources[] = {
+            {"first.bin", first_file, sizeof(first_file), NULL, NULL},
+            {"second.bin", second_file, sizeof(second_file), NULL, NULL}
+        };
+        uint8_t track_number = 0u, index_number = 0xffu;
+        size_t relative = 0u, absolute = 0u;
+
+        make_raw(first_file, 1u, 0x21u);
+        make_raw(second_file, 1u, 0x31u);
+        make_raw(second_file + 2352u, 1u, 0x32u);
+        make_raw(second_file + 4704u, 1u, 0x33u);
+        assert(psx_disc_mount_cue_files(&disc, pregap_cue,
+                                        sizeof(pregap_cue) - 1u,
+                                        sources, 2u));
+        assert(disc.sector_count == 4u);
+        assert(disc.tracks[1].start_lba == 1u &&
+               disc.tracks[1].index01_lba == 3u);
+        assert(psx_disc_read_sector(&disc, 1u, output));
+        assert(output[0] == 0x31u);
+        assert(psx_disc_read_sector(&disc, 3u, output));
+        assert(output[0] == 0x33u);
+        assert(psx_disc_get_track_position(&disc, 1u, &track_number,
+                                           &index_number, &relative,
+                                           &absolute));
+        assert(track_number == 2u && index_number == 0u &&
+               relative == 2u && absolute == 151u);
+        assert(psx_disc_get_track_position(&disc, 3u, &track_number,
+                                           &index_number, &relative,
+                                           &absolute));
+        assert(track_number == 2u && index_number == 1u &&
+               relative == 0u && absolute == 153u);
+        psx_disc_unmount(&disc);
+    }
+
+    /* Multi-file layout also routes XA Form 2 and raw CDDA reads to their
+       own physical sources, not just ordinary 2048-byte data sectors. */
+    {
+        static uint8_t first_iso[2048u];
+        static uint8_t xa_file[2352u];
+        static uint8_t audio_file[2352u];
+        static const char cue[] =
+            "FILE \"data.iso\" BINARY\n"
+            "TRACK 01 MODE1/2048\n"
+            "INDEX 01 00:00:00\n"
+            "FILE \"xa.bin\" BINARY\n"
+            "TRACK 02 MODE2/2352\n"
+            "INDEX 01 00:00:00\n"
+            "FILE \"audio.bin\" BINARY\n"
+            "TRACK 03 AUDIO\n"
+            "INDEX 01 00:00:00\n";
+        const PsxDiscFileSource sources[] = {
+            {"data.iso", first_iso, sizeof(first_iso), NULL, NULL},
+            {"xa.bin", xa_file, sizeof(xa_file), NULL, NULL},
+            {"audio.bin", audio_file, sizeof(audio_file), NULL, NULL}
+        };
+        uint8_t form2[PSX_DISC_SECTOR_FORM2_DATA_SIZE];
+        uint8_t audio[2352u];
+        PsxDiscXaSubheader info;
+
+        memset(first_iso, 0x31, sizeof(first_iso));
+        make_raw(xa_file, 2u, 0x72u);
+        xa_file[18] = 0x20u; /* XA Form 2 */
+        memcpy(xa_file + 20u, xa_file + 16u, 4u);
+        memset(audio_file, 0x9cu, sizeof(audio_file));
+
+        assert(psx_disc_mount_cue_files(&disc, cue, sizeof(cue) - 1u,
+                                        sources, 3u));
+        assert(disc.track_count == 3u && disc.file_count == 3u);
+        assert(psx_disc_read_sector(&disc, 0u, output));
+        assert(output[0] == 0x31u);
+        assert(psx_disc_read_sector_form2_ex(&disc, 1u, form2, &info));
+        assert(info.submode == 0x20u && form2[0] == 0x72u);
+        assert(psx_disc_read_audio_sector(&disc, 2u, audio));
+        assert(audio[0] == 0x9cu && audio[2351] == 0x9cu);
+        psx_disc_unmount(&disc);
+    }
+
+
+    /* Reject ambiguous or incomplete multi-file CUE source declarations. */
+    {
+        static uint8_t source_data[2048u];
+        static const char unknown_file_cue[] =
+            "FILE \"missing.bin\" BINARY\\n"
+            "TRACK 01 MODE1/2048\\n"
+            "INDEX 01 00:00:00\\n";
+        static const char duplicate_file_cue[] =
+            "FILE \"source.bin\" BINARY\\n"
+            "TRACK 01 MODE1/2048\\n"
+            "INDEX 01 00:00:00\\n"
+            "FILE \"source.bin\" BINARY\\n"
+            "TRACK 02 MODE1/2048\\n"
+            "INDEX 01 00:00:00\\n";
+        static const char undeclared_file_cue[] =
+            "FILE \"source.bin\" BINARY\\n"
+            "TRACK 01 MODE1/2048\\n"
+            "INDEX 01 00:00:00\\n";
+        const PsxDiscFileSource source = {
+            "source.bin", source_data, sizeof(source_data), NULL, NULL
+        };
+
+        assert(!psx_disc_mount_cue_files(
+            &disc, unknown_file_cue, sizeof(unknown_file_cue) - 1u,
+            &source, 1u));
+        assert(!disc.mounted);
+        assert(!psx_disc_mount_cue_files(
+            &disc, duplicate_file_cue, sizeof(duplicate_file_cue) - 1u,
+            &source, 1u));
+        assert(!disc.mounted);
+        assert(!psx_disc_mount_cue_files(
+            &disc, undeclared_file_cue, sizeof(undeclared_file_cue) - 1u,
+            &source, 2u));
+        assert(!disc.mounted);
+    }
+
     puts("disc image tests passed");
     return 0;
 }
