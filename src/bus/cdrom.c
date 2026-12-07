@@ -402,6 +402,12 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
                 command_complete(cdrom, 3u);
                 break;
             }
+            /* Starting a new CDDA program is a stream boundary: never
+               let queued XA samples or decoder history leak into it. */
+            if (track_number != 0u || !cdrom->cdda_paused) {
+                reset_xa_audio(cdrom);
+                cdrom->cdda_pcm_index = 0u;
+            }
             if (track_number != 0u) {
                 if (!psx_disc_get_track_start_lba(&cdrom->disc,
                                                   track_number, &track_lba) ||
@@ -467,6 +473,8 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         command_complete(cdrom, 3u);
         break;
     case 0x06u: /* ReadN starts a continuous data-sector stream. */
+        /* Discard any queued audio from the previous CDDA/XA stream. */
+        reset_xa_audio(cdrom);
         cdrom->cdda_paused = false;
         cdrom->cdda_pcm_index = 0u;
         cdrom->cdda_play_active = false;
