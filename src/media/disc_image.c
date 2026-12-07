@@ -344,15 +344,10 @@ bool psx_disc_read_audio_sector(const PsxDiscImage *disc, size_t lba,
                                 uint8_t destination[2352u])
 {
     const PsxDiscTrack *track = find_track(disc, lba);
-    size_t source_sector, offset;
     if (!track || !destination || track->mode != PSX_DISC_AUDIO_2352 ||
-        disc->source_sector_size != 2352u ||
-        disc->first_sector > SIZE_MAX - lba)
+        disc->files[track->file_index].sector_size != 2352u)
         return false;
-    source_sector = disc->first_sector + lba;
-    if (source_sector > SIZE_MAX / 2352u) return false;
-    offset = source_sector * 2352u;
-    return read_source(disc, offset, destination, 2352u);
+    return read_track_source(disc, track, lba, destination, 2352u);
 }
 
 bool psx_disc_get_track_position(const PsxDiscImage *disc, size_t lba,
