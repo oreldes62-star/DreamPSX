@@ -14,6 +14,32 @@ static bool read_source(const PsxDiscImage *disc, size_t offset,
     return true;
 }
 
+static bool read_track_source(const PsxDiscImage *disc,
+                              const PsxDiscTrack *track, size_t lba,
+                              void *destination, size_t length)
+{
+    const PsxDiscFile *file;
+    size_t sector, offset;
+    if (!disc || !track || !destination || lba < track->start_lba ||
+        track->file_index >= disc->file_count ||
+        disc->file_count > PSX_DISC_MAX_FILES)
+        return false;
+    file = &disc->files[track->file_index];
+    if (file->sector_size == 0u ||
+        lba - track->start_lba > SIZE_MAX - track->source_start_sector)
+        return false;
+    sector = track->source_start_sector + (lba - track->start_lba);
+    if (sector > SIZE_MAX / file->sector_size) return false;
+    offset = sector * file->sector_size;
+    if (offset > file->source_size || length > file->source_size - offset)
+        return false;
+    if (file->read_at)
+        return file->read_at(file->read_context, offset, destination, length);
+    if (!file->source) return false;
+    memcpy(destination, file->source + offset, length);
+    return true;
+}
+
 static bool equal_ci(const char *a, const char *b)
 {
     while (*a && *b) {
