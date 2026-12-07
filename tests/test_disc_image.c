@@ -236,12 +236,12 @@ int main(void)
         static uint8_t second_raw[2u * 2352u];
         static uint8_t second_plain[2u * 2048u];
         static const char multi_cue[] =
-            "FILE \"first.bin\" BINARY\\n"
-            "TRACK 01 MODE1/2352\\n"
-            "INDEX 01 00:00:00\\n"
-            "FILE \"second.iso\" BINARY\\n"
-            "TRACK 02 MODE1/2048\\n"
-            "INDEX 01 00:00:00\\n";
+            "FILE \"first.bin\" BINARY\n"
+            "TRACK 01 MODE1/2352\n"
+            "INDEX 01 00:00:00\n"
+            "FILE \"second.iso\" BINARY\n"
+            "TRACK 02 MODE1/2048\n"
+            "INDEX 01 00:00:00\n";
         const PsxDiscFileSource sources[] = {
             {"first.bin", second_raw, sizeof(second_raw), NULL, NULL},
             {"second.iso", second_plain, sizeof(second_plain), NULL, NULL}
