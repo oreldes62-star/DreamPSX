@@ -1045,9 +1045,13 @@ int main(void)
             "FILE \"track2.iso\" BINARY\n"
             "TRACK 02 MODE1/2048\n"
             "INDEX 01 00:00:00\n";
+        CdromReaderFixture second_reader = {
+            second_file, sizeof(second_file), 0u
+        };
         const PsxDiscFileSource sources[] = {
             {"track1.bin", first_file, sizeof(first_file), NULL, NULL},
-            {"track2.iso", second_file, sizeof(second_file), NULL, NULL}
+            {"track2.iso", NULL, sizeof(second_file),
+             cdrom_memory_read_at, &second_reader}
         };
         uint8_t sector[PSX_DISC_SECTOR_DATA_SIZE];
         memset(second_file, 0x7du, sizeof(second_file));
@@ -1058,6 +1062,7 @@ int main(void)
         assert(multi_cdrom.disc.track_count == 2u);
         assert(psx_disc_read_sector(&multi_cdrom.disc, 2u, sector));
         assert(sector[0] == 0x7du && sector[2047] == 0x7du);
+        assert(second_reader.reads == 1u);
         psx_cdrom_unmount(&multi_cdrom);
     }
 
