@@ -221,7 +221,9 @@ static void test_machine_xa_resampler_machine_path(void)
     assert(psx_spu_write16(&test.machine.spu,
         PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x0080u));
     assert(psx_spu_write16(&test.machine.spu,
-        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x0080u));
+        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x7fffu));
+    assert(psx_spu_write16(&test.machine.spu,
+        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x7fffu));
     /* XA input is explicitly enabled for this audible-path regression. */
     assert(psx_spu_write16(&test.machine.spu,
         PSX_SPU_BASE_ADDR + PSX_SPU_CONTROL_OFFSET,
