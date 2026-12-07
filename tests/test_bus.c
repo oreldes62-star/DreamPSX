@@ -791,8 +791,6 @@ int main(void)
         PsxDmaController dma = {0};
         size_t serviced = 0u;
         uint32_t value = 0u;
-        uint64_t request_words_before_gpu = 0u;
-        uint64_t request_words_before_gpu = 0u;
 
         assert(psx_dma_init(&dma));
         psx_bus_attach_dma(&bus, &dma);
@@ -1416,6 +1414,7 @@ int main(void)
         PsxDmaController dma = {0};
         size_t serviced = 0u;
         uint32_t value = 0u;
+        uint64_t request_words_before_gpu = 0u;
 
         assert(psx_dma_init(&dma));
         psx_bus_attach_dma(&bus, &dma);
