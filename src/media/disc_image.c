@@ -2,18 +2,6 @@
 
 #include <string.h>
 
-static bool read_source(const PsxDiscImage *disc, size_t offset,
-                        void *destination, size_t length)
-{
-    if (offset > disc->source_size || length > disc->source_size - offset)
-        return false;
-    if (disc->read_at)
-        return disc->read_at(disc->read_context, offset, destination, length);
-    if (!disc->source) return false;
-    memcpy(destination, disc->source + offset, length);
-    return true;
-}
-
 static bool read_track_source(const PsxDiscImage *disc,
                               const PsxDiscTrack *track, size_t lba,
                               void *destination, size_t length)
@@ -313,7 +301,6 @@ bool psx_disc_mount_cue_files(PsxDiscImage *disc, const char *cue_text,
     size_t position = 0u, track_count = 0u, declared_count = 0u;
     size_t first_index01 = 0u, logical_lba = 0u;
     int current_file = -1;
-    bool first_track = true;
 
     if (!disc) return false;
     memset(disc, 0, sizeof(*disc));
