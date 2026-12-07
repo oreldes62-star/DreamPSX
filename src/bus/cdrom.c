@@ -732,6 +732,18 @@ bool psx_cdrom_mount_cue(PsxCdrom *cdrom, const char *cue_text,
            psx_cdrom_mount_disc(cdrom, &disc);
 }
 
+bool psx_cdrom_mount_cue_files(PsxCdrom *cdrom, const char *cue_text,
+                               size_t cue_size,
+                               const PsxDiscFileSource *files,
+                               size_t file_count)
+{
+    PsxDiscImage disc;
+    return cdrom && cdrom->initialized &&
+           psx_disc_mount_cue_files(&disc, cue_text, cue_size,
+                                    files, file_count) &&
+           psx_cdrom_mount_disc(cdrom, &disc);
+}
+
 void psx_cdrom_unmount(PsxCdrom *cdrom)
 {
     if (!cdrom || !cdrom->initialized) return;
