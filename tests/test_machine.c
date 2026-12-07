@@ -329,6 +329,11 @@ int main(void)
             PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x7fu));
         assert(psx_spu_write16(&machine.spu,
             PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x7fu));
+        /* CD input is muted by default; this fixture explicitly tests
+         * audible CDDA routing through the SPU mixer. */
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_CONTROL_OFFSET,
+            PSX_SPU_CD_AUDIO_ENABLE));
         machine.cdrom.cdda_play_active = true;
         machine.cdrom.cdda_pcm_index = 0u;
         for (size_t frame = 0u;
