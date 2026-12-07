@@ -282,8 +282,34 @@ static bool bus_try_dma(PsxBus *bus)
     /* DMA3 owns the bus until its deferred window sequence retires. */
     if (bus->cdrom_dma_in_progress) return true;
     psx_dma_refresh_queue(bus->dma);
-    selected = psx_dma_select_channel(bus->dma,
-                                      psx_dma_queued_mask(bus->dma));
+    /* A request-mode channel whose endpoint has not reasserted DREQ is not
+     * eligible for arbitration yet. Temporarily hide delayed GPU/SPU requests
+     * so they cannot block another ready device with a better queue position.
+     * Restore them after claiming the selected channel; their CHCR remains
+     * armed and the shared clock will retry them when the delay expires. */
+    {
+        uint32_t delayed_mask = 0u;
+        const uint32_t spu_control = bus->dma->channel[4].chcr;
+        const uint32_t gpu_control = bus->dma->channel[2].chcr;
+        if (bus->dma->spu_request_delay_cycles_remaining != 0u &&
+            (spu_control & (1u << 24u)) != 0u &&
+            ((spu_control >> 9u) & 3u) == 1u)
+            delayed_mask |= 1u << 4u;
+        if (bus->dma->gpu_request_delay_cycles_remaining != 0u &&
+            (gpu_control & (1u << 24u)) != 0u &&
+            ((gpu_control >> 9u) & 3u) == 1u)
+            delayed_mask |= 1u << 2u;
+        bus->dma->queued_mask &= ~delayed_mask;
+        selected = psx_dma_select_channel(bus->dma,
+                                          psx_dma_queued_mask(bus->dma));
+        if (selected >= 0) {
+            const int claimed = psx_dma_begin_channel(bus->dma);
+            bus->dma->queued_mask |= delayed_mask;
+            if (claimed != selected) return true;
+        } else {
+            bus->dma->queued_mask |= delayed_mask;
+        }
+    }
     /* Only endpoints implemented in this build may claim the DMA bus. */
     if (selected != 2 && selected != 3 && selected != 4 && selected != 6) return true;
     channel = (unsigned)selected;
@@ -297,11 +323,6 @@ static bool bus_try_dma(PsxBus *bus)
     sync_mode = (control >> 9u) & 3u;
     /* Endpoint writes may trigger arbitration, but must not bypass the
      * timed GPU request re-assertion interval after a partial service. */
-    if (channel == 2u && sync_mode == 1u &&
-        bus->dma->gpu_request_delay_cycles_remaining != 0u)
-        return true;
-    if (psx_dma_begin_channel(bus->dma) != selected) return true;
-
     control = bus->dma->channel[channel].chcr;
     sync_mode = (control >> 9u) & 3u;
     payload_before = psx_dma_data_words_transferred(bus->dma);
