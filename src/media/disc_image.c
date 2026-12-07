@@ -510,21 +510,19 @@ void psx_disc_unmount(PsxDiscImage *disc)
 
 static const PsxDiscTrack *find_track(const PsxDiscImage *disc, size_t lba)
 {
-    size_t source_sectors;
     if (!disc || !disc->mounted || disc->track_count == 0u ||
         disc->track_count > PSX_DISC_MAX_TRACKS ||
-        disc->source_sector_size == 0u ||
-        disc->source_size % disc->source_sector_size != 0u)
-        return NULL;
-    source_sectors = disc->source_size / disc->source_sector_size;
-    if (disc->first_sector >= source_sectors ||
-        disc->sector_count > source_sectors - disc->first_sector ||
+        disc->file_count == 0u || disc->file_count > PSX_DISC_MAX_FILES ||
         lba >= disc->sector_count)
         return NULL;
     for (unsigned i = 0u; i < disc->track_count; ++i) {
-        if (lba >= disc->tracks[i].start_lba &&
-            lba < disc->tracks[i].end_lba)
-            return &disc->tracks[i];
+        const PsxDiscTrack *track = &disc->tracks[i];
+        if (lba >= track->start_lba && lba < track->end_lba) {
+            if (track->file_index >= disc->file_count ||
+                disc->files[track->file_index].sector_size == 0u)
+                return NULL;
+            return track;
+        }
     }
     return NULL;
 }
