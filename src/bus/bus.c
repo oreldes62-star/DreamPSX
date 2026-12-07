@@ -291,6 +291,10 @@ static bool bus_try_dma(PsxBus *bus)
         uint32_t delayed_mask = 0u;
         const uint32_t spu_control = bus->dma->channel[4].chcr;
         const uint32_t gpu_control = bus->dma->channel[2].chcr;
+        /* Channels 0, 1 and 5 have no implemented endpoint in this build.
+         * Keep their requests queued, but do not let an unserviceable
+         * request occupy the arbitration winner ahead of a ready device. */
+        delayed_mask |= (1u << 0u) | (1u << 1u) | (1u << 5u);
         if (bus->dma->spu_request_delay_cycles_remaining != 0u &&
             (spu_control & (1u << 24u)) != 0u &&
             ((spu_control >> 9u) & 3u) == 1u)
