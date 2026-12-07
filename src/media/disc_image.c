@@ -376,37 +376,29 @@ bool psx_disc_get_track_position(const PsxDiscImage *disc, size_t lba,
 bool psx_disc_read_sector_info(const PsxDiscImage *disc, size_t lba,
                                uint8_t header[4], uint8_t subheader[4])
 {
-    size_t source_sector, offset;
     uint8_t sector[2352];
     const PsxDiscTrack *track = find_track(disc, lba);
-    if (!track || !header || (!disc->source && !disc->read_at) ||
-        disc->first_sector > SIZE_MAX - lba ||
-        (track->mode == PSX_DISC_MODE1_2048 &&
-         (disc->source_sector_size != 2048u ||
-          track->user_data_offset != 0u)) ||
+    const PsxDiscFile *file;
+    if (!track || !header || track->file_index >= disc->file_count)
+        return false;
+    file = &disc->files[track->file_index];
+    if ((track->mode == PSX_DISC_MODE1_2048 &&
+         (file->sector_size != 2048u || track->user_data_offset != 0u)) ||
         (track->mode == PSX_DISC_MODE1_2352 &&
-         (disc->source_sector_size != 2352u ||
-          track->user_data_offset != 16u)) ||
+         (file->sector_size != 2352u || track->user_data_offset != 16u)) ||
         (track->mode == PSX_DISC_MODE2_2352 &&
-         (disc->source_sector_size != 2352u ||
-          track->user_data_offset != 24u)) ||
+         (file->sector_size != 2352u || track->user_data_offset != 24u)) ||
         (track->mode != PSX_DISC_MODE1_2048 &&
          track->mode != PSX_DISC_MODE1_2352 &&
-         track->mode != PSX_DISC_MODE2_2352) ||
-        disc->source_size % disc->source_sector_size != 0u)
+         track->mode != PSX_DISC_MODE2_2352))
         return false;
-
-    source_sector = disc->first_sector + lba;
-    if (source_sector >= disc->source_size / disc->source_sector_size ||
-        source_sector > SIZE_MAX / disc->source_sector_size)
-        return false;
-    offset = source_sector * disc->source_sector_size;
 
     if (track->mode == PSX_DISC_MODE1_2048) {
         size_t absolute_frame;
         unsigned minute, second, frame;
-        if (source_sector > SIZE_MAX - 150u) return false;
-        absolute_frame = source_sector + 150u;
+        if (disc->first_sector > SIZE_MAX - lba ||
+            disc->first_sector + lba > SIZE_MAX - 150u) return false;
+        absolute_frame = disc->first_sector + lba + 150u;
         minute = (unsigned)(absolute_frame / (60u * 75u));
         second = (unsigned)((absolute_frame / 75u) % 60u);
         frame = (unsigned)(absolute_frame % 75u);
@@ -419,7 +411,7 @@ bool psx_disc_read_sector_info(const PsxDiscImage *disc, size_t lba,
         return true;
     }
 
-    if (!read_source(disc, offset, sector, 2352u) ||
+    if (!read_track_source(disc, track, lba, sector, 2352u) ||
         sector[0] != 0x00u || sector[11] != 0x00u ||
         sector[1] != 0xffu || sector[10] != 0xffu)
         return false;
@@ -444,33 +436,23 @@ bool psx_disc_read_sector(const PsxDiscImage *disc, size_t lba,
                           uint8_t destination[PSX_DISC_SECTOR_DATA_SIZE])
 {
     const PsxDiscTrack *track = find_track(disc, lba);
-    size_t source_sector, offset;
+    const PsxDiscFile *file;
     uint8_t sector[2352];
 
-    if (!track || !destination || (!disc->source && !disc->read_at) ||
-        (track->mode == PSX_DISC_AUDIO_2352) ||
-        (track->mode == PSX_DISC_MODE1_2048 &&
-         (disc->source_sector_size != 2048u ||
-          track->user_data_offset != 0u)) ||
+    if (!track || !destination || track->file_index >= disc->file_count ||
+        track->mode == PSX_DISC_AUDIO_2352)
+        return false;
+    file = &disc->files[track->file_index];
+    if ((track->mode == PSX_DISC_MODE1_2048 &&
+         (file->sector_size != 2048u || track->user_data_offset != 0u)) ||
         (track->mode == PSX_DISC_MODE1_2352 &&
-         (disc->source_sector_size != 2352u ||
-          track->user_data_offset != 16u)) ||
+         (file->sector_size != 2352u || track->user_data_offset != 16u)) ||
         (track->mode == PSX_DISC_MODE2_2352 &&
-         (disc->source_sector_size != 2352u ||
-          track->user_data_offset != 24u)) ||
+         (file->sector_size != 2352u || track->user_data_offset != 24u)) ||
         (track->mode != PSX_DISC_MODE1_2048 &&
          track->mode != PSX_DISC_MODE1_2352 &&
          track->mode != PSX_DISC_MODE2_2352) ||
-        disc->source_size % disc->source_sector_size != 0u ||
-        disc->first_sector > SIZE_MAX - lba)
-        return false;
-
-    source_sector = disc->first_sector + lba;
-    if (source_sector >= disc->source_size / disc->source_sector_size ||
-        source_sector > SIZE_MAX / disc->source_sector_size)
-        return false;
-    offset = source_sector * disc->source_sector_size;
-    if (!read_source(disc, offset, sector, disc->source_sector_size))
+        !read_track_source(disc, track, lba, sector, file->sector_size))
         return false;
     if (track->mode == PSX_DISC_MODE1_2048) {
         memcpy(destination, sector, PSX_DISC_SECTOR_DATA_SIZE);
