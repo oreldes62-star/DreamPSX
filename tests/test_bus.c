@@ -662,6 +662,7 @@ int main(void)
         PsxDmaTransferEvent event = {0};
         static uint8_t iso[PSX_CDROM_SECTOR_SIZE * 2u];
         uint32_t first = 0u, second = 0u;
+        uint64_t gpu_words_before = 0u;
 
         for (unsigned i = 0u; i < PSX_CDROM_SECTOR_SIZE; ++i) {
             iso[i] = (uint8_t)(i * 3u + 7u);
@@ -700,6 +701,22 @@ int main(void)
         assert(cdrom.data_count == 0u);
         assert((dma.dicr & (1u << 27u)) == 0u);
         assert((irq.source_level & (1u << 3u)) == 0u);
+
+        /* DMA3 is still armed but its FIFO is empty. A ready GPU manual
+         * request must use the bus instead of being blocked by DMA3. */
+        gpu_words_before = psx_dma_manual_words_transferred(&dma);
+        assert(psx_memory_write32(&memory, 0x1900u, 0xe1001234u));
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 11u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0x1900u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u, 1u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
+                               (1u << 24u) | (1u << 28u) | 1u));
+        assert(psx_dma_manual_words_transferred(&dma) == gpu_words_before + 1u);
+        assert(psx_dma_cdrom_words_transferred(&dma) == 512u);
+        assert((psx_dma_queued_mask(&dma) & (1u << 3u)) != 0u);
+        assert(!bus.cdrom_dma_in_progress);
 
         assert(psx_cdrom_advance_sector(&cdrom));
         assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
