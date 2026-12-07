@@ -222,6 +222,10 @@ static void test_machine_xa_resampler_machine_path(void)
         PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x0080u));
     assert(psx_spu_write16(&test.machine.spu,
         PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x0080u));
+    /* XA input is explicitly enabled for this audible-path regression. */
+    assert(psx_spu_write16(&test.machine.spu,
+        PSX_SPU_BASE_ADDR + PSX_SPU_CONTROL_OFFSET,
+        PSX_SPU_CD_AUDIO_ENABLE));
 
     test.machine.cdrom.xa_pcm_sample_rate = 18900u;
     test.machine.cdrom.xa_audio_clock_rate_hz = 18900u;
