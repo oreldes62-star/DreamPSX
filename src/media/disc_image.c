@@ -303,20 +303,20 @@ bool psx_disc_mount_cue_files(PsxDiscImage *disc, const char *cue_text,
     size_t first_index01 = 0u, logical_lba = 0u;
     int current_file = -1;
 
-    if (!disc) fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+    if (!disc) do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
     memset(disc, 0, sizeof(*disc));
     memset(parsed, 0, sizeof(parsed));
     memset(declared_files, 0, sizeof(declared_files));
     if (!cue_text || cue_size == 0u || !files || file_count == 0u ||
         file_count > PSX_DISC_MAX_FILES)
-        fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+        do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
 
     while (position < cue_size) {
         char line[PSX_DISC_CUE_LINE_MAX];
         size_t length = 0u;
         char *p, *command, *argument;
         while (position < cue_size && cue_text[position] != '\n') {
-            if (length + 1u >= sizeof(line)) fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+            if (length + 1u >= sizeof(line)) do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
             line[length++] = cue_text[position++];
         }
         if (position < cue_size) ++position;
@@ -336,22 +336,22 @@ bool psx_disc_mount_cue_files(PsxDiscImage *disc, const char *cue_text,
             char filename[PSX_DISC_CUE_LINE_MAX];
             char *end;
             size_t name_length, match = file_count;
-            if (*argument != '"') fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+            if (*argument != '"') do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
             end = strchr(argument + 1, '"');
-            if (!end || end == argument + 1) fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+            if (!end || end == argument + 1) do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
             name_length = (size_t)(end - (argument + 1));
-            if (name_length >= sizeof(filename)) fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+            if (name_length >= sizeof(filename)) do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
             memcpy(filename, argument + 1, name_length);
             filename[name_length] = '\0';
-            if (!equal_ci(skip_spaces(end + 1), "BINARY")) fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+            if (!equal_ci(skip_spaces(end + 1), "BINARY")) do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
             for (size_t i = 0u; i < file_count; ++i) {
                 if (files[i].name && equal_ci(files[i].name, filename)) {
-                    if (match != file_count) fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+                    if (match != file_count) do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
                     match = i;
                 }
             }
-            if (match == file_count || declared_files[match]) fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
-            if (declared_count >= PSX_DISC_MAX_FILES) fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+            if (match == file_count || declared_files[match]) do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
+            if (declared_count >= PSX_DISC_MAX_FILES) do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
             declared_files[match] = 1u;
             ++declared_count;
             current_file = (int)match;
@@ -363,11 +363,11 @@ bool psx_disc_mount_cue_files(PsxDiscImage *disc, const char *cue_text,
                 !parse_two_digits(&cursor, &number) ||
                 number != track_count + 1u ||
                 (*cursor != ' ' && *cursor != '\t'))
-                fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+                do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
             track = &parsed[track_count];
             if (!parse_track_mode(skip_spaces((char *)cursor), &track->mode,
                                   &track->sector_size, &track->data_offset))
-                fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+                do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
             track->number = (uint8_t)number;
             track->file_index = (uint8_t)current_file;
             ++track_count;
@@ -380,29 +380,29 @@ bool psx_disc_mount_cue_files(PsxDiscImage *disc, const char *cue_text,
                 !parse_two_digits(&cursor, &index_number) ||
                 (*cursor != ' ' && *cursor != '\t') ||
                 !parse_index_time(skip_spaces((char *)cursor), &frames))
-                fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+                do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
             track = &parsed[track_count - 1u];
             if (index_number == 0u) {
-                if (track->has_index00 || track->has_index01) fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+                if (track->has_index00 || track->has_index01) do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
                 track->index00 = frames;
                 track->has_index00 = true;
             } else if (index_number == 1u) {
                 if (track->has_index01 ||
                     (track->has_index00 && track->index00 > frames))
-                    fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+                    do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
                 track->index01 = frames;
                 track->has_index01 = true;
-            } else fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+            } else do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
         }
     }
 
     if (!track_count || !parsed[0].has_index01 ||
         declared_count != file_count)
-        fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+        do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
     for (size_t i = 0u; i < file_count; ++i) {
         if (!files[i].name || (!files[i].source && !files[i].read_at) ||
             files[i].source_size == 0u)
-            fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+            do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
     }
 
     /* A FILE may contain consecutive tracks, but may not reappear later:
@@ -413,20 +413,20 @@ bool psx_disc_mount_cue_files(PsxDiscImage *disc, const char *cue_text,
         size_t file_sectors;
         size_t group_end = i + 1u;
         size_t local_start;
-        if (!parsed[i].has_index01) fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+        if (!parsed[i].has_index01) do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
         if (i && parsed[i].file_index == parsed[i - 1u].file_index &&
             parsed[i].index01 <= parsed[i - 1u].index01)
-            fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+            do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
         if (i && parsed[i].file_index != parsed[i - 1u].file_index) {
             for (size_t j = 0u; j < i; ++j)
-                if (parsed[j].file_index == file_index) fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+                if (parsed[j].file_index == file_index) do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
         }
         if (files[file_index].source_size % sector_size != 0u)
-            fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+            do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
         file_sectors = files[file_index].source_size / sector_size;
         while (group_end < track_count &&
                parsed[group_end].file_index == file_index) {
-            if (parsed[group_end].sector_size != sector_size) fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+            if (parsed[group_end].sector_size != sector_size) do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
             ++group_end;
         }
         local_start = (i == 0u) ? parsed[i].index01 :
@@ -434,7 +434,7 @@ bool psx_disc_mount_cue_files(PsxDiscImage *disc, const char *cue_text,
         if (local_start >= file_sectors ||
             parsed[i].index01 >= file_sectors ||
             parsed[i].index01 < local_start)
-            fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+            do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
         if (i == 0u) first_index01 = parsed[i].index01;
 
         {
@@ -445,7 +445,7 @@ bool psx_disc_mount_cue_files(PsxDiscImage *disc, const char *cue_text,
             if (local_end <= local_start || local_end > file_sectors ||
                 parsed[i].index01 >= local_end ||
                 logical_lba > SIZE_MAX - (local_end - local_start))
-                fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+                do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
             disc->tracks[i].number = parsed[i].number;
             disc->tracks[i].file_index = (uint8_t)file_index;
             disc->tracks[i].source_start_sector = local_start;
@@ -473,7 +473,7 @@ bool psx_disc_mount_cue_files(PsxDiscImage *disc, const char *cue_text,
     for (size_t i = 0u; i < track_count; ++i) {
         PsxDiscFile *file = &disc->files[parsed[i].file_index];
         if (file->sector_size && file->sector_size != parsed[i].sector_size)
-            fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false;
+            do { fprintf(stderr, "CUE mount rejected at line %d\\n", __LINE__); return false; } while (0);
         file->sector_size = parsed[i].sector_size;
     }
     disc->source = files[parsed[0].file_index].source;
