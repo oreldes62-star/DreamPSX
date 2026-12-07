@@ -80,6 +80,9 @@ int main(void)
     assert(psx_disc_mount_cue(&disc, cue1, sizeof(cue1) - 1u,
                               raw, sizeof(raw)));
     assert(disc.first_sector == 1u && disc.sector_count == 3u);
+    assert(disc.file_count == 1u && disc.files[0].source == raw);
+    assert(disc.tracks[0].file_index == 0u &&
+           disc.tracks[0].source_start_sector == 1u);
     assert(psx_disc_read_sector(&disc, 0u, output));
     assert(output[0] == 0x20u && output[2047] == (uint8_t)(0x20u + 2047u));
     assert(!psx_disc_read_sector(&disc, 3u, output));
@@ -118,11 +121,15 @@ int main(void)
     assert(disc.track_count == 2u && disc.sector_count == 4u);
     assert(disc.tracks[0].number == 1u &&
            disc.tracks[0].start_lba == 0u &&
-           disc.tracks[0].end_lba == 2u);
+           disc.tracks[0].end_lba == 2u &&
+           disc.tracks[0].file_index == 0u &&
+           disc.tracks[0].source_start_sector == 0u);
     assert(disc.tracks[1].number == 2u &&
            disc.tracks[1].start_lba == 2u &&
            disc.tracks[1].index01_lba == 3u &&
-           disc.tracks[1].end_lba == 4u);
+           disc.tracks[1].end_lba == 4u &&
+           disc.tracks[1].file_index == 0u &&
+           disc.tracks[1].source_start_sector == 2u);
     assert(psx_disc_read_sector(&disc, 3u, output));
     assert(output[0] == 0x40u);
     {
