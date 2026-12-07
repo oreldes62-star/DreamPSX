@@ -314,21 +314,21 @@ bool psx_disc_mount_cue_files(PsxDiscImage *disc, const char *cue_text,
         char line[PSX_DISC_CUE_LINE_MAX];
         size_t length = 0u;
         char *p, *command, *argument;
-        while (position < cue_size && cue_text[position] != '\\n') {
+        while (position < cue_size && cue_text[position] != '\n') {
             if (length + 1u >= sizeof(line)) return false;
             line[length++] = cue_text[position++];
         }
         if (position < cue_size) ++position;
-        while (length && (line[length - 1u] == '\\r' ||
+        while (length && (line[length - 1u] == '\r' ||
                           line[length - 1u] == ' ' ||
-                          line[length - 1u] == '\\t'))
+                          line[length - 1u] == '\t'))
             --length;
-        line[length] = '\\0';
+        line[length] = '\0';
         p = skip_spaces(line);
         if (!*p || *p == ';') continue;
         command = p;
-        while (*p && *p != ' ' && *p != '\\t') ++p;
-        if (*p) *p++ = '\\0';
+        while (*p && *p != ' ' && *p != '\t') ++p;
+        if (*p) *p++ = '\0';
         argument = skip_spaces(p);
 
         if (equal_ci(command, "FILE")) {
@@ -341,7 +341,7 @@ bool psx_disc_mount_cue_files(PsxDiscImage *disc, const char *cue_text,
             name_length = (size_t)(end - (argument + 1));
             if (name_length >= sizeof(filename)) return false;
             memcpy(filename, argument + 1, name_length);
-            filename[name_length] = '\\0';
+            filename[name_length] = '\0';
             if (!equal_ci(skip_spaces(end + 1), "BINARY")) return false;
             for (size_t i = 0u; i < file_count; ++i) {
                 if (files[i].name && equal_ci(files[i].name, filename)) {
@@ -361,7 +361,7 @@ bool psx_disc_mount_cue_files(PsxDiscImage *disc, const char *cue_text,
             if (current_file < 0 || track_count >= PSX_DISC_MAX_TRACKS ||
                 !parse_two_digits(&cursor, &number) ||
                 number != track_count + 1u ||
-                (*cursor != ' ' && *cursor != '\\t'))
+                (*cursor != ' ' && *cursor != '\t'))
                 return false;
             track = &parsed[track_count];
             if (!parse_track_mode(skip_spaces((char *)cursor), &track->mode,
@@ -377,7 +377,7 @@ bool psx_disc_mount_cue_files(PsxDiscImage *disc, const char *cue_text,
             size_t frames;
             if (!track_count ||
                 !parse_two_digits(&cursor, &index_number) ||
-                (*cursor != ' ' && *cursor != '\\t') ||
+                (*cursor != ' ' && *cursor != '\t') ||
                 !parse_index_time(skip_spaces((char *)cursor), &frames))
                 return false;
             track = &parsed[track_count - 1u];
