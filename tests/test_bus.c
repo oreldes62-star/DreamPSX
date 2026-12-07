@@ -1415,6 +1415,7 @@ int main(void)
         size_t serviced = 0u;
         uint32_t value = 0u;
         uint64_t request_words_before_gpu = 0u;
+        uint64_t data_words_before_gpu = 0u;
 
         assert(psx_dma_init(&dma));
         psx_bus_attach_dma(&bus, &dma);
@@ -1441,6 +1442,7 @@ int main(void)
         assert((dma.dicr & (1u << 28u)) == 0u);
         assert(psx_spu_fifo_count(&spu) == PSX_SPU_FIFO_CAPACITY);
         request_words_before_gpu = psx_dma_request_words_transferred(&dma);
+        data_words_before_gpu = psx_dma_data_words_transferred(&dma);
 
         /* A delayed SPU request must not monopolize arbitration: a ready
          * GPU request can use the bus while SPU DREQ is in its retry gap. */
@@ -1475,12 +1477,12 @@ int main(void)
         assert(spu.transfer_address == 0x840u);
         assert(psx_bus_advance_dma_cycles(
             &bus, PSX_DMA_SPU_REQUEST_RETRY_CYCLES - 1u));
-        assert(psx_dma_data_words_transferred(&dma) == 16u);
+        assert(psx_dma_data_words_transferred(&dma) == data_words_before_gpu + 1u);
         assert(dma.spu_request_delay_cycles_remaining == 1u);
         assert(dma.channel[4].madr == 0x1840u);
 
         assert(psx_bus_advance_dma_cycles(&bus, 1u));
-        assert(psx_dma_data_words_transferred(&dma) == 32u);
+        assert(psx_dma_data_words_transferred(&dma) == data_words_before_gpu + 16u);
         assert(dma.spu_request_delay_cycles_remaining == 0u);
         assert(dma.channel[4].madr == 0x1880u);
         assert((dma.channel[4].chcr & (1u << 24u)) == 0u);
