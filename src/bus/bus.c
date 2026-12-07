@@ -303,6 +303,15 @@ static bool bus_try_dma(PsxBus *bus)
         selected = psx_dma_select_channel(bus->dma,
                                           psx_dma_queued_mask(bus->dma));
         if (selected >= 0) {
+            /* Preserve the existing endpoint support and empty-CD FIFO
+             * guards before changing the controller's active-channel state. */
+            if ((selected != 2 && selected != 3 &&
+                 selected != 4 && selected != 6) ||
+                (selected == 3 &&
+                 (!bus->cdrom || bus->cdrom->data_count < 4u))) {
+                bus->dma->queued_mask |= delayed_mask;
+                return true;
+            }
             const int claimed = psx_dma_begin_channel(bus->dma);
             bus->dma->queued_mask |= delayed_mask;
             if (claimed != selected) return true;
