@@ -264,6 +264,50 @@ int main(void)
         assert(output[0] == 0u);
         psx_disc_unmount(&disc);
     }
+
+    /* Multi-file layout also routes XA Form 2 and raw CDDA reads to their
+       own physical sources, not just ordinary 2048-byte data sectors. */
+    {
+        static uint8_t first_iso[2048u];
+        static uint8_t xa_file[2352u];
+        static uint8_t audio_file[2352u];
+        static const char cue[] =
+            "FILE \"data.iso\" BINARY\\n"
+            "TRACK 01 MODE1/2048\\n"
+            "INDEX 01 00:00:00\\n"
+            "FILE \"xa.bin\" BINARY\\n"
+            "TRACK 02 MODE2/2352\\n"
+            "INDEX 01 00:00:00\\n"
+            "FILE \"audio.bin\" BINARY\\n"
+            "TRACK 03 AUDIO\\n"
+            "INDEX 01 00:00:00\\n";
+        const PsxDiscFileSource sources[] = {
+            {"data.iso", first_iso, sizeof(first_iso), NULL, NULL},
+            {"xa.bin", xa_file, sizeof(xa_file), NULL, NULL},
+            {"audio.bin", audio_file, sizeof(audio_file), NULL, NULL}
+        };
+        uint8_t form2[PSX_DISC_SECTOR_FORM2_DATA_SIZE];
+        uint8_t audio[2352u];
+        PsxDiscXaSubheader info;
+
+        memset(first_iso, 0x31, sizeof(first_iso));
+        make_raw(xa_file, 2u, 0x72u);
+        xa_file[18] = 0x20u; /* XA Form 2 */
+        memcpy(xa_file + 20u, xa_file + 16u, 4u);
+        memset(audio_file, 0x9cu, sizeof(audio_file));
+
+        assert(psx_disc_mount_cue_files(&disc, cue, sizeof(cue) - 1u,
+                                        sources, 3u));
+        assert(disc.track_count == 3u && disc.file_count == 3u);
+        assert(psx_disc_read_sector(&disc, 0u, output));
+        assert(output[0] == 0x31u);
+        assert(psx_disc_read_sector_form2_ex(&disc, 1u, form2, &info));
+        assert(info.submode == 0x20u && form2[0] == 0x72u);
+        assert(psx_disc_read_audio_sector(&disc, 2u, audio));
+        assert(audio[0] == 0x9cu && audio[2351] == 0x9cu);
+        psx_disc_unmount(&disc);
+    }
+
     puts("disc image tests passed");
     return 0;
 }
