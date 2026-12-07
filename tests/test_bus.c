@@ -244,6 +244,33 @@ int main(void)
         psx_bus_attach_dma(&bus, NULL);
     }
 
+    /* Channel 6 OTC is dispatched through the shared bus arbiter. */
+    {
+        PsxDmaController dma = {0};
+        uint32_t node = 0u;
+
+        assert(psx_dma_init(&dma));
+        psx_bus_attach_dma(&bus, &dma);
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 27u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x60u, 0x1200u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x64u, 3u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x68u,
+                               0x11000002u));
+        assert(psx_bus_read32(&bus, 0x1200u, &node));
+        assert(node == 0x11fcu);
+        assert(psx_bus_read32(&bus, 0x11fcu, &node));
+        assert(node == 0x11f8u);
+        assert(psx_bus_read32(&bus, 0x11f8u, &node));
+        assert(node == 0x00ffffffu);
+        assert(dma.channel[6].madr == 0x11f4u);
+        assert((dma.channel[6].bcr & 0xffffu) == 0u);
+        assert((dma.channel[6].chcr & (1u << 24u)) == 0u);
+        assert((dma.dicr & (1u << 30u)) != 0u);
+        assert(psx_dma_data_words_transferred(&dma) == 3u);
+        psx_bus_attach_dma(&bus, NULL);
+    }
+
     /* GPU DMA2 manual mode: RAM command packet -> GP0 -> VRAM, with
      * completion reported through DICR and the shared DMA IRQ source. */
     {
