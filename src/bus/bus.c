@@ -299,6 +299,11 @@ static bool bus_try_dma(PsxBus *bus)
             (gpu_control & (1u << 24u)) != 0u &&
             ((gpu_control >> 9u) & 3u) == 1u)
             delayed_mask |= 1u << 2u;
+        /* An armed DMA3 with an empty CD-ROM FIFO is pending, not ready.
+         * Keep it queued but let other ready channels use the bus meanwhile. */
+        if ((!bus->cdrom || bus->cdrom->data_count < 4u) &&
+            (bus->dma->channel[3].chcr & (1u << 24u)) != 0u)
+            delayed_mask |= 1u << 3u;
         bus->dma->queued_mask &= ~delayed_mask;
         selected = psx_dma_select_channel(bus->dma,
                                           psx_dma_queued_mask(bus->dma));
