@@ -414,6 +414,12 @@ int main(void)
             cdda_image[byte + 2u] = 0x00u;
             cdda_image[byte + 3u] = 0xf0u; /* -4096, little-endian */
         }
+        /* Discard the first sector queued by the pause/resume timing test.
+         * The next assertions must observe only the remounted track. */
+        assert(psx_machine_read_audio(
+            &machine, second_sector_output,
+            PSX_CDROM_CDDA_SECTOR_FRAMES) ==
+               PSX_CDROM_CDDA_SECTOR_FRAMES);
         /* Remount at INDEX 01 of sector 1 to test its real PCM payload. */
         assert(psx_cdrom_mount_cue(&machine.cdrom,
                                    cdda_second_sector_cue,
