@@ -322,9 +322,9 @@ int main(void)
                        PSX_AUDIO_CHANNEL_COUNT];
         size_t queued = 0u;
         assert(psx_spu_write16(&machine.spu,
-            PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x7fffu));
+            PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
         assert(psx_spu_write16(&machine.spu,
-            PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x7fffu));
+            PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
         assert(psx_spu_write16(&machine.spu,
             PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x7fffu));
         assert(psx_spu_write16(&machine.spu,
