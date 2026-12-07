@@ -746,6 +746,13 @@ int main(void)
         assert(event.payload_words == 1024u);
         assert(event.completed);
         assert((dma.dicr & (1u << 27u)) != 0u);
+        /* Retire the one-word GPU packet used to verify arbitration so
+         * later bus tests start with an empty GP0 FIFO. */
+        {
+            size_t serviced = 0u;
+            assert(psx_gpu_gp0_service(&gpu, 16u, &serviced));
+            assert(serviced == 1u);
+        }
         psx_cdrom_unmount(&cdrom);
         psx_bus_attach_cdrom(&bus, NULL);
         psx_bus_attach_dma(&bus, NULL);
