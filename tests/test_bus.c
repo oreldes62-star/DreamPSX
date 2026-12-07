@@ -1443,13 +1443,17 @@ int main(void)
         /* A delayed SPU request must not monopolize arbitration: a ready
          * GPU request can use the bus while SPU DREQ is in its retry gap. */
         assert(psx_memory_write32(&memory, 0x1900u, 0x00001234u));
-        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        /* Queue GPU DMA while its endpoint direction is disabled, then
+         * enable RAM-to-GP0 so the normal endpoint wake-up path arbitrates. */
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000000u));
         assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
                                dma.dpcr | (1u << 11u)));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0x1900u));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u, 1u));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
                                (1u << 24u) | (1u << 9u) | 1u));
+        assert((psx_dma_queued_mask(&dma) & (1u << 2u)) != 0u);
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
         assert(psx_dma_request_words_transferred(&dma) == 1u);
         assert(dma.spu_request_delay_cycles_remaining ==
                PSX_DMA_SPU_REQUEST_RETRY_CYCLES);
