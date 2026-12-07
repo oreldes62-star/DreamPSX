@@ -219,7 +219,7 @@ static void test_machine_xa_resampler_machine_path(void)
     assert(psx_spu_write16(&test.machine.spu,
         PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
     assert(psx_spu_write16(&test.machine.spu,
-        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x0080u));
+        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x7fffu));
     assert(psx_spu_write16(&test.machine.spu,
         PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x7fffu));
     assert(psx_spu_write16(&test.machine.spu,
@@ -264,9 +264,9 @@ static void test_machine_xa_underrun_recovery(void)
     assert(psx_spu_write16(&test.machine.spu,
         PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
     assert(psx_spu_write16(&test.machine.spu,
-        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x0080u));
+        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x7fffu));
     assert(psx_spu_write16(&test.machine.spu,
-        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x0080u));
+        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x7fffu));
 
     test.machine.cdrom.xa_pcm_sample_rate = 18900u;
     test.machine.cdrom.xa_audio_clock_rate_hz = 18900u;
@@ -307,9 +307,9 @@ static void test_machine_xa_final_sample_rate(void)
 
     test_machine_create(&test);
     assert(psx_spu_write16(&test.machine.spu,
-        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x0080u));
+        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x7fffu));
     assert(psx_spu_write16(&test.machine.spu,
-        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x0080u));
+        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x7fffu));
     test.machine.cdrom.xa_pcm_sample_rate = 18900u;
     test.machine.cdrom.xa_audio_clock_rate_hz = 18900u;
     test.machine.cdrom.xa_pcm_count = 2u;
@@ -340,9 +340,9 @@ static void test_machine_xa_sample_rate_transition(void)
     assert(psx_spu_write16(&test.machine.spu,
         PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
     assert(psx_spu_write16(&test.machine.spu,
-        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x0080u));
+        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x7fffu));
     assert(psx_spu_write16(&test.machine.spu,
-        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x0080u));
+        PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x7fffu));
 
     /* Consume an 18.9 kHz pair until the resampler requests another source
      * frame. The next sector then changes to 37.8 kHz. */
