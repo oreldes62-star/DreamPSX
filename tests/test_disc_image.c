@@ -308,6 +308,43 @@ int main(void)
         psx_disc_unmount(&disc);
     }
 
+
+    /* Reject ambiguous or incomplete multi-file CUE source declarations. */
+    {
+        static uint8_t source_data[2048u];
+        static const char unknown_file_cue[] =
+            "FILE \"missing.bin\" BINARY\\n"
+            "TRACK 01 MODE1/2048\\n"
+            "INDEX 01 00:00:00\\n";
+        static const char duplicate_file_cue[] =
+            "FILE \"source.bin\" BINARY\\n"
+            "TRACK 01 MODE1/2048\\n"
+            "INDEX 01 00:00:00\\n"
+            "FILE \"source.bin\" BINARY\\n"
+            "TRACK 02 MODE1/2048\\n"
+            "INDEX 01 00:00:00\\n";
+        static const char undeclared_file_cue[] =
+            "FILE \"source.bin\" BINARY\\n"
+            "TRACK 01 MODE1/2048\\n"
+            "INDEX 01 00:00:00\\n";
+        const PsxDiscFileSource source = {
+            "source.bin", source_data, sizeof(source_data), NULL, NULL
+        };
+
+        assert(!psx_disc_mount_cue_files(
+            &disc, unknown_file_cue, sizeof(unknown_file_cue) - 1u,
+            &source, 1u));
+        assert(!disc.mounted);
+        assert(!psx_disc_mount_cue_files(
+            &disc, duplicate_file_cue, sizeof(duplicate_file_cue) - 1u,
+            &source, 1u));
+        assert(!disc.mounted);
+        assert(!psx_disc_mount_cue_files(
+            &disc, undeclared_file_cue, sizeof(undeclared_file_cue) - 1u,
+            &source, 2u));
+        assert(!disc.mounted);
+    }
+
     puts("disc image tests passed");
     return 0;
 }
