@@ -860,14 +860,31 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
 
     (void)psx_spu_noise_tick(spu, &noise_sample);
     if (spu->cd_audio_pending) {
-        const uint8_t vl = (uint8_t)load_le16(&spu->registers[PSX_SPU_CD_VOLUME_LEFT_OFFSET]);
-        const uint8_t vr = (uint8_t)load_le16(&spu->registers[PSX_SPU_CD_VOLUME_RIGHT_OFFSET]);
-        mix_left += ((int32_t)spu->cd_audio_left * vl) / 0x80;
-        mix_right += ((int32_t)spu->cd_audio_right * vr) / 0x80;
+        /* CD input has its own enable and reverb-send bits in SPUCNT.
+         * AVOLL/AVOLR are signed Q15 values, not 7-bit unsigned gains. */
+        if ((spu->control & PSX_SPU_CD_AUDIO_ENABLE) != 0u) {
+            const int16_t volume_left = (int16_t)load_le16(
+                &spu->registers[PSX_SPU_CD_VOLUME_LEFT_OFFSET]);
+            const int16_t volume_right = (int16_t)load_le16(
+                &spu->registers[PSX_SPU_CD_VOLUME_RIGHT_OFFSET]);
+            const int32_t cd_left = (int32_t)(
+                ((int64_t)spu->cd_audio_left * volume_left) / 32768);
+            const int32_t cd_right = (int32_t)(
+                ((int64_t)spu->cd_audio_right * volume_right) / 32768);
+
+            mix_left += cd_left;
+            mix_right += cd_right;
+            if ((spu->control & PSX_SPU_CD_AUDIO_REVERB_ENABLE) != 0u) {
+                reverb_input_left += cd_left;
+                reverb_input_right += cd_right;
+            }
+            if (volume_left != 0 || volume_right != 0) produced = true;
+        }
+        /* The CD input sample is consumed on every SPU output tick even
+         * when disabled, preventing stale samples from replaying later. */
         spu->cd_audio_left = 0;
         spu->cd_audio_right = 0;
         spu->cd_audio_pending = false;
-        if (vl != 0u || vr != 0u) produced = true;
     }
     for (unsigned i = 0u; i < PSX_SPU_VOICE_COUNT; ++i) {
         PsxSpuVoice *voice = &spu->voices[i];
