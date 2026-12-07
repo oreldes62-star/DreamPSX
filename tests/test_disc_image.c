@@ -320,12 +320,12 @@ int main(void)
                                            &index_number, &relative,
                                            &absolute));
         assert(track_number == 2u && index_number == 0u &&
-               relative == 0u && absolute == 1u);
+               relative == 2u && absolute == 151u);
         assert(psx_disc_get_track_position(&disc, 3u, &track_number,
                                            &index_number, &relative,
                                            &absolute));
         assert(track_number == 2u && index_number == 1u &&
-               relative == 0u && absolute == 3u);
+               relative == 0u && absolute == 153u);
         psx_disc_unmount(&disc);
     }
 
