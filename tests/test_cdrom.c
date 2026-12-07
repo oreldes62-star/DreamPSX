@@ -1031,6 +1031,36 @@ int main(void)
         assert(!loc_cdrom.current_disc_lba_valid);
     }
 
+
+    /* The CD-ROM controller accepts a CUE whose data tracks are backed by
+       independent files with different sector sizes. */
+    {
+        PsxCdrom multi_cdrom;
+        static uint8_t first_file[2u * 2352u];
+        static uint8_t second_file[2u * 2048u];
+        static const char multi_cue[] =
+            "FILE \"track1.bin\" BINARY\\n"
+            "TRACK 01 MODE1/2352\\n"
+            "INDEX 01 00:00:00\\n"
+            "FILE \"track2.iso\" BINARY\\n"
+            "TRACK 02 MODE1/2048\\n"
+            "INDEX 01 00:00:00\\n";
+        const PsxDiscFileSource sources[] = {
+            {"track1.bin", first_file, sizeof(first_file), NULL, NULL},
+            {"track2.iso", second_file, sizeof(second_file), NULL, NULL}
+        };
+        uint8_t sector[PSX_DISC_SECTOR_DATA_SIZE];
+        memset(second_file, 0x7du, sizeof(second_file));
+        assert(psx_cdrom_init(&multi_cdrom));
+        assert(psx_cdrom_mount_cue_files(&multi_cdrom, multi_cue,
+                                         sizeof(multi_cue) - 1u,
+                                         sources, 2u));
+        assert(multi_cdrom.disc.track_count == 2u);
+        assert(psx_disc_read_sector(&multi_cdrom.disc, 2u, sector));
+        assert(sector[0] == 0x7du && sector[2047] == 0x7du);
+        psx_cdrom_unmount(&multi_cdrom);
+    }
+
     test_xa_clock_chunking_across_rate_boundary();
 
     puts("cdrom tests passed");
