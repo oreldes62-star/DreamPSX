@@ -215,6 +215,12 @@ int main(void)
         assert((psx_dma_queued_mask(&dma) & (1u << 0u)) != 0u);
         assert((dma.channel[0].chcr & (1u << 24u)) != 0u);
         assert((dma.channel[2].chcr & (1u << 24u)) == 0u);
+        /* Consume the probe word so the following GPU fixture starts clean. */
+        {
+            size_t serviced = 0u;
+            assert(psx_gpu_gp0_service(&gpu, 16u, &serviced));
+            assert(serviced == 1u);
+        }
         /* Restore the GPU endpoint direction expected by the next fixture. */
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000000u));
         psx_bus_attach_dma(&bus, NULL);
