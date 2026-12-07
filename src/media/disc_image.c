@@ -500,6 +500,7 @@ static const PsxDiscTrack *find_track(const PsxDiscImage *disc, size_t lba)
     if (!disc || !disc->mounted || disc->track_count == 0u ||
         disc->track_count > PSX_DISC_MAX_TRACKS ||
         disc->file_count == 0u || disc->file_count > PSX_DISC_MAX_FILES ||
+        disc->tracks[disc->track_count - 1u].end_lba != disc->sector_count ||
         lba >= disc->sector_count)
         return NULL;
     for (unsigned i = 0u; i < disc->track_count; ++i) {
