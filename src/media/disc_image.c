@@ -217,6 +217,8 @@ static bool mount_cue_common(PsxDiscImage *disc, const char *cue_text,
             track_program < track_start || track_program >= track_end)
             return false;
         disc->tracks[i].number = current->number;
+        disc->tracks[i].file_index = 0u;
+        disc->tracks[i].source_start_sector = track_start;
         disc->tracks[i].start_lba = track_start - first_index01;
         disc->tracks[i].index01_lba = track_program - first_index01;
         disc->tracks[i].end_lba = track_end - first_index01;
@@ -229,6 +231,12 @@ static bool mount_cue_common(PsxDiscImage *disc, const char *cue_text,
 
     disc->source = bin_data;
     disc->source_size = bin_size;
+    disc->file_count = 1u;
+    disc->files[0].source = bin_data;
+    disc->files[0].source_size = bin_size;
+    disc->files[0].read_at = read_at;
+    disc->files[0].read_context = read_context;
+    disc->files[0].sector_size = common_sector_size;
     disc->first_sector = first_index01;
     disc->sector_count = total_sectors - first_index01;
     disc->source_sector_size = common_sector_size;
