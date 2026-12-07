@@ -188,6 +188,36 @@ int main(void)
         psx_bus_attach_dma(&bus, NULL);
     }
 
+    /* Unimplemented DMA endpoints remain queued without blocking a
+     * lower-priority GPU channel that can actually service the bus. */
+    {
+        PsxDmaController dma = {0};
+        const uint64_t before = 0u;
+
+        assert(psx_dma_init(&dma));
+        psx_bus_attach_dma(&bus, &dma);
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        assert(psx_memory_write32(&memory, 0x380u, 0xe1001234u));
+        /* Channel 0 has priority 0; GPU channel 2 has priority 1. */
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               0x8u | (1u << 8u) | (1u << 11u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x00u, 0x380u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x04u, 1u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x08u,
+                               (1u << 24u) | (1u << 28u)));
+        assert((psx_dma_queued_mask(&dma) & (1u << 0u)) != 0u);
+        assert(psx_dma_manual_words_transferred(&dma) == before);
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0x380u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u, 1u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
+                               (1u << 24u) | (1u << 28u) | 1u));
+        assert(psx_dma_manual_words_transferred(&dma) == before + 1u);
+        assert((psx_dma_queued_mask(&dma) & (1u << 0u)) != 0u);
+        assert((dma.channel[0].chcr & (1u << 24u)) != 0u);
+        assert((dma.channel[2].chcr & (1u << 24u)) == 0u);
+        psx_bus_attach_dma(&bus, NULL);
+    }
+
     /* GPU DMA2 manual mode: RAM command packet -> GP0 -> VRAM, with
      * completion reported through DICR and the shared DMA IRQ source. */
     {
