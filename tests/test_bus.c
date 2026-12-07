@@ -1440,6 +1440,22 @@ int main(void)
         assert((dma.dicr & (1u << 28u)) == 0u);
         assert(psx_spu_fifo_count(&spu) == PSX_SPU_FIFO_CAPACITY);
 
+        /* A delayed SPU request must not monopolize arbitration: a ready
+         * GPU request can use the bus while SPU DREQ is in its retry gap. */
+        assert(psx_memory_write32(&memory, 0x1900u, 0x00001234u));
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 11u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0x1900u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u, 1u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
+                               (1u << 24u) | (1u << 9u) | 1u));
+        assert(psx_dma_request_words_transferred(&dma) == 1u);
+        assert(dma.spu_request_delay_cycles_remaining ==
+               PSX_DMA_SPU_REQUEST_RETRY_CYCLES);
+        assert(dma.channel[4].madr == 0x1840u);
+        assert((dma.channel[2].chcr & (1u << 24u)) == 0u);
+
         /* The endpoint must consume the first FIFO block before it can
          * accept the next one; elapsed time alone cannot replay samples. */
         assert(psx_spu_fifo_service_block(&spu, &serviced));
