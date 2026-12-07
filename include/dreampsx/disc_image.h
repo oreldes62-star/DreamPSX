@@ -55,6 +55,14 @@ typedef struct {
 } PsxDiscFile;
 
 typedef struct {
+    const char *name;
+    const uint8_t *source;
+    size_t source_size;
+    PsxDiscReadAt read_at;
+    void *read_context;
+} PsxDiscFileSource;
+
+typedef struct {
     const uint8_t *source;
     size_t source_size;
     size_t first_sector;
@@ -83,6 +91,12 @@ bool psx_disc_mount_cue(PsxDiscImage *disc, const char *cue_text,
 bool psx_disc_mount_cue_reader(PsxDiscImage *disc, const char *cue_text,
                                size_t cue_size, size_t source_size,
                                PsxDiscReadAt read_at, void *read_context);
+/* Mounts a CUE sheet whose FILE entries are resolved against caller-provided
+ * sources. Each source may use memory or a random-access callback. */
+bool psx_disc_mount_cue_files(PsxDiscImage *disc, const char *cue_text,
+                              size_t cue_size,
+                              const PsxDiscFileSource *files,
+                              size_t file_count);
 void psx_disc_unmount(PsxDiscImage *disc);
 /* Returns CUE track/index and relative/absolute frame positions for an LBA
  * measured from the first track's INDEX 01. */
