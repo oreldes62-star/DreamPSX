@@ -1063,6 +1063,16 @@ int main(void)
         assert(psx_disc_read_sector(&multi_cdrom.disc, 2u, sector));
         assert(sector[0] == 0x7du && sector[2047] == 0x7du);
         assert(second_reader.reads == 1u);
+
+        /* Mounting a copied disc must validate every FILE source, not only
+           the compatibility alias for the first source. */
+        {
+            PsxDiscImage invalid_disc = multi_cdrom.disc;
+            invalid_disc.files[1].read_at = NULL;
+            invalid_disc.files[1].read_context = NULL;
+            assert(!psx_cdrom_mount_disc(&multi_cdrom, &invalid_disc));
+            assert(multi_cdrom.disc.mounted);
+        }
         psx_cdrom_unmount(&multi_cdrom);
     }
 
