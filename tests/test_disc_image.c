@@ -242,7 +242,7 @@ int main(void)
             "TRACK 02 MODE1/2048\\n"
             "INDEX 01 00:00:00\\n";
         const PsxDiscFileSource sources[] = {
-            {"first.bin", raw, 2u * 2352u, NULL, NULL},
+            {"first.bin", second_raw, sizeof(second_raw), NULL, NULL},
             {"second.iso", second_plain, sizeof(second_plain), NULL, NULL}
         };
         make_raw(second_raw, 1u, 0x61u);
@@ -258,7 +258,7 @@ int main(void)
                disc.tracks[1].source_start_sector == 0u &&
                disc.tracks[1].start_lba == 2u);
         assert(psx_disc_read_sector(&disc, 0u, output));
-        assert(output[0] == 0x10u);
+        assert(output[0] == 0x61u);
         assert(psx_disc_read_sector(&disc, 2u, output));
         assert(output[0] == 0u);
         psx_disc_unmount(&disc);
