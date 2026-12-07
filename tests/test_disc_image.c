@@ -282,6 +282,53 @@ int main(void)
         psx_disc_unmount(&disc);
     }
 
+    /* INDEX 00 pregap on a track in a new FILE remains part of the
+       logical disc timeline, while INDEX 01 marks the playable program. */
+    {
+        static uint8_t first_file[2352u];
+        static uint8_t second_file[3u * 2352u];
+        static const char pregap_cue[] =
+            "FILE \"first.bin\" BINARY\n"
+            "TRACK 01 MODE1/2352\n"
+            "INDEX 01 00:00:00\n"
+            "FILE \"second.bin\" BINARY\n"
+            "TRACK 02 MODE1/2352\n"
+            "INDEX 00 00:00:00\n"
+            "INDEX 01 00:00:02\n";
+        const PsxDiscFileSource sources[] = {
+            {"first.bin", first_file, sizeof(first_file), NULL, NULL},
+            {"second.bin", second_file, sizeof(second_file), NULL, NULL}
+        };
+        uint8_t track_number = 0u, index_number = 0xffu;
+        size_t relative = 0u, absolute = 0u;
+
+        make_raw(first_file, 1u, 0x21u);
+        make_raw(second_file, 1u, 0x31u);
+        make_raw(second_file + 2352u, 1u, 0x32u);
+        make_raw(second_file + 4704u, 1u, 0x33u);
+        assert(psx_disc_mount_cue_files(&disc, pregap_cue,
+                                        sizeof(pregap_cue) - 1u,
+                                        sources, 2u));
+        assert(disc.sector_count == 4u);
+        assert(disc.tracks[1].start_lba == 1u &&
+               disc.tracks[1].index01_lba == 3u);
+        assert(psx_disc_read_sector(&disc, 1u, output));
+        assert(output[0] == 0x31u);
+        assert(psx_disc_read_sector(&disc, 3u, output));
+        assert(output[0] == 0x33u);
+        assert(psx_disc_get_track_position(&disc, 1u, &track_number,
+                                           &index_number, &relative,
+                                           &absolute));
+        assert(track_number == 2u && index_number == 0u &&
+               relative == 0u && absolute == 1u);
+        assert(psx_disc_get_track_position(&disc, 3u, &track_number,
+                                           &index_number, &relative,
+                                           &absolute));
+        assert(track_number == 2u && index_number == 1u &&
+               relative == 0u && absolute == 3u);
+        psx_disc_unmount(&disc);
+    }
+
     /* Multi-file layout also routes XA Form 2 and raw CDDA reads to their
        own physical sources, not just ordinary 2048-byte data sectors. */
     {
