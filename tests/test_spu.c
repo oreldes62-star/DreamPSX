@@ -1593,7 +1593,8 @@ int main(void)
             PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x4000u));
         assert(psx_spu_write16(&spu, PSX_SPU_BASE_ADDR +
             PSX_SPU_CONTROL_OFFSET,
-            PSX_SPU_CD_AUDIO_ENABLE | PSX_SPU_CD_AUDIO_REVERB_ENABLE));
+            PSX_SPU_CD_AUDIO_ENABLE | PSX_SPU_CD_AUDIO_REVERB_ENABLE |
+            PSX_SPU_REVERB_MASTER_ENABLE));
         assert(psx_spu_push_cd_audio_sample(&spu, 10000, 8000));
         assert(psx_spu_mix_sample(&spu, &l, &r));
         assert(spu.reverb_input_history_left[0] != 0);
