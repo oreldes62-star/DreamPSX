@@ -257,8 +257,11 @@ void psx_dma_record_transfer_event(PsxDmaController *dma, unsigned channel,
     dma->last_transfer.channel = (uint8_t)channel;
     dma->last_transfer.sync_mode = (uint8_t)((control >> 9u) & 3u);
     dma->last_transfer.ram_to_device = (control & 1u) != 0u;
-    dma->last_transfer.payload_words =
-        dma->data_words_transferred - payload_before;
+    /* DMA3's public transfer event is channel-local: other DMA channels
+     * may legitimately use the bus while CD-ROM waits for its next sector. */
+    dma->last_transfer.payload_words = channel == 3u
+        ? dma->cdrom_words_transferred - payload_before
+        : dma->data_words_transferred - payload_before;
     dma->last_transfer.packet_headers =
         dma->linked_list_headers_read - headers_before;
     dma->last_transfer.completed = completed;
