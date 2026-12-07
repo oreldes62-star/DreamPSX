@@ -272,15 +272,15 @@ int main(void)
         static uint8_t xa_file[2352u];
         static uint8_t audio_file[2352u];
         static const char cue[] =
-            "FILE \"data.iso\" BINARY\\n"
-            "TRACK 01 MODE1/2048\\n"
-            "INDEX 01 00:00:00\\n"
-            "FILE \"xa.bin\" BINARY\\n"
-            "TRACK 02 MODE2/2352\\n"
-            "INDEX 01 00:00:00\\n"
-            "FILE \"audio.bin\" BINARY\\n"
-            "TRACK 03 AUDIO\\n"
-            "INDEX 01 00:00:00\\n";
+            "FILE \"data.iso\" BINARY\n"
+            "TRACK 01 MODE1/2048\n"
+            "INDEX 01 00:00:00\n"
+            "FILE \"xa.bin\" BINARY\n"
+            "TRACK 02 MODE2/2352\n"
+            "INDEX 01 00:00:00\n"
+            "FILE \"audio.bin\" BINARY\n"
+            "TRACK 03 AUDIO\n"
+            "INDEX 01 00:00:00\n";
         const PsxDiscFileSource sources[] = {
             {"data.iso", first_iso, sizeof(first_iso), NULL, NULL},
             {"xa.bin", xa_file, sizeof(xa_file), NULL, NULL},
