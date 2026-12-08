@@ -267,6 +267,13 @@ static void test_machine_xa_underrun_recovery(void)
         PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x7fffu));
     assert(psx_spu_write16(&test.machine.spu,
         PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x7fffu));
+    assert(psx_spu_write16(&test.machine.spu,
+        PSX_SPU_BASE_ADDR + PSX_SPU_CONTROL_OFFSET,
+        PSX_SPU_CD_AUDIO_ENABLE));
+    assert(psx_spu_write16(&test.machine.spu,
+        PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x7fffu));
+    assert(psx_spu_write16(&test.machine.spu,
+        PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x7fffu));
 
     test.machine.cdrom.xa_pcm_sample_rate = 18900u;
     test.machine.cdrom.xa_audio_clock_rate_hz = 18900u;
