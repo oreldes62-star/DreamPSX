@@ -110,6 +110,17 @@ bool psx_memory_write16(PsxMemory *memory, uint32_t address, uint16_t value)
     return true;
 }
 
+bool psx_memory_can_write32(const PsxMemory *memory, uint32_t address)
+{
+    if ((address & 3u) != 0u) return false;
+    for (unsigned i = 0u; i < 4u; ++i) {
+        uint8_t *write_ptr = NULL;
+        if (!locate(memory, address + i, NULL, &write_ptr) || !write_ptr)
+            return false;
+    }
+    return true;
+}
+
 bool psx_memory_write32(PsxMemory *memory, uint32_t address, uint32_t value)
 {
     if ((address & 3u) || !span_is_mapped(memory, address, 4u))
