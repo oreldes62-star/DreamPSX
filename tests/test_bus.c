@@ -14,6 +14,7 @@ int main(void)
     PsxGpu gpu;
     PsxTimers timers;
     PsxSpu spu;
+    PsxDmaController dma = {0};
     static uint16_t gpu_vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
     uint32_t word = 0;
     uint16_t half = 0;
@@ -24,6 +25,8 @@ int main(void)
     assert(psx_gpu_init(&gpu, gpu_vram, PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT));
     assert(psx_memory_init(&memory, ram, sizeof(ram), bios, sizeof(bios)));
     assert(psx_bus_init(&bus, &memory, &irq, &gpu, &timers));
+    assert(psx_dma_init(&dma));
+    psx_bus_attach_dma(&bus, &dma);
 
     /* Hardware-measured baseline CPU load timing, including issue cycle. */
     assert(psx_bus_read_access_cycles(&bus, 0x00000100u) == 7u);
@@ -77,6 +80,22 @@ int main(void)
     assert(psx_bus_write16(&bus, 0xbf801070u, (uint16_t)~0x0020u));
     assert(psx_bus_read16(&bus, 0x1f801070u, &half));
     assert((half & 0x0020u) == 0u);
+
+    /* DMA completion propagates through DICR to IRQ3 and I_STAT.
+     * Acknowledging DICR drops the source line, but I_STAT stays latched. */
+    assert(psx_bus_write16(&bus, 0x1f801074u, (uint16_t)(1u << 3u)));
+    assert(psx_bus_write32(&bus, PSX_DMA_DICR_ADDR,
+                           (1u << 23u) | (1u << 19u)));
+    assert(psx_dma_complete_channel(&dma, 3u));
+    assert(psx_bus_write32(&bus, PSX_DMA_DICR_ADDR,
+                           (1u << 23u) | (1u << 19u)));
+    assert((irq.source_level & (1u << 3u)) != 0u);
+    assert((psx_irq_read_stat(&irq) & (1u << 3u)) != 0u);
+    assert(psx_bus_write32(&bus, PSX_DMA_DICR_ADDR, 1u << 27u));
+    assert((irq.source_level & (1u << 3u)) == 0u);
+    assert((psx_irq_read_stat(&irq) & (1u << 3u)) != 0u);
+    assert(psx_bus_write16(&bus, 0x1f801070u, (uint16_t)~(1u << 3u)));
+    assert((psx_irq_read_stat(&irq) & (1u << 3u)) == 0u);
 
     /* GPU GP0/GP1 ports are reachable through the shared CPU bus. */
     assert(psx_bus_write32(&bus, 0x1f801810u, 0x020000ffu));
