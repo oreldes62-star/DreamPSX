@@ -2,6 +2,7 @@
 
 #include <assert.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 typedef struct {
@@ -691,6 +692,26 @@ static void test_machine_gpu_dma_request_chunking(void)
     assert(psx_dma_active_mask(&sliced.machine.dma) == 0u);
     assert(psx_dma_queued_mask(&whole.machine.dma) == 0u);
     assert(psx_dma_queued_mask(&sliced.machine.dma) == 0u);
+    if (psx_gpu_gp0_pending(&whole.machine.gpu) !=
+        psx_gpu_gp0_pending(&sliced.machine.gpu)) {
+        fprintf(stderr,
+                "GPU DMA chunk mismatch: whole_pending=%zu sliced_pending=%zu "
+                "whole_fifo=%u sliced_fifo=%u whole_service=%u sliced_service=%u "
+                "whole_dma_words=%llu sliced_dma_words=%llu "
+                "whole_delay=%u sliced_delay=%u\\n",
+                psx_gpu_gp0_pending(&whole.machine.gpu),
+                psx_gpu_gp0_pending(&sliced.machine.gpu),
+                whole.machine.gpu.gp0_fifo_count,
+                sliced.machine.gpu.gp0_fifo_count,
+                whole.machine.gpu_gp0_service_phase,
+                sliced.machine.gpu_gp0_service_phase,
+                (unsigned long long)psx_dma_request_words_transferred(
+                    &whole.machine.dma),
+                (unsigned long long)psx_dma_request_words_transferred(
+                    &sliced.machine.dma),
+                whole.machine.dma.gpu_request_delay_cycles_remaining,
+                sliced.machine.dma.gpu_request_delay_cycles_remaining);
+    }
     assert(psx_gpu_gp0_pending(&whole.machine.gpu) ==
            psx_gpu_gp0_pending(&sliced.machine.gpu));
     assert(psx_gpu_gp0_pending(&whole.machine.gpu) == 0u);
