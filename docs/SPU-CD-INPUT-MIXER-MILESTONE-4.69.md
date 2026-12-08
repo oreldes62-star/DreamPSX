@@ -18,7 +18,7 @@
 
 ## Validation status
 
-The implementation and its regression coverage are committed to `main`. The host build and CTest run completed on 2026-12-08 with **55/55 tests passing**, including the CD-input edge cases and XA-to-SPU integration regressions. A subsequent test-only hardening change also verifies that the KallistiOS backend rejects an invalid stream before initializing the sound subsystem; its dedicated pipeline result is pending. Runtime CD-DA/XA playback and reverb quality still require listening tests in Flycast or on Dreamcast hardware.
+The implementation and its regression coverage are committed to `main`. The host build and CTest run completed on 2026-12-08 with **55/55 tests passing**, including the CD-input edge cases and XA-to-SPU integration regressions. The KallistiOS Dreamcast cross-build also completed on 2026-12-08: the SH-4 core archive and audio-smoke ELF compiled, the ELF header and XA resampler symbol checks passed, and a bootable diagnostic CDI was packaged and validated. The workflow uploaded `dreampsx-diagnostic.cdi`, `dreampsx-audio-smoke.elf`, and `libdreampsx_core.a`. This validates compilation and packaging, not runtime audio quality. Runtime CD-DA/XA playback and reverb quality still require listening tests in Flycast or on Dreamcast hardware.
 
 ## Hardware reference
 
