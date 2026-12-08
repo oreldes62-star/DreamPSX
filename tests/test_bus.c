@@ -612,7 +612,21 @@ int main(void)
         assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE - 256u);
         assert((dma.channel[3].chcr & (1u << 24u)) != 0u);
         assert((dma.dicr & (1u << 27u)) == 0u);
-        assert(psx_bus_advance_dma_cycles(&bus, 480u));
+        /* Advance the remaining DMA3 bus time in irregular CPU-sized
+         * slices. The transfer must reach the same endpoint state without
+         * losing or replaying a FIFO window at any slice boundary. */
+        {
+            static const uint32_t chunks[] = {
+                13u, 1u, 29u, 2u, 61u, 3u, 101u, 5u, 127u, 7u, 131u
+            };
+            uint32_t advanced = 0u;
+            for (size_t i = 0u;
+                 i < sizeof(chunks) / sizeof(chunks[0]); ++i) {
+                assert(psx_bus_advance_dma_cycles(&bus, chunks[i]));
+                advanced += chunks[i];
+            }
+            assert(advanced == 480u);
+        }
         assert(cdrom.data_count == 0u);
         assert(psx_dma_cdrom_words_transferred(&dma) == 512u);
         assert((dma.channel[3].chcr & (1u << 24u)) == 0u);
