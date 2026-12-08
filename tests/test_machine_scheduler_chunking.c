@@ -689,8 +689,8 @@ static void test_machine_gpu_dma_request_chunking(void)
     assert(psx_gpu_gp0_pending(&whole.machine.gpu) ==
            psx_gpu_gp0_pending(&sliced.machine.gpu));
     assert(psx_gpu_gp0_pending(&whole.machine.gpu) == 0u);
-    assert(whole.machine.gpu.gp0_service_phase ==
-           sliced.machine.gpu.gp0_service_phase);
+    assert(whole.machine.gpu_gp0_service_phase ==
+           sliced.machine.gpu_gp0_service_phase);
     assert(whole.machine.dma.dicr == sliced.machine.dma.dicr);
     assert(whole.machine.irq.source_level == sliced.machine.irq.source_level);
     assert(psx_dma_last_transfer_event(&whole.machine.dma, &whole_event));
