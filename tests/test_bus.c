@@ -339,10 +339,6 @@ int main(void)
         assert((dicr & (1u << 26u)) != 0u);
         assert((dicr & (1u << 31u)) != 0u);
         assert((irq.source_level & (1u << 3u)) != 0u);
-        assert(psx_dma_last_transfer_event(&dma, &event));
-        assert(event.channel == 3u);
-        assert(event.payload_words == 512u);
-        assert(event.completed);
         assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
         assert((stat & (1u << 3u)) != 0u);
 
@@ -628,6 +624,10 @@ int main(void)
         assert((dicr & (1u << 27u)) != 0u);
         assert((dicr & (1u << 31u)) != 0u);
         assert((irq.source_level & (1u << 3u)) != 0u);
+        assert(psx_dma_last_transfer_event(&dma, &event));
+        assert(event.channel == 3u);
+        assert(event.payload_words == 512u);
+        assert(event.completed);
         assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
         assert((stat & (1u << 3u)) != 0u);
 
