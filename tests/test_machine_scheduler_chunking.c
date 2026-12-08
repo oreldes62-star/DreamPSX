@@ -618,6 +618,94 @@ static void test_machine_cdrom_dma3_chunking(void)
     test_machine_destroy(&whole);
 }
 
+static void test_machine_gpu_dma_request_chunking(void)
+{
+    TestMachine whole;
+    TestMachine sliced;
+    PsxDmaTransferEvent whole_event = {0};
+    PsxDmaTransferEvent sliced_event = {0};
+    static const uint32_t chunks[] = {3u, 5u, 17u, 1u, 64u, 9u, 127u};
+    uint32_t advanced = 0u;
+
+    test_machine_create(&whole);
+    test_machine_create(&sliced);
+
+    /* A real channel-2 request DMA feeds GP0 while the machine scheduler
+     * drains the GPU FIFO. Compare one clock interval with irregular slices
+     * across the DMA re-request delay boundaries. */
+    for (unsigned i = 0u; i < 32u; ++i) {
+        const uint32_t word = 0u; /* GP0 NOP: deterministic one-word command. */
+        assert(psx_memory_write32(&whole.machine.memory, 0x400u + i * 4u,
+                                  word));
+        assert(psx_memory_write32(&sliced.machine.memory, 0x400u + i * 4u,
+                                  word));
+    }
+
+    assert(psx_bus_write32(&whole.machine.bus, PSX_DMA_DPCR_ADDR,
+                           whole.machine.dma.dpcr | (1u << 11u)));
+    assert(psx_bus_write32(&sliced.machine.bus, PSX_DMA_DPCR_ADDR,
+                           sliced.machine.dma.dpcr | (1u << 11u)));
+    assert(psx_bus_write32(&whole.machine.bus, PSX_DMA_BASE_ADDR + 0x20u,
+                           0x400u));
+    assert(psx_bus_write32(&sliced.machine.bus, PSX_DMA_BASE_ADDR + 0x20u,
+                           0x400u));
+    assert(psx_bus_write32(&whole.machine.bus, PSX_DMA_BASE_ADDR + 0x24u,
+                           0x00010020u));
+    assert(psx_bus_write32(&sliced.machine.bus, PSX_DMA_BASE_ADDR + 0x24u,
+                           0x00010020u));
+    assert(psx_bus_write32(&whole.machine.bus, PSX_DMA_BASE_ADDR + 0x28u,
+                           (1u << 24u) | (1u << 9u) | 1u));
+    assert(psx_bus_write32(&sliced.machine.bus, PSX_DMA_BASE_ADDR + 0x28u,
+                           (1u << 24u) | (1u << 9u) | 1u));
+
+    assert(psx_dma_request_words_transferred(&whole.machine.dma) == 16u);
+    assert(psx_dma_request_words_transferred(&sliced.machine.dma) == 16u);
+    assert(whole.machine.dma.gpu_request_delay_cycles_remaining ==
+           PSX_DMA_GPU_REQUEST_RETRY_CYCLES);
+    assert(sliced.machine.dma.gpu_request_delay_cycles_remaining ==
+           PSX_DMA_GPU_REQUEST_RETRY_CYCLES);
+
+    assert(psx_machine_advance_system_cycles(&whole.machine, 512u));
+    while (advanced < 512u) {
+        uint32_t step = chunks[(advanced / 3u) %
+            (sizeof(chunks) / sizeof(chunks[0]))];
+        if (step > 512u - advanced) step = 512u - advanced;
+        assert(psx_machine_advance_system_cycles(&sliced.machine, step));
+        advanced += step;
+    }
+
+    assert(whole.machine.dma.channel[2].madr ==
+           sliced.machine.dma.channel[2].madr);
+    assert(whole.machine.dma.channel[2].bcr ==
+           sliced.machine.dma.channel[2].bcr);
+    assert(whole.machine.dma.channel[2].chcr ==
+           sliced.machine.dma.channel[2].chcr);
+    assert(psx_dma_request_words_transferred(&whole.machine.dma) == 32u);
+    assert(psx_dma_request_words_transferred(&sliced.machine.dma) == 32u);
+    assert(psx_dma_active_mask(&whole.machine.dma) == 0u);
+    assert(psx_dma_active_mask(&sliced.machine.dma) == 0u);
+    assert(psx_dma_queued_mask(&whole.machine.dma) == 0u);
+    assert(psx_dma_queued_mask(&sliced.machine.dma) == 0u);
+    assert(psx_gpu_gp0_pending(&whole.machine.gpu) ==
+           psx_gpu_gp0_pending(&sliced.machine.gpu));
+    assert(psx_gpu_gp0_pending(&whole.machine.gpu) == 0u);
+    assert(whole.machine.gpu.gp0_service_phase ==
+           sliced.machine.gpu.gp0_service_phase);
+    assert(whole.machine.dma.dicr == sliced.machine.dma.dicr);
+    assert(whole.machine.irq.source_level == sliced.machine.irq.source_level);
+    assert(psx_dma_last_transfer_event(&whole.machine.dma, &whole_event));
+    assert(psx_dma_last_transfer_event(&sliced.machine.dma, &sliced_event));
+    assert(whole_event.channel == 2u && sliced_event.channel == 2u);
+    assert(whole_event.payload_words == 32u);
+    assert(sliced_event.payload_words == 32u);
+    assert(whole_event.completed && sliced_event.completed);
+    assert(whole.machine.elapsed_system_cycles == 512u);
+    assert(sliced.machine.elapsed_system_cycles == 512u);
+
+    test_machine_destroy(&sliced);
+    test_machine_destroy(&whole);
+}
+
 int main(void)
 {
     TestMachine whole;
@@ -626,6 +714,7 @@ int main(void)
     static const uint32_t chunks[] = {1u, 17u, 3u, 256u, 89u, 1024u, 7u};
 
     test_machine_gp0_fifo_clock_chunking();
+    test_machine_gpu_dma_request_chunking();
     test_machine_cdrom_dma3_chunking();
     test_machine_create(&whole);
     test_machine_create(&sliced);
