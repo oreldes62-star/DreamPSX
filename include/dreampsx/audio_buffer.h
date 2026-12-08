@@ -4,21 +4,25 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdatomic.h>
 
 #define PSX_AUDIO_BUFFER_CAPACITY_FRAMES 4096u
 #define PSX_AUDIO_CHANNEL_COUNT 2u
 
 typedef struct {
     int16_t samples[PSX_AUDIO_BUFFER_CAPACITY_FRAMES * PSX_AUDIO_CHANNEL_COUNT];
-    uint32_t read_index;
-    uint32_t write_index;
-    uint32_t frame_count;
-    uint64_t dropped_frames;
-    uint64_t underrun_frames;
+    /* Single-producer/single-consumer counters: producer publishes write_index,
+     * callback publishes read_index. Counters intentionally wrap modulo 2^32. */
+    atomic_uint read_index;
+    atomic_uint write_index;
+    atomic_uint frame_count; /* Approximate occupancy/diagnostic snapshot. */
+    atomic_uint_fast64_t dropped_frames;
+    atomic_uint_fast64_t underrun_frames;
     bool initialized;
 } PsxAudioBuffer;
 
-/* Bounded interleaved stereo queue. Single-threaded access only for now. */
+/* Bounded interleaved stereo SPSC queue. One producer and one consumer may
+ * access it concurrently. Reset/init require both sides to be stopped. */
 bool psx_audio_buffer_init(PsxAudioBuffer *buffer);
 void psx_audio_buffer_reset(PsxAudioBuffer *buffer);
 /* Writes as many frames as fit and returns the number accepted. */
