@@ -11,6 +11,7 @@ on:
       - "tests/**"
       - "CMakeLists.txt"
       - "README.md"
+      - "docs/**"
       - ".github/workflows/dreamcast-kos-audio.yml"
   pull_request:
     branches: [main]
