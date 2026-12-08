@@ -307,7 +307,10 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
          * slice: that would start a newly parsed raster command too late and
          * make its busy interval depend on caller chunking. While GP0 data is
          * queued, refine the scheduler to one master cycle per iteration. */
-        if (psx_gpu_gp0_pending(&machine->gpu) != 0u && step > 1u)
+        if ((psx_gpu_gp0_pending(&machine->gpu) != 0u ||
+             ((machine->dma.channel[2].chcr & (1u << 24u)) != 0u &&
+              ((machine->dma.channel[2].chcr >> 9u) & 3u) == 1u)) &&
+            step > 1u)
             step = 1u;
 
         /* Stop exactly at request-mode DMA re-assertion boundaries. If a
