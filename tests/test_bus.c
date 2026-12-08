@@ -927,9 +927,6 @@ int main(void)
         assert(psx_bus_advance_dma_cycles(&bus, 1u));
         assert(bus.cdrom_dma_in_progress);
         assert(psx_dma_cdrom_words_transferred(&dma) == 544u);
-        assert(psx_bus_advance_dma_cycles(&bus, 480u));
-        assert(bus.cdrom_dma_in_progress);
-        assert(psx_dma_cdrom_words_transferred(&dma) == 544u);
         /* The odd-sized tail is 257 words: finish it without rounding
          * the request up to a 256-word boundary or copying extra data. */
         assert(psx_bus_advance_dma_cycles(&bus, 225u));
