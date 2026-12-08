@@ -2,6 +2,7 @@
 
 #include <assert.h>
 #include <stdlib.h>
+#include <string.h>
 
 typedef struct {
     PsxMachine machine;
@@ -505,6 +506,116 @@ static void test_machine_gp0_fifo_clock_chunking(void)
     test_machine_destroy(&whole);
 }
 
+static void test_machine_cdrom_dma3_chunking(void)
+{
+    TestMachine whole;
+    TestMachine sliced;
+    static uint8_t iso[PSX_CDROM_SECTOR_SIZE];
+    static const uint32_t chunks[] = {
+        13u, 1u, 29u, 2u, 61u, 3u, 101u, 5u, 127u, 7u, 131u
+    };
+    PsxDmaTransferEvent whole_event = {0};
+    PsxDmaTransferEvent sliced_event = {0};
+    uint32_t whole_chcr = 0u;
+    uint32_t sliced_chcr = 0u;
+
+    test_machine_create(&whole);
+    test_machine_create(&sliced);
+    for (unsigned i = 0u; i < sizeof(iso); ++i)
+        iso[i] = (uint8_t)(i * 7u + 3u);
+
+    assert(psx_cdrom_mount_iso(&whole.machine.cdrom, iso, sizeof(iso)));
+    assert(psx_cdrom_mount_iso(&sliced.machine.cdrom, iso, sizeof(iso)));
+
+    /* Prepare identical ReadN + data-request state and arm DMA3 through
+     * the real machine bus on both independent machine instances. */
+    assert(psx_bus_write8(&whole.machine.bus, PSX_CDROM_BASE_ADDR, 0u));
+    assert(psx_bus_write8(&whole.machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0u));
+    assert(psx_bus_write8(&whole.machine.bus, PSX_CDROM_BASE_ADDR + 2u, 2u));
+    assert(psx_bus_write8(&whole.machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0u));
+    assert(psx_bus_write8(&whole.machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+    assert(psx_bus_write8(&whole.machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+    assert(psx_bus_write8(&whole.machine.bus, PSX_CDROM_BASE_ADDR, 2u));
+    assert(psx_bus_write8(&whole.machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+    assert(psx_bus_write8(&whole.machine.bus, PSX_CDROM_BASE_ADDR, 0u));
+
+    assert(psx_bus_write8(&sliced.machine.bus, PSX_CDROM_BASE_ADDR, 0u));
+    assert(psx_bus_write8(&sliced.machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0u));
+    assert(psx_bus_write8(&sliced.machine.bus, PSX_CDROM_BASE_ADDR + 2u, 2u));
+    assert(psx_bus_write8(&sliced.machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0u));
+    assert(psx_bus_write8(&sliced.machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+    assert(psx_bus_write8(&sliced.machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+    assert(psx_bus_write8(&sliced.machine.bus, PSX_CDROM_BASE_ADDR, 2u));
+    assert(psx_bus_write8(&sliced.machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+    assert(psx_bus_write8(&sliced.machine.bus, PSX_CDROM_BASE_ADDR, 0u));
+
+    assert(psx_bus_write32(&whole.machine.bus, PSX_DMA_DPCR_ADDR,
+                           whole.machine.dma.dpcr | (1u << 15u)));
+    assert(psx_bus_write32(&sliced.machine.bus, PSX_DMA_DPCR_ADDR,
+                           sliced.machine.dma.dpcr | (1u << 15u)));
+    assert(psx_bus_write32(&whole.machine.bus, PSX_DMA_BASE_ADDR + 0x30u, 0x300u));
+    assert(psx_bus_write32(&sliced.machine.bus, PSX_DMA_BASE_ADDR + 0x30u, 0x300u));
+    assert(psx_bus_write32(&whole.machine.bus, PSX_DMA_BASE_ADDR + 0x34u, 512u));
+    assert(psx_bus_write32(&sliced.machine.bus, PSX_DMA_BASE_ADDR + 0x34u, 512u));
+    assert(psx_bus_write32(&whole.machine.bus, PSX_DMA_BASE_ADDR + 0x38u,
+                           (1u << 24u) | (1u << 28u)));
+    assert(psx_bus_write32(&sliced.machine.bus, PSX_DMA_BASE_ADDR + 0x38u,
+                           (1u << 24u) | (1u << 28u)));
+
+    assert(psx_dma_cdrom_words_transferred(&whole.machine.dma) == 32u);
+    assert(psx_dma_cdrom_words_transferred(&sliced.machine.dma) == 32u);
+    assert(whole.machine.cdrom.data_count ==
+           sliced.machine.cdrom.data_count);
+
+    /* Same 480 master cycles: one uninterrupted interval versus irregular
+     * slices. This exercises the complete machine scheduler, not just bus DMA. */
+    assert(psx_machine_advance_system_cycles(&whole.machine, 480u));
+    {
+        uint32_t advanced = 0u;
+        for (size_t i = 0u; i < sizeof(chunks) / sizeof(chunks[0]); ++i) {
+            assert(psx_machine_advance_system_cycles(
+                &sliced.machine, chunks[i]));
+            advanced += chunks[i];
+        }
+        assert(advanced == 480u);
+    }
+
+    assert(memcmp(whole.ram, sliced.ram, PSX_RAM_SIZE) == 0);
+    assert(whole.machine.cdrom.data_count == sliced.machine.cdrom.data_count);
+    assert(whole.machine.cdrom.data_head == sliced.machine.cdrom.data_head);
+    assert(whole.machine.cdrom.data_tail == sliced.machine.cdrom.data_tail);
+    assert(whole.machine.dma.channel[3].madr ==
+           sliced.machine.dma.channel[3].madr);
+    assert(whole.machine.dma.channel[3].bcr ==
+           sliced.machine.dma.channel[3].bcr);
+    assert(whole.machine.dma.channel[3].chcr ==
+           sliced.machine.dma.channel[3].chcr);
+    assert(psx_dma_cdrom_words_transferred(&whole.machine.dma) == 512u);
+    assert(psx_dma_cdrom_words_transferred(&sliced.machine.dma) == 512u);
+    assert(psx_dma_active_mask(&whole.machine.dma) ==
+           psx_dma_active_mask(&sliced.machine.dma));
+    assert(psx_dma_queued_mask(&whole.machine.dma) ==
+           psx_dma_queued_mask(&sliced.machine.dma));
+    assert(whole.machine.dma.dicr == sliced.machine.dma.dicr);
+    assert(whole.machine.irq.source_level == sliced.machine.irq.source_level);
+    assert(psx_bus_read32(&whole.machine.bus, PSX_DMA_BASE_ADDR + 0x38u,
+                          &whole_chcr));
+    assert(psx_bus_read32(&sliced.machine.bus, PSX_DMA_BASE_ADDR + 0x38u,
+                          &sliced_chcr));
+    assert(whole_chcr == sliced_chcr);
+    assert(psx_dma_last_transfer_event(&whole.machine.dma, &whole_event));
+    assert(psx_dma_last_transfer_event(&sliced.machine.dma, &sliced_event));
+    assert(whole_event.channel == 3u && sliced_event.channel == 3u);
+    assert(whole_event.payload_words == 512u);
+    assert(sliced_event.payload_words == 512u);
+    assert(whole_event.completed && sliced_event.completed);
+    assert(whole.machine.elapsed_system_cycles == 480u);
+    assert(sliced.machine.elapsed_system_cycles == 480u);
+
+    test_machine_destroy(&sliced);
+    test_machine_destroy(&whole);
+}
+
 int main(void)
 {
     TestMachine whole;
@@ -513,6 +624,7 @@ int main(void)
     static const uint32_t chunks[] = {1u, 17u, 3u, 256u, 89u, 1024u, 7u};
 
     test_machine_gp0_fifo_clock_chunking();
+    test_machine_cdrom_dma3_chunking();
     test_machine_create(&whole);
     test_machine_create(&sliced);
     test_machine_enable_spu_voice(&whole.machine);
