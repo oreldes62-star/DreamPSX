@@ -32,5 +32,7 @@ bool psx_memory_read32(const PsxMemory *memory, uint32_t address, uint32_t *valu
 bool psx_memory_write8(PsxMemory *memory, uint32_t address, uint8_t value);
 bool psx_memory_write16(PsxMemory *memory, uint32_t address, uint16_t value);
 bool psx_memory_write32(PsxMemory *memory, uint32_t address, uint32_t value);
+/* True only when an aligned 32-bit write is mapped to writable RAM. */
+bool psx_memory_can_write32(const PsxMemory *memory, uint32_t address);
 
 #endif
