@@ -26,6 +26,11 @@ int main(void)
     assert(psx_memory_read32(&memory, 0x00200000u, &w) && w == 0x12345678u);
     assert(psx_memory_read32(&memory, 0x80000000u, &w) && w == 0x12345678u);
     assert(psx_memory_read32(&memory, 0xa0000000u, &w) && w == 0x12345678u);
+    assert(psx_memory_can_write32(&memory, 0x00000000u));
+    assert(psx_memory_can_write32(&memory, 0x00200000u));
+    assert(!psx_memory_can_write32(&memory, PSX_BIOS_BASE));
+    assert(!psx_memory_can_write32(&memory, 0x1f801000u));
+    assert(!psx_memory_can_write32(&memory, 2u));
 
     /* Scratchpad is writable and independent from main RAM. */
     assert(psx_memory_write16(&memory, PSX_SCRATCH_BASE, 0xbeefu));
