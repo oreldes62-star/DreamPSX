@@ -34,6 +34,17 @@ int main(void)
     assert(psx_audio_buffer_write(&queue, pcm, 2u) == 2u);
 
     assert(!psx_kos_audio_backend_start(NULL, &stream));
+
+    /* A stream whose source has become invalid must be rejected before
+       initializing the KOS sound subsystem. */
+    stream.initialized = false;
+    assert(!psx_kos_audio_backend_start(&backend, &stream));
+    assert(!backend.initialized);
+    assert(!backend.stream_system_initialized);
+    assert(backend.stream_handle == SND_STREAM_INVALID);
+    assert(kos_stub_initialized() == 0);
+    stream.initialized = true;
+
     assert(psx_kos_audio_backend_start(&backend, &stream));
     assert(backend.initialized);
     assert(kos_stub_initialized() == 1);
