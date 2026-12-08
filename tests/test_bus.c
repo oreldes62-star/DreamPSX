@@ -992,6 +992,19 @@ int main(void)
         psx_bus_attach_dma(&bus, &dma);
         psx_bus_attach_cdrom(&bus, &cdrom);
 
+        /* Load a real sector through the CD-ROM command path, then limit
+         * the visible FIFO payload to 33 words to force mid-window starvation. */
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 0u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 2u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 0u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+        assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 2u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
+
         /* Start with 33 words available for a 64-word transfer. The first
          * 32-word window is accepted; the next window can accept only one. */
         cdrom.data_index = 0u;
