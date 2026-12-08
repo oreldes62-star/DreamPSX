@@ -350,6 +350,13 @@ static void test_machine_xa_sample_rate_transition(void)
         PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x7fffu));
     assert(psx_spu_write16(&test.machine.spu,
         PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x7fffu));
+    assert(psx_spu_write16(&test.machine.spu,
+        PSX_SPU_BASE_ADDR + PSX_SPU_CONTROL_OFFSET,
+        PSX_SPU_CD_AUDIO_ENABLE));
+    assert(psx_spu_write16(&test.machine.spu,
+        PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_LEFT_OFFSET, 0x3fffu));
+    assert(psx_spu_write16(&test.machine.spu,
+        PSX_SPU_BASE_ADDR + PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET, 0x3fffu));
 
     /* Consume an 18.9 kHz pair until the resampler requests another source
      * frame. The next sector then changes to 37.8 kHz. */
