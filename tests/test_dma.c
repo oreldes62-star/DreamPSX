@@ -367,7 +367,7 @@ int main(void)
         cdrom.sector_data[2] = 0x56u;
         cdrom.sector_data[3] = 0x78u;
         assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x30u,
-                               PSX_BIOS_BASE));
+                               PSX_BIOS_BASE)); /* BIOS is readable, not DMA-writable. */
         assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x34u, 1u));
         assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x38u,
                                (1u << 24u) | (1u << 28u)));
