@@ -1135,7 +1135,12 @@ static bool dma_execute_cdrom_window(PsxDmaController *dma,
 
     for (uint32_t i = 0u; i < count; ++i) {
         uint32_t data;
-        if (!psx_cdrom_read_data32(cdrom, &data) ||
+        uint32_t previous;
+        /* Validate the destination before popping the CD-ROM FIFO. A bad
+         * RAM address must not consume a device word that cannot be stored. */
+        if (!psx_memory_read32(memory, address, &previous) ||
+            !psx_memory_write32(memory, address, previous) ||
+            !psx_cdrom_read_data32(cdrom, &data) ||
             !psx_memory_write32(memory, address, data)) {
             channel->madr = address;
             channel->bcr = (channel->bcr & 0xffff0000u) |
