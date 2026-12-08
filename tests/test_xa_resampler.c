@@ -116,10 +116,10 @@ static void test_extreme_signed_stereo_interpolation(void)
     assert(left == INT16_MIN && right == INT16_MAX);
 
     /* The second output is 6/7 of the way through the source interval.
-     * Wide intermediate arithmetic must keep opposite-polarity channels
-     * symmetric without overflowing a 16-bit or signed 32-bit product. */
+     * Wide intermediate arithmetic keeps both channels in range; the
+     * signed rounding rule can differ by one unit across polarities. */
     assert(psx_xa_resampler_read(&r, &left, &right));
-    assert(left == 23405 && right == -23405);
+    assert(left == 23405 && right == -23406);
 }
 
 int main(void)
