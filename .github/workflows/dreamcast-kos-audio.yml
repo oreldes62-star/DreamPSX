@@ -23,6 +23,7 @@ on:
       - "tests/**"
       - "CMakeLists.txt"
       - "README.md"
+      - "docs/**"
       - ".github/workflows/dreamcast-kos-audio.yml"
   workflow_dispatch:
 
