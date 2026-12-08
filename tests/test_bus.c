@@ -1397,6 +1397,79 @@ int main(void)
         psx_bus_attach_dma(&bus, NULL);
     }
 
+    /* While GPU request DMA waits for its endpoint re-request interval,
+     * a ready SPU request must win arbitration and use the shared bus. */
+    {
+        PsxDmaController dma = {0};
+        PsxSpu test_spu = {0};
+        const uint64_t spu_before = 0u;
+        uint32_t value = 0u;
+
+        assert(psx_dma_init(&dma));
+        assert(psx_spu_init(&test_spu));
+        bus.spu = &test_spu;
+        psx_bus_attach_dma(&bus, &dma);
+
+        /* Prepare a 20-word GPU upload; the first 16-word request window
+         * fills GP0 and starts the GPU endpoint retry timer. */
+        for (uint32_t i = 0u; i < 20u; ++i)
+            assert(psx_bus_write32(&bus, 0x1c00u + i * 4u,
+                                   0x21000000u + i));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 0xa0000000u));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 620u | (130u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801810u, 40u | (1u << 16u)));
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000000u));
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 11u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0x1c00u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u,
+                               20u | (1u << 16u)));
+        assert(!psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
+                                (1u << 24u) | (1u << 9u) | 1u));
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        assert(psx_dma_request_words_transferred(&dma) == 16u);
+        assert(dma.gpu_request_delay_cycles_remaining ==
+               PSX_DMA_GPU_REQUEST_RETRY_CYCLES);
+        assert(psx_gpu_gp0_pending(&gpu) == 16u);
+
+        /* Configure a one-word SPU request. Its channel is enabled after
+         * GPU has entered its retry gap; arbitration must not wait for GPU. */
+        assert(psx_spu_write16(&test_spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0100u));
+        assert(psx_spu_write16(&test_spu, PSX_SPU_BASE_ADDR +
+                               PSX_SPU_CONTROL_OFFSET, 0x0020u));
+        assert(psx_bus_write32(&bus, 0x1d00u, 0x89abcdefu));
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 11u) | (1u << 19u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x40u, 0x1d00u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x44u, 0x00010001u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x48u,
+                               0x11000201u));
+
+        assert(psx_dma_request_words_transferred(&dma) == 16u);
+        assert(psx_dma_data_words_transferred(&dma) == 17u);
+        assert(dma.gpu_request_delay_cycles_remaining ==
+               PSX_DMA_GPU_REQUEST_RETRY_CYCLES);
+        assert((dma.channel[2].chcr & (1u << 24u)) != 0u);
+        assert((dma.channel[4].chcr & (1u << 24u)) == 0u);
+        assert(psx_spu_fifo_count(&test_spu) == 1u);
+        assert(psx_bus_read32(&bus, 0x1d00u, &value));
+        assert(value == 0x89abcdefu);
+
+        /* Finish the GPU request only after its own retry interval. */
+        {
+            size_t serviced = 0u;
+            assert(psx_gpu_gp0_service(&gpu, 16u, &serviced));
+            assert(serviced == 16u);
+        }
+        assert(psx_bus_advance_dma_cycles(
+            &bus, PSX_DMA_GPU_REQUEST_RETRY_CYCLES));
+        assert(psx_dma_request_words_transferred(&dma) == 20u);
+        assert((dma.channel[2].chcr & (1u << 24u)) == 0u);
+        bus.spu = &spu;
+        psx_bus_attach_dma(&bus, NULL);
+    }
+
     /* A resumed GPU request window may cross a BCR block boundary.
      * Three 10-word blocks are serviced as 16 + 14 words, without replay. */
     {
