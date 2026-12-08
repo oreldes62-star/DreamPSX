@@ -314,6 +314,36 @@ int main(void)
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000000u));
     }
 
+    /* A high-priority CD-ROM request with an empty FIFO must yield the
+     * bus to a lower-priority ready OTC request instead of blocking it. */
+    {
+        PsxDmaController dma = {0};
+        uint32_t node = 0u;
+        const uint32_t dpcr = (8u << 12u) | (9u << 24u);
+
+        assert(psx_dma_init(&dma));
+        psx_bus_attach_dma(&bus, &dma);
+        /* DMA3 is priority 0; OTC6 is priority 1. No CD-ROM FIFO is attached. */
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x30u, 0x1600u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x34u, 1u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x38u,
+                               0x11000001u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x60u, 0x1800u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x64u, 1u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x68u,
+                               0x11000002u));
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR, dpcr));
+
+        assert(psx_bus_read32(&bus, 0x1800u, &node));
+        assert(node == 0x00ffffffu);
+        assert((dma.channel[6].chcr & (1u << 24u)) == 0u);
+        assert((dma.channel[3].chcr & (1u << 24u)) != 0u);
+        assert((psx_dma_queued_mask(&dma) & (1u << 3u)) != 0u);
+        assert(psx_dma_cdrom_words_transferred(&dma) == 0u);
+        assert(psx_dma_data_words_transferred(&dma) == 1u);
+        psx_bus_attach_dma(&bus, NULL);
+    }
+
     /* GPU DMA2 manual mode: RAM command packet -> GP0 -> VRAM, with
      * completion reported through DICR and the shared DMA IRQ source. */
     {
