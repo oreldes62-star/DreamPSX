@@ -760,14 +760,23 @@ int main(void)
         assert(gpu_dma.channel[2].bcr == 0x0002000au);
         assert(psx_dma_request_words_transferred(&gpu_dma) == 10u);
 
-        /* The next window accepts eight words: two finish block two,
-         * six enter block three, then FIFO backpressure yields. */
+        /* Eight words resume block two but leave its final two words. */
         assert(psx_gpu_gp0_service(&gpu, 8u, &serviced));
         assert(serviced == 8u);
         assert(psx_dma_execute_gpu_request_window_fifo(
                    &gpu_dma, &gpu_memory, &gpu, 16u, &completed));
         assert(!completed);
         assert(gpu_dma.channel[2].madr == 0x548u);
+        assert(gpu_dma.channel[2].bcr == 0x00020002u);
+        assert(psx_dma_request_words_transferred(&gpu_dma) == 18u);
+
+        /* The next yield crosses the block boundary and enters block three. */
+        assert(psx_gpu_gp0_service(&gpu, 8u, &serviced));
+        assert(serviced == 8u);
+        assert(psx_dma_execute_gpu_request_window_fifo(
+                   &gpu_dma, &gpu_memory, &gpu, 16u, &completed));
+        assert(!completed);
+        assert(gpu_dma.channel[2].madr == 0x568u);
         assert(gpu_dma.channel[2].bcr == 0x00010004u);
         assert(psx_dma_request_words_transferred(&gpu_dma) == 26u);
 
