@@ -57,6 +57,26 @@ int main(void)
     assert(output[13u] == input[1]);
     assert(buffer.frame_count == 0u);
 
+
+    /* Monotonic SPSC counters may wrap at UINT32_MAX without confusing
+     * full/empty detection or corrupting the physical ring order. */
+    psx_audio_buffer_reset(&buffer);
+    atomic_store(&buffer.read_index, UINT32_MAX - 1u);
+    atomic_store(&buffer.write_index, UINT32_MAX - 1u);
+    input[0] = 111; input[1] = -111;
+    input[2] = 222; input[3] = -222;
+    input[4] = 333; input[5] = -333;
+    input[6] = 444; input[7] = -444;
+    assert(psx_audio_buffer_write(&buffer, input, 4u) == 4u);
+    assert(atomic_load(&buffer.write_index) == 2u);
+    assert(psx_audio_buffer_read(&buffer, output, 4u) == 4u);
+    assert(output[0] == 111 && output[1] == -111);
+    assert(output[2] == 222 && output[3] == -222);
+    assert(output[4] == 333 && output[5] == -333);
+    assert(output[6] == 444 && output[7] == -444);
+    assert(atomic_load(&buffer.read_index) == 2u);
+    assert(atomic_load(&buffer.frame_count) == 0u);
+
     psx_audio_buffer_reset(&buffer);
     assert(buffer.frame_count == 0u);
     assert(buffer.dropped_frames == 0u);
