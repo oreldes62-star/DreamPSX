@@ -22,6 +22,7 @@ int main(void)
     assert((dicr & (1u << 30u)) != 0u);
     assert((dicr & (1u << 27u)) != 0u);
     assert((dicr & (1u << 31u)) != 0u);
+    assert(psx_dma_irq_output(&dma));
 
     /* Acknowledge OTC6 only. DMA3's pending completion must keep the master
      * interrupt asserted until software acknowledges that independent flag. */
@@ -30,11 +31,13 @@ int main(void)
     assert((dicr & (1u << 30u)) == 0u);
     assert((dicr & (1u << 27u)) != 0u);
     assert((dicr & (1u << 31u)) != 0u);
+    assert(psx_dma_irq_output(&dma));
 
     assert(psx_dma_write32(&dma, PSX_DMA_DICR_ADDR, 1u << 27u));
     assert(psx_dma_read32(&dma, PSX_DMA_DICR_ADDR, &dicr));
     assert((dicr & (1u << 27u)) == 0u);
     assert((dicr & (1u << 31u)) == 0u);
+    assert(!psx_dma_irq_output(&dma));
 
     puts("dma irq independence tests passed");
     return 0;
