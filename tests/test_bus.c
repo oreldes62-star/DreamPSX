@@ -285,7 +285,7 @@ int main(void)
         assert(psx_bus_write16(&bus, PSX_IRQ_MASK_ADDR,
                                (uint16_t)(1u << 3u)));
         assert(psx_bus_write32(&bus, PSX_DMA_DICR_ADDR,
-                               (1u << 23u) | (1u << 18u)));
+                               (1u << 23u) | (1u << 18u) | (1u << 22u)));
 
         /* Prepare a 2x1 red rectangle command packet in RAM. */
         assert(psx_bus_write32(&bus, 0x400u, 0x020000ffu));
@@ -342,10 +342,32 @@ int main(void)
         assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
         assert((stat & (1u << 3u)) != 0u);
 
-        /* DICR acknowledgement drops the live DMA line; I_STAT is
-         * independently latched until the CPU acknowledges it. */
+        /* A second DMA channel completes while GPU's completion flag is
+         * still pending. Acknowledging only GPU must keep the shared line
+         * asserted until the OTC channel is acknowledged as well. */
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 27u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x60u, 0x500u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x64u, 1u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x68u,
+                               0x11000002u));
+        assert((dma.dicr & (1u << 26u)) != 0u);
+        assert((dma.dicr & (1u << 30u)) != 0u);
+        assert((irq.source_level & (1u << 3u)) != 0u);
+
+        /* DICR acknowledgement clears only GPU's flag; OTC keeps IRQ live. */
         assert(psx_bus_write32(&bus, PSX_DMA_DICR_ADDR,
-                               (1u << 23u) | (1u << 18u) | (1u << 26u)));
+                               (1u << 23u) | (1u << 18u) | (1u << 22u) |
+                               (1u << 26u)));
+        assert((irq.source_level & (1u << 3u)) != 0u);
+        assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
+        assert((stat & (1u << 3u)) != 0u);
+
+        /* Clearing the final channel flag drops DMA's live line, but I_STAT
+         * remains latched until the CPU acknowledges that separate latch. */
+        assert(psx_bus_write32(&bus, PSX_DMA_DICR_ADDR,
+                               (1u << 23u) | (1u << 18u) | (1u << 22u) |
+                               (1u << 30u)));
         assert((irq.source_level & (1u << 3u)) == 0u);
         assert(psx_bus_read16(&bus, PSX_IRQ_STAT_ADDR, &stat));
         assert((stat & (1u << 3u)) != 0u);
