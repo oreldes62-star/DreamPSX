@@ -582,8 +582,10 @@ static void test_machine_cdrom_dma3_chunking(void)
 
     assert(memcmp(whole.ram, sliced.ram, PSX_RAM_SIZE) == 0);
     assert(whole.machine.cdrom.data_count == sliced.machine.cdrom.data_count);
-    assert(whole.machine.cdrom.data_head == sliced.machine.cdrom.data_head);
-    assert(whole.machine.cdrom.data_tail == sliced.machine.cdrom.data_tail);
+    assert(whole.machine.cdrom.data_index == sliced.machine.cdrom.data_index);
+    assert(memcmp(whole.machine.cdrom.sector_data,
+                  sliced.machine.cdrom.sector_data,
+                  sizeof(whole.machine.cdrom.sector_data)) == 0);
     assert(whole.machine.dma.channel[3].madr ==
            sliced.machine.dma.channel[3].madr);
     assert(whole.machine.dma.channel[3].bcr ==
