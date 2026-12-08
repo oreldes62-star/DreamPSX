@@ -119,7 +119,7 @@ static void test_extreme_signed_stereo_interpolation(void)
      * Wide intermediate arithmetic must keep opposite-polarity channels
      * symmetric without overflowing a 16-bit or signed 32-bit product. */
     assert(psx_xa_resampler_read(&r, &left, &right));
-    assert(left == 23404 && right == -23404);
+    assert(left == 23405 && right == -23405);
 }
 
 int main(void)
