@@ -1,5 +1,6 @@
 #include "dreampsx/xa_resampler.h"
 #include <assert.h>
+#include <limits.h>
 #include <stddef.h>
 
 static void test_18900(void)
@@ -99,10 +100,33 @@ static void test_long_run_cadence(uint32_t input_rate_hz)
     assert(r.phase == 0u);
 }
 
+
+static void test_extreme_signed_stereo_interpolation(void)
+{
+    PsxXaResampler r;
+    int16_t left = 0;
+    int16_t right = 0;
+
+    assert(psx_xa_resampler_init(&r, 37800u));
+    assert(psx_xa_resampler_push(&r, INT16_MIN, INT16_MAX));
+    assert(psx_xa_resampler_push(&r, INT16_MAX, INT16_MIN));
+
+    /* Phase zero must preserve both signed endpoints exactly. */
+    assert(psx_xa_resampler_read(&r, &left, &right));
+    assert(left == INT16_MIN && right == INT16_MAX);
+
+    /* The second output is 6/7 of the way through the source interval.
+     * Wide intermediate arithmetic must keep opposite-polarity channels
+     * symmetric without overflowing a 16-bit or signed 32-bit product. */
+    assert(psx_xa_resampler_read(&r, &left, &right));
+    assert(left == 23404 && right == -23404);
+}
+
 int main(void)
 {
     test_18900();
     test_37800();
+    test_extreme_signed_stereo_interpolation();
     test_reset_and_input_backpressure();
     test_long_run_cadence(18900u);
     test_long_run_cadence(37800u);
