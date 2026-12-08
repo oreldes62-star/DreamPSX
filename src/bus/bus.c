@@ -333,8 +333,6 @@ static bool bus_try_dma(PsxBus *bus)
     channel = (unsigned)selected;
     /* DMA3 event accounting uses its own counter so interleaved channels
      * do not inflate the CD-ROM payload total. */
-    if (channel == 3u)
-        payload_before = psx_dma_cdrom_words_transferred(bus->dma);
     /* An armed DMA3 is allowed to wait for the first CD-ROM data word.
      * Do not turn an empty FIFO into a failed MMIO write or a fake
      * incomplete-transfer event; the shared clock will retry when data lands. */
@@ -347,7 +345,11 @@ static bool bus_try_dma(PsxBus *bus)
      * timed GPU request re-assertion interval after a partial service. */
     control = bus->dma->channel[channel].chcr;
     sync_mode = (control >> 9u) & 3u;
-    payload_before = psx_dma_data_words_transferred(bus->dma);
+    /* Transfer events are channel-local: DMA3 uses its dedicated counter,
+     * while GPU/SPU/OTC use the shared data-word counter. */
+    payload_before = channel == 3u
+        ? psx_dma_cdrom_words_transferred(bus->dma)
+        : psx_dma_data_words_transferred(bus->dma);
     headers_before = psx_dma_linked_list_headers_read(bus->dma);
 
     if (channel == 4u) {
