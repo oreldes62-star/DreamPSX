@@ -357,6 +357,28 @@ int main(void)
         assert(psx_dma_cdrom_words_transferred(&cd_dma) == 512u);
         assert((cd_dma.dicr & (1u << 27u)) == 0u);
 
+        /* An invalid destination must be rejected before the CD-ROM
+         * FIFO is popped; the pending word and DMA cursor remain intact. */
+        cdrom.data_index = 0u;
+        cdrom.data_count = 4u;
+        cdrom.request = 0x80u;
+        cdrom.sector_data[0] = 0x12u;
+        cdrom.sector_data[1] = 0x34u;
+        cdrom.sector_data[2] = 0x56u;
+        cdrom.sector_data[3] = 0x78u;
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x30u,
+                               PSX_BIOS_BASE));
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x34u, 1u));
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x38u,
+                               (1u << 24u) | (1u << 28u)));
+        assert(!psx_dma_execute_cdrom(&cd_dma, &memory, &cdrom));
+        assert(cdrom.data_index == 0u);
+        assert(cdrom.data_count == 4u);
+        assert(cd_dma.cdrom_words_transferred == 512u);
+        assert(cd_dma.channel[3].madr == PSX_BIOS_BASE);
+        assert(cd_dma.channel[3].bcr == 1u);
+        assert((cd_dma.channel[3].chcr & (1u << 24u)) != 0u);
+
         /* An undersupplied FIFO commits one word, then fails on the
          * second read. MADR must expose the exact committed position while
          * burst-mode BCR and CHCR remain available for diagnosis. */
