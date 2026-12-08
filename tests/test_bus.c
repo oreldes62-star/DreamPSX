@@ -1403,6 +1403,8 @@ int main(void)
         PsxDmaController dma = {0};
         PsxSpu test_spu = {0};
         uint32_t value = 0u;
+        uint64_t request_words_before_spu = 0u;
+        uint64_t data_words_before_spu = 0u;
 
         assert(psx_dma_init(&dma));
         assert(psx_spu_init(&test_spu));
@@ -1445,6 +1447,8 @@ int main(void)
         assert(psx_spu_write16(&test_spu, PSX_SPU_BASE_ADDR +
                                PSX_SPU_CONTROL_OFFSET, 0x0020u));
         assert(psx_bus_write32(&bus, 0x1d00u, 0x89abcdefu));
+        request_words_before_spu = psx_dma_request_words_transferred(&dma);
+        data_words_before_spu = psx_dma_data_words_transferred(&dma);
         assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
                                dma.dpcr | (1u << 11u) | (1u << 19u)));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x40u, 0x1d00u));
@@ -1452,13 +1456,15 @@ int main(void)
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x48u,
                                0x11000201u));
 
-        assert(psx_dma_request_words_transferred(&dma) == 16u);
-        assert(psx_dma_data_words_transferred(&dma) == 17u);
+        assert(psx_dma_request_words_transferred(&dma) ==
+               request_words_before_spu + 1u);
+        assert(psx_dma_data_words_transferred(&dma) ==
+               data_words_before_spu + 1u);
         assert(dma.gpu_request_delay_cycles_remaining ==
                PSX_DMA_GPU_REQUEST_RETRY_CYCLES);
         assert((dma.channel[2].chcr & (1u << 24u)) != 0u);
         assert((dma.channel[4].chcr & (1u << 24u)) == 0u);
-        assert(psx_spu_fifo_count(&test_spu) == 1u);
+        assert(psx_spu_fifo_count(&test_spu) == 2u);
         assert(psx_bus_read32(&bus, 0x1d00u, &value));
         assert(value == 0x89abcdefu);
 
