@@ -683,8 +683,10 @@ int main(void)
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
 
         /* Arm DMA3 via MMIO. The CHCR write triggers arbitration and copy. */
+        /* DMA3 is priority 0; OTC6 is priority 1. Both are enabled so
+         * a suspended CD-ROM request must yield to the ready OTC channel. */
         assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
-                               dma.dpcr | (1u << 15u)));
+                               (8u << 12u) | (9u << 24u)));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x30u, 0x300u));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x34u, 512u));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x38u,
@@ -983,6 +985,7 @@ int main(void)
         PsxDmaTransferEvent event = {0};
         static uint8_t iso[PSX_CDROM_SECTOR_SIZE];
         uint32_t first = 0u, resumed_first = 0u, last = 0u;
+        uint32_t otc_node = 0u;
 
         for (unsigned i = 0u; i < sizeof(iso); ++i)
             iso[i] = (uint8_t)(i * 11u + 5u);
@@ -1030,6 +1033,22 @@ int main(void)
         assert(dma.channel[3].madr == 0x584u);
         assert((dma.channel[3].bcr & 0xffffu) == 31u);
         assert((dma.channel[3].chcr & (1u << 24u)) != 0u);
+        assert((dma.dicr & (1u << 27u)) == 0u);
+
+        /* A ready OTC6 request must run while DMA3 is suspended. It must
+         * not disturb DMA3's destination cursor, remaining count or START. */
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x60u, 0x700u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x64u, 1u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x68u,
+                               0x11000002u));
+        assert(psx_bus_read32(&bus, 0x700u, &otc_node));
+        assert(otc_node == 0x00ffffffu);
+        assert((dma.channel[6].chcr & (1u << 24u)) == 0u);
+        assert(dma.channel[3].madr == 0x584u);
+        assert((dma.channel[3].bcr & 0xffffu) == 31u);
+        assert((dma.channel[3].chcr & (1u << 24u)) != 0u);
+        assert(bus.cdrom_dma_suspended);
+        assert(psx_dma_cdrom_words_transferred(&dma) == 33u);
         assert((dma.dicr & (1u << 27u)) == 0u);
 
         /* Publish the remaining 31 words from the same sector buffer. Keep
