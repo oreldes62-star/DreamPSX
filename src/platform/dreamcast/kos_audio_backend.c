@@ -29,7 +29,8 @@ bool psx_kos_audio_backend_start(PsxKosAudioBackend *backend,
     backend->stream_system_initialized = true;
 
     handle = snd_stream_alloc(dreampsx_stream_callback,
-        (int)(PSX_DREAMCAST_AUDIO_CALLBACK_MAX_FRAMES * sizeof(int16_t)));
+        (int)(PSX_DREAMCAST_AUDIO_CALLBACK_MAX_FRAMES *
+              PSX_AUDIO_CHANNEL_COUNT * sizeof(int16_t)));
     if (handle == SND_STREAM_INVALID) {
         snd_stream_shutdown();
         backend->stream_system_initialized = false;
