@@ -722,8 +722,10 @@ static void test_machine_gpu_dma_request_chunking(void)
     assert(psx_dma_last_transfer_event(&whole.machine.dma, &whole_event));
     assert(psx_dma_last_transfer_event(&sliced.machine.dma, &sliced_event));
     assert(whole_event.channel == 2u && sliced_event.channel == 2u);
-    assert(whole_event.payload_words == 32u);
-    assert(sliced_event.payload_words == 32u);
+    /* Transfer events describe the final endpoint attempt, which carries
+     * the second 16-word FIFO slice; the cumulative DMA counter is 32. */
+    assert(whole_event.payload_words == 16u);
+    assert(sliced_event.payload_words == 16u);
     assert(whole_event.completed && sliced_event.completed);
     assert(whole.machine.elapsed_system_cycles == 512u);
     assert(sliced.machine.elapsed_system_cycles == 512u);
