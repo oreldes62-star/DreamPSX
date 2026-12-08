@@ -898,6 +898,11 @@ int main(void)
         assert((dma.channel[3].chcr & (1u << 24u)) != 0u);
         assert(psx_dma_cdrom_words_transferred(&dma) == 512u);
         assert(cdrom.data_count == 0u);
+        /* The suspended request must expose the exact next destination and
+         * remaining word count: no replay of the first sector on resume. */
+        assert(dma.channel[3].madr == 0xb00u);
+        assert((dma.channel[3].bcr & 0xffffu) == 512u);
+        assert((dma.channel[3].chcr & (1u << 24u)) != 0u);
         assert((dma.dicr & (1u << 27u)) == 0u);
         assert((irq.source_level & (1u << 3u)) == 0u);
 
