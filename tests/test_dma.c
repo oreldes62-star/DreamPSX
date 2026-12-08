@@ -1048,7 +1048,7 @@ int main(void)
         assert(psx_gpu_gp0_service(&linked_gpu, 16u, &serviced));
         assert(serviced == 16u);
 
-        linked_dma.gpu_linked_fifo_waiting = false;
+        /* The endpoint itself clears backpressure after the FIFO drains. */
         assert(psx_dma_execute_gpu_linked_list_fifo_window(
             &linked_dma, &linked_memory, &linked_gpu, 16u, &completed));
         assert(completed);
