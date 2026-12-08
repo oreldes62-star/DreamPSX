@@ -599,6 +599,9 @@ int main(void)
             PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x0080u));
         assert(psx_spu_write16(&machine.spu,
             PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x0080u));
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_CONTROL_OFFSET,
+            PSX_SPU_CD_AUDIO_ENABLE));
         assert(psx_xa_resampler_init(&machine.xa_resampler, 37800u));
         machine.cdrom.xa_audio_clock_rate_hz = 37800u;
         machine.cdrom.xa_pcm_sample_rate = 37800u;
@@ -631,6 +634,9 @@ int main(void)
             PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x0080u));
         assert(psx_spu_write16(&machine.spu,
             PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x0080u));
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_CONTROL_OFFSET,
+            PSX_SPU_CD_AUDIO_ENABLE));
         assert(psx_xa_resampler_init(&machine.xa_resampler, 18900u));
         machine.cdrom.xa_audio_clock_rate_hz = 18900u;
         machine.cdrom.xa_pcm_sample_rate = 18900u;
@@ -670,6 +676,9 @@ int main(void)
             PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x0080u));
         assert(psx_spu_write16(&machine.spu,
             PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x0080u));
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_CONTROL_OFFSET,
+            PSX_SPU_CD_AUDIO_ENABLE));
         machine.cdrom.xa_pcm_count = 8u;
         machine.cdrom.xa_audio_due_frames = 8u;
         machine.cdrom.xa_pcm_sample_rate = 18900u;
@@ -1271,6 +1280,9 @@ int main(void)
             PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_LEFT_OFFSET, 0x0080u));
         assert(psx_spu_write16(&machine.spu,
             PSX_SPU_BASE_ADDR + PSX_SPU_CD_VOLUME_RIGHT_OFFSET, 0x0080u));
+        assert(psx_spu_write16(&machine.spu,
+            PSX_SPU_BASE_ADDR + PSX_SPU_CONTROL_OFFSET,
+            PSX_SPU_CD_AUDIO_ENABLE));
         assert(psx_xa_resampler_init(&machine.xa_resampler, 37800u));
         machine.cdrom.xa_audio_clock_rate_hz = 37800u;
         machine.cdrom.xa_pcm_sample_rate = 37800u;
