@@ -16,8 +16,9 @@ typedef struct {
     atomic_uint read_index;
     atomic_uint write_index;
     atomic_uint frame_count; /* Approximate occupancy/diagnostic snapshot. */
-    atomic_uint_fast64_t dropped_frames;
-    atomic_uint_fast64_t underrun_frames;
+    /* Producer-owned / consumer-owned diagnostics; inspect only while stopped. */
+    uint64_t dropped_frames;
+    uint64_t underrun_frames;
     bool initialized;
 } PsxAudioBuffer;
 
