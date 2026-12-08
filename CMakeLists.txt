@@ -98,6 +98,7 @@ set(DREAMPSX_TESTS
     test_machine_boot
     test_memory
     test_spu
+    test_spu_cd_input_edges
     test_sio
     test_audio_buffer
     test_dreamcast_audio_stream
