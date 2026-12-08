@@ -860,7 +860,7 @@ int main(void)
         PsxCdrom cdrom = {0};
         PsxDmaTransferEvent event = {0};
         static uint8_t iso[PSX_CDROM_SECTOR_SIZE * 2u];
-        uint32_t first = 0u, second = 0u;
+        uint32_t first = 0u, boundary = 0u, second = 0u;
         uint64_t gpu_words_before = 0u;
 
         for (unsigned i = 0u; i < PSX_CDROM_SECTOR_SIZE; ++i) {
@@ -936,15 +936,22 @@ int main(void)
         assert(psx_dma_active_mask(&dma) == 0u);
         assert(psx_dma_cdrom_words_transferred(&dma) == 1024u);
         assert(psx_bus_read32(&bus, 0x300u, &first));
+        assert(psx_bus_read32(&bus, 0xafcu, &boundary));
         assert(psx_bus_read32(&bus, 0xb00u, &second));
         assert(first == ((uint32_t)iso[0] |
                          ((uint32_t)iso[1] << 8u) |
                          ((uint32_t)iso[2] << 16u) |
                          ((uint32_t)iso[3] << 24u)));
+        assert(boundary == ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE - 4u] |
+                            ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE - 3u] << 8u) |
+                            ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE - 2u] << 16u) |
+                            ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE - 1u] << 24u)));
         assert(second == ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE] |
                           ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 1u] << 8u) |
                           ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 2u] << 16u) |
                           ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 3u] << 24u)));
+        assert(dma.channel[3].madr == 0x1300u);
+        assert((dma.channel[3].bcr & 0xffffu) == 0u);
         assert(psx_dma_last_transfer_event(&dma, &event));
         assert(event.channel == 3u);
         assert(event.payload_words == 1024u);
