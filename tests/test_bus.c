@@ -271,6 +271,49 @@ int main(void)
         psx_bus_attach_dma(&bus, NULL);
     }
 
+    /* Simultaneous ready requests obey DPCR priority, then the waiting
+     * channel gets a fresh arbitration opportunity after the winner retires. */
+    {
+        PsxDmaController dma = {0};
+        uint32_t node = 0u;
+        const uint32_t dpcr = (9u << 8u) | (8u << 24u);
+
+        assert(psx_dma_init(&dma));
+        psx_bus_attach_dma(&bus, &dma);
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
+        assert(psx_memory_write32(&memory, 0x500u, 0u));
+
+        /* Queue GPU2 (priority 1) and OTC6 (priority 0) while disabled. */
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x20u, 0x500u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x24u, 1u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x28u,
+                               0x11000001u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x60u, 0x1400u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x64u, 1u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x68u,
+                               0x11000002u));
+        assert((psx_dma_queued_mask(&dma) & ((1u << 2u) | (1u << 6u))) ==
+               ((1u << 2u) | (1u << 6u)));
+
+        /* Enabling both at once must service OTC6 first, despite its higher
+         * channel number, because priority zero outranks GPU2 priority one. */
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR, dpcr));
+        assert(psx_bus_read32(&bus, 0x1400u, &node));
+        assert(node == 0x00ffffffu);
+        assert((dma.channel[6].chcr & (1u << 24u)) == 0u);
+        assert((dma.channel[2].chcr & (1u << 24u)) != 0u);
+        assert((psx_dma_queued_mask(&dma) & (1u << 2u)) != 0u);
+        assert(psx_dma_data_words_transferred(&dma) == 1u);
+
+        /* A new arbitration pass must now service the still-pending GPU. */
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR, dpcr));
+        assert((dma.channel[2].chcr & (1u << 24u)) == 0u);
+        assert((psx_dma_queued_mask(&dma) & (1u << 2u)) == 0u);
+        assert(psx_dma_data_words_transferred(&dma) == 2u);
+        psx_bus_attach_dma(&bus, NULL);
+        assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000000u));
+    }
+
     /* GPU DMA2 manual mode: RAM command packet -> GP0 -> VRAM, with
      * completion reported through DICR and the shared DMA IRQ source. */
     {
