@@ -465,6 +465,14 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
             psx_irq_set_line(&machine->irq, 7u, false);
             psx_machine_refresh_interrupts(machine);
         }
+
+        /* DMA request deadlines share the same scheduler timeline as the
+         * GPU, timers and serial port. Advance them per committed slice so
+         * endpoint re-arbitration occurs at its actual cycle boundary,
+         * rather than after the caller's entire multi-slice advance. */
+        if (!psx_bus_advance_dma_cycles(&machine->bus, step))
+            return false;
+
         if (machine->gpu_scanline_cycle_phase >= line_period) {
             PsxGpuVideoState video;
             machine->gpu_scanline_cycle_phase = 0u;
@@ -526,8 +534,6 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
     } else {
         machine->cdrom_sector_cycle_phase = 0u;
     }
-    if (!psx_bus_advance_dma_cycles(&machine->bus, cycles))
-        return false;
     machine->elapsed_system_cycles += cycles;
     return true;
 }
