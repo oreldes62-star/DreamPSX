@@ -641,6 +641,11 @@ static void test_machine_gpu_dma_request_chunking(void)
                                   word));
     }
 
+    /* GP1(04h)=2 selects CPU-to-GP0 DMA; without this endpoint direction
+     * the request-mode channel correctly refuses the transfer. */
+    assert(psx_bus_write32(&whole.machine.bus, 0x1f801814u, 0x04000002u));
+    assert(psx_bus_write32(&sliced.machine.bus, 0x1f801814u, 0x04000002u));
+
     assert(psx_bus_write32(&whole.machine.bus, PSX_DMA_DPCR_ADDR,
                            whole.machine.dma.dpcr | (1u << 11u)));
     assert(psx_bus_write32(&sliced.machine.bus, PSX_DMA_DPCR_ADDR,
