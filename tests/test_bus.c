@@ -1044,6 +1044,11 @@ int main(void)
         assert(psx_bus_read32(&bus, 0x700u, &otc_node));
         assert(otc_node == 0x00ffffffu);
         assert((dma.channel[6].chcr & (1u << 24u)) == 0u);
+        assert((dma.dicr & (1u << 30u)) != 0u);
+        assert(psx_dma_last_transfer_event(&dma, &event));
+        assert(event.channel == 6u);
+        assert(event.payload_words == 1u);
+        assert(event.completed);
         assert(dma.channel[3].madr == 0x584u);
         assert((dma.channel[3].bcr & 0xffffu) == 31u);
         assert((dma.channel[3].chcr & (1u << 24u)) != 0u);
@@ -1085,6 +1090,7 @@ int main(void)
         assert(event.payload_words == 64u);
         assert(event.completed);
         assert((dma.dicr & (1u << 27u)) != 0u);
+        assert((dma.dicr & (1u << 30u)) != 0u);
 
         psx_cdrom_unmount(&cdrom);
         psx_bus_attach_cdrom(&bus, NULL);
