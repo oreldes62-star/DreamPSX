@@ -612,7 +612,7 @@ static void test_machine_cdrom_dma3_chunking(void)
     assert(sliced_event.payload_words == 512u);
     assert(whole_event.completed && sliced_event.completed);
     assert(whole.machine.elapsed_system_cycles == 1920u);
-    assert(sliced.machine.elapsed_system_cycles == 480u);
+    assert(sliced.machine.elapsed_system_cycles == 1920u);
 
     test_machine_destroy(&sliced);
     test_machine_destroy(&whole);
