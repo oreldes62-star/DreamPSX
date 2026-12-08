@@ -674,9 +674,10 @@ int main(void)
         for (uint32_t i = 0u; i < 8u; ++i)
             assert(psx_memory_write32(&gpu_memory, 0x300u + i * 4u,
                                       0xe1001000u + i));
-        for (uint32_t i = 0u; i < 16u; ++i)
+        /* Leave four FIFO slots available to force partial DMA progress. */
+        for (uint32_t i = 0u; i < 12u; ++i)
             assert(psx_gpu_gp0_enqueue(&gpu, 0xe1000000u + i));
-        assert(psx_gpu_gp0_pending(&gpu) == 16u);
+        assert(psx_gpu_gp0_pending(&gpu) == 12u);
 
         assert(psx_dma_write32(&gpu_dma, PSX_DMA_DPCR_ADDR,
                                gpu_dma.dpcr | (1u << 11u)));
@@ -687,17 +688,17 @@ int main(void)
         assert(psx_dma_write32(&gpu_dma, PSX_DMA_BASE_ADDR + 0x28u,
                                (1u << 24u) | (1u << 9u) | 1u));
 
-        /* A saturated FIFO is a clean yield: no source word is consumed. */
+        /* Four slots are committed before backpressure. Progress must
+         * update MADR and the current BCR block remainder. */
         assert(psx_dma_execute_gpu_request_window_fifo(
                    &gpu_dma, &gpu_memory, &gpu, 8u, &completed));
         assert(!completed);
-        assert(gpu_dma.channel[2].madr == 0x300u);
-        assert(gpu_dma.channel[2].bcr == 0x00010008u);
-        assert(psx_dma_request_words_transferred(&gpu_dma) == 0u);
+        assert(gpu_dma.channel[2].madr == 0x310u);
+        assert(gpu_dma.channel[2].bcr == 0x00010004u);
+        assert(psx_dma_request_words_transferred(&gpu_dma) == 4u);
         assert(psx_gpu_gp0_pending(&gpu) == 16u);
 
-        /* Once eight slots are freed, the same request window resumes,
-         * accepts all eight words in order, and completes exactly once. */
+        /* Free eight slots, then resume at word four without replay. */
         assert(psx_gpu_gp0_service(&gpu, 8u, &serviced));
         assert(serviced == 8u);
         assert(psx_dma_execute_gpu_request_window_fifo(
@@ -707,10 +708,10 @@ int main(void)
         assert(gpu_dma.channel[2].bcr == 0u);
         assert(psx_dma_request_words_transferred(&gpu_dma) == 8u);
         assert(psx_dma_data_words_transferred(&gpu_dma) == 8u);
-        assert(psx_gpu_gp0_pending(&gpu) == 16u);
-        for (uint32_t i = 0u; i < 8u; ++i) {
+        assert(psx_gpu_gp0_pending(&gpu) == 12u);
+        for (uint32_t i = 0u; i < 4u; ++i) {
             const unsigned slot = (gpu.gp0_fifo_read + 8u + i) & 15u;
-            assert(gpu.gp0_fifo[slot] == 0xe1001000u + i);
+            assert(gpu.gp0_fifo[slot] == 0xe1001004u + i);
         }
         assert(psx_memory_read32(&gpu_memory, 0x31cu, &word));
         assert(word == 0xe1001007u);
