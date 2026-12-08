@@ -224,6 +224,47 @@ int main(void)
     assert(psx_dma_read32(&dma, PSX_DMA_DICR_ADDR, &value));
     assert((value & (1u << 31u)) == 0u);
 
+    /* DICR keeps per-channel completion flags independent. Clearing one
+     * W1C flag must not erase another channel's pending interrupt. */
+    psx_dma_reset(&dma);
+    assert(psx_dma_write32(&dma, PSX_DMA_DICR_ADDR,
+                           (1u << 23u) | (1u << 16u) | (1u << 18u)));
+    assert(psx_dma_complete_channel(&dma, 0u));
+    assert(psx_dma_complete_channel(&dma, 2u));
+    assert(psx_dma_irq_output(&dma));
+    assert(psx_dma_read32(&dma, PSX_DMA_DICR_ADDR, &value));
+    assert((value & ((1u << 24u) | (1u << 26u))) ==
+           ((1u << 24u) | (1u << 26u)));
+    assert((value & (1u << 31u)) != 0u);
+
+    /* Acknowledge channel 0 only; channel 2 must continue asserting IRQ. */
+    assert(psx_dma_write32(&dma, PSX_DMA_DICR_ADDR,
+                           (1u << 23u) | (1u << 16u) | (1u << 18u) |
+                           (1u << 24u)));
+    assert(psx_dma_irq_output(&dma));
+    assert(psx_dma_read32(&dma, PSX_DMA_DICR_ADDR, &value));
+    assert((value & (1u << 24u)) == 0u);
+    assert((value & (1u << 26u)) != 0u);
+    assert((value & (1u << 31u)) != 0u);
+
+    /* Masking the remaining channel suppresses master IRQ without
+     * discarding its latched completion flag. */
+    assert(psx_dma_write32(&dma, PSX_DMA_DICR_ADDR,
+                           (1u << 23u) | (1u << 16u)));
+    assert(!psx_dma_irq_output(&dma));
+    assert(psx_dma_read32(&dma, PSX_DMA_DICR_ADDR, &value));
+    assert((value & (1u << 26u)) != 0u);
+    assert((value & (1u << 31u)) == 0u);
+
+    /* Re-enabling the channel exposes the still-pending flag immediately. */
+    assert(psx_dma_write32(&dma, PSX_DMA_DICR_ADDR,
+                           (1u << 23u) | (1u << 16u) | (1u << 18u)));
+    assert(psx_dma_irq_output(&dma));
+    assert(psx_dma_write32(&dma, PSX_DMA_DICR_ADDR,
+                           (1u << 23u) | (1u << 16u) | (1u << 18u) |
+                           (1u << 26u)));
+    assert(!psx_dma_irq_output(&dma));
+
     assert(!psx_dma_read32(&dma, PSX_DMA_BASE_ADDR + 0x0cu, &value));
     assert(psx_dma_read32(&dma, PSX_DMA_DPCR_ADDR, &value));
     assert(value == 0x0fffffffu);
