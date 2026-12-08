@@ -8,14 +8,20 @@ on:
       - "tools/create_homebrew_disc.py"
       - "src/**"
       - "include/dreampsx/**"
+      - "tests/**"
+      - "CMakeLists.txt"
+      - "README.md"
       - ".github/workflows/dreamcast-kos-audio.yml"
   pull_request:
     branches: [main]
     paths:
       - "platform/dreamcast/**"
       - "tools/create_homebrew_disc.py"
-      - "src/audio/**"
+      - "src/**"
       - "include/dreampsx/**"
+      - "tests/**"
+      - "CMakeLists.txt"
+      - "README.md"
       - ".github/workflows/dreamcast-kos-audio.yml"
   workflow_dispatch:
 
