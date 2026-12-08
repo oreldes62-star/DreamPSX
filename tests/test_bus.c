@@ -1402,13 +1402,19 @@ int main(void)
     {
         PsxDmaController dma = {0};
         PsxSpu test_spu = {0};
-        const uint64_t spu_before = 0u;
         uint32_t value = 0u;
 
         assert(psx_dma_init(&dma));
         assert(psx_spu_init(&test_spu));
         bus.spu = &test_spu;
         psx_bus_attach_dma(&bus, &dma);
+        {
+            size_t serviced = 0u;
+            /* The preceding request-window fixture leaves its final four
+             * words queued; start this arbitration test with an empty FIFO. */
+            assert(psx_gpu_gp0_service(&gpu, 16u, &serviced));
+            assert(serviced == 4u);
+        }
 
         /* Prepare a 20-word GPU upload; the first 16-word request window
          * fills GP0 and starts the GPU endpoint retry timer. */
