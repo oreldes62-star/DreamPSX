@@ -331,8 +331,6 @@ static bool bus_try_dma(PsxBus *bus)
     /* Only endpoints implemented in this build may claim the DMA bus. */
     if (selected != 2 && selected != 3 && selected != 4 && selected != 6) return true;
     channel = (unsigned)selected;
-    /* DMA3 event accounting uses its own counter so interleaved channels
-     * do not inflate the CD-ROM payload total. */
     /* An armed DMA3 is allowed to wait for the first CD-ROM data word.
      * Do not turn an empty FIFO into a failed MMIO write or a fake
      * incomplete-transfer event; the shared clock will retry when data lands. */
