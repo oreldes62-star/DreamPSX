@@ -9,8 +9,8 @@ bool psx_audio_buffer_init(PsxAudioBuffer *buffer)
     atomic_init(&buffer->read_index, 0u);
     atomic_init(&buffer->write_index, 0u);
     atomic_init(&buffer->frame_count, 0u);
-    atomic_init(&buffer->dropped_frames, 0u);
-    atomic_init(&buffer->underrun_frames, 0u);
+    buffer->dropped_frames = 0u;
+    buffer->underrun_frames = 0u;
     buffer->initialized = true;
     return true;
 }
@@ -22,8 +22,8 @@ void psx_audio_buffer_reset(PsxAudioBuffer *buffer)
     atomic_store_explicit(&buffer->read_index, 0u, memory_order_relaxed);
     atomic_store_explicit(&buffer->write_index, 0u, memory_order_relaxed);
     atomic_store_explicit(&buffer->frame_count, 0u, memory_order_relaxed);
-    atomic_store_explicit(&buffer->dropped_frames, 0u, memory_order_relaxed);
-    atomic_store_explicit(&buffer->underrun_frames, 0u, memory_order_relaxed);
+    buffer->dropped_frames = 0u;
+    buffer->underrun_frames = 0u;
     memset(buffer->samples, 0, sizeof(buffer->samples));
 }
 
@@ -59,9 +59,7 @@ size_t psx_audio_buffer_write(PsxAudioBuffer *buffer,
     }
     atomic_fetch_add_explicit(&buffer->frame_count, (uint32_t)accepted,
                               memory_order_relaxed);
-    atomic_fetch_add_explicit(&buffer->dropped_frames,
-                              (uint64_t)(frame_count - accepted),
-                              memory_order_relaxed);
+    buffer->dropped_frames += (uint64_t)(frame_count - accepted);
     /* Publish sample writes only after the complete accepted range is ready. */
     atomic_store_explicit(&buffer->write_index,
                           write_index + (uint32_t)accepted,
@@ -103,9 +101,7 @@ size_t psx_audio_buffer_read(PsxAudioBuffer *buffer,
 
     atomic_fetch_sub_explicit(&buffer->frame_count, (uint32_t)available,
                               memory_order_relaxed);
-    atomic_fetch_add_explicit(&buffer->underrun_frames,
-                              (uint64_t)(frame_capacity - available),
-                              memory_order_relaxed);
+    buffer->underrun_frames += (uint64_t)(frame_capacity - available);
     /* Release slots only after the callback has finished copying them. */
     atomic_store_explicit(&buffer->read_index,
                           read_index + (uint32_t)available,
