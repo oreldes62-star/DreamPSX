@@ -512,7 +512,7 @@ static void test_machine_cdrom_dma3_chunking(void)
     TestMachine sliced;
     static uint8_t iso[PSX_CDROM_SECTOR_SIZE];
     static const uint32_t chunks[] = {
-        13u, 1u, 29u, 2u, 61u, 3u, 101u, 5u, 127u, 7u, 131u
+        52u, 4u, 116u, 8u, 244u, 12u, 404u, 20u, 508u, 28u, 524u
     };
     PsxDmaTransferEvent whole_event = {0};
     PsxDmaTransferEvent sliced_event = {0};
@@ -567,9 +567,9 @@ static void test_machine_cdrom_dma3_chunking(void)
     assert(whole.machine.cdrom.data_count ==
            sliced.machine.cdrom.data_count);
 
-    /* Same 480 master cycles: one uninterrupted interval versus irregular
+    /* Same 1920 master cycles: one uninterrupted interval versus irregular
      * slices. This exercises the complete machine scheduler, not just bus DMA. */
-    assert(psx_machine_advance_system_cycles(&whole.machine, 480u));
+    assert(psx_machine_advance_system_cycles(&whole.machine, 1920u));
     {
         uint32_t advanced = 0u;
         for (size_t i = 0u; i < sizeof(chunks) / sizeof(chunks[0]); ++i) {
@@ -577,7 +577,7 @@ static void test_machine_cdrom_dma3_chunking(void)
                 &sliced.machine, chunks[i]));
             advanced += chunks[i];
         }
-        assert(advanced == 480u);
+        assert(advanced == 1920u);
     }
 
     assert(memcmp(whole.ram, sliced.ram, PSX_RAM_SIZE) == 0);
@@ -611,7 +611,7 @@ static void test_machine_cdrom_dma3_chunking(void)
     assert(whole_event.payload_words == 512u);
     assert(sliced_event.payload_words == 512u);
     assert(whole_event.completed && sliced_event.completed);
-    assert(whole.machine.elapsed_system_cycles == 480u);
+    assert(whole.machine.elapsed_system_cycles == 1920u);
     assert(sliced.machine.elapsed_system_cycles == 480u);
 
     test_machine_destroy(&sliced);
