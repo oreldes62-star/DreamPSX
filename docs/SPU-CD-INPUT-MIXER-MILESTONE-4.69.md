@@ -18,7 +18,7 @@
 
 ## Validation status
 
-The changes are committed to `main`. The most recent completed host CI run predates this milestone; a new host build and CTest run is still required before marking this milestone validated. Runtime CD-DA/XA playback and reverb quality still require listening tests in Flycast or on Dreamcast hardware.
+The implementation and its regression coverage are committed to `main`. The host build and CTest run completed on 2026-12-08 with **55/55 tests passing**, including the CD-input edge cases and XA-to-SPU integration regressions. A subsequent test-only hardening change also verifies that the KallistiOS backend rejects an invalid stream before initializing the sound subsystem; its dedicated pipeline result is pending. Runtime CD-DA/XA playback and reverb quality still require listening tests in Flycast or on Dreamcast hardware.
 
 ## Hardware reference
 
