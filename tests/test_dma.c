@@ -719,6 +719,74 @@ int main(void)
         assert((gpu_dma.dicr & (1u << 26u)) != 0u);
     }
 
+    /* GPU request DMA keeps BCR block geometry when FIFO pressure
+     * interrupts a window at and across block boundaries. */
+    {
+        PsxDmaController gpu_dma = {0};
+        PsxMemory gpu_memory = {0};
+        PsxGpu gpu = {0};
+        static uint8_t gpu_ram[PSX_RAM_SIZE];
+        static uint8_t gpu_bios[PSX_BIOS_SIZE];
+        static uint16_t gpu_vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
+        bool completed = false;
+        size_t serviced = 0u;
+
+        assert(psx_dma_init(&gpu_dma));
+        assert(psx_memory_init(&gpu_memory, gpu_ram, sizeof(gpu_ram),
+                               gpu_bios, sizeof(gpu_bios)));
+        assert(psx_gpu_init(&gpu, gpu_vram,
+                            PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT));
+        assert(psx_gpu_gp1_write(&gpu, 0x04000002u));
+        for (uint32_t i = 0u; i < 30u; ++i)
+            assert(psx_memory_write32(&gpu_memory, 0x500u + i * 4u,
+                                      0xe1002000u + i));
+        for (uint32_t i = 0u; i < 6u; ++i)
+            assert(psx_gpu_gp0_enqueue(&gpu, 0xe1000000u + i));
+
+        assert(psx_dma_write32(&gpu_dma, PSX_DMA_DPCR_ADDR,
+                               gpu_dma.dpcr | (1u << 11u)));
+        assert(psx_dma_write32(&gpu_dma, PSX_DMA_BASE_ADDR + 0x20u,
+                               0x500u));
+        assert(psx_dma_write32(&gpu_dma, PSX_DMA_BASE_ADDR + 0x24u,
+                               0x0003000au));
+        assert(psx_dma_write32(&gpu_dma, PSX_DMA_BASE_ADDR + 0x28u,
+                               (1u << 24u) | (1u << 9u) | 1u));
+
+        /* Ten words fill the FIFO exactly and retire the first BCR block. */
+        assert(psx_dma_execute_gpu_request_window_fifo(
+                   &gpu_dma, &gpu_memory, &gpu, 16u, &completed));
+        assert(!completed);
+        assert(gpu_dma.channel[2].madr == 0x528u);
+        assert(gpu_dma.channel[2].bcr == 0x0002000au);
+        assert(psx_dma_request_words_transferred(&gpu_dma) == 10u);
+
+        /* The next window accepts eight words: two finish block two,
+         * six enter block three, then FIFO backpressure yields. */
+        assert(psx_gpu_gp0_service(&gpu, 8u, &serviced));
+        assert(serviced == 8u);
+        assert(psx_dma_execute_gpu_request_window_fifo(
+                   &gpu_dma, &gpu_memory, &gpu, 16u, &completed));
+        assert(!completed);
+        assert(gpu_dma.channel[2].madr == 0x548u);
+        assert(gpu_dma.channel[2].bcr == 0x00010004u);
+        assert(psx_dma_request_words_transferred(&gpu_dma) == 26u);
+
+        assert(psx_gpu_gp0_service(&gpu, 8u, &serviced));
+        assert(serviced == 8u);
+        assert(psx_dma_execute_gpu_request_window_fifo(
+                   &gpu_dma, &gpu_memory, &gpu, 16u, &completed));
+        assert(completed);
+        assert(gpu_dma.channel[2].madr == 0x578u);
+        assert(gpu_dma.channel[2].bcr == 0u);
+        assert(psx_dma_request_words_transferred(&gpu_dma) == 30u);
+        assert(psx_gpu_gp0_pending(&gpu) == 12u);
+        for (uint32_t i = 0u; i < 4u; ++i) {
+            const unsigned slot = (gpu.gp0_fifo_read + 8u + i) & 15u;
+            assert(gpu.gp0_fifo[slot] == 0xe100201au + i);
+        }
+        assert((gpu_dma.channel[2].chcr & (1u << 24u)) == 0u);
+    }
+
     /* Channel 6 OTC constructs the descending ordering table used by
      * PS1 renderers. The final node must contain the 24-bit end marker. */
     {
