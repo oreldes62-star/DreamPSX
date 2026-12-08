@@ -310,6 +310,21 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
         if (psx_gpu_gp0_pending(&machine->gpu) != 0u && step > 1u)
             step = 1u;
 
+        /* Stop exactly at request-mode DMA re-assertion boundaries. If a
+         * caller's large slice crosses the retry deadline, bus arbitration
+         * would otherwise happen at the end of that slice and silently lose
+         * the cycles after DREQ became ready, making DMA depend on chunking. */
+        if ((machine->dma.channel[2].chcr & (1u << 24u)) != 0u &&
+            ((machine->dma.channel[2].chcr >> 9u) & 3u) == 1u &&
+            machine->dma.gpu_request_delay_cycles_remaining != 0u &&
+            step > machine->dma.gpu_request_delay_cycles_remaining)
+            step = machine->dma.gpu_request_delay_cycles_remaining;
+        if ((machine->dma.channel[4].chcr & (1u << 24u)) != 0u &&
+            ((machine->dma.channel[4].chcr >> 9u) & 3u) == 1u &&
+            machine->dma.spu_request_delay_cycles_remaining != 0u &&
+            step > machine->dma.spu_request_delay_cycles_remaining)
+            step = machine->dma.spu_request_delay_cycles_remaining;
+
         /* The machine commits scanline transitions at the end of each
          * line. During the line itself, drive timer synchronization from
          * the upcoming raster line rather than the previous committed line. */
