@@ -712,6 +712,15 @@ bool psx_dma_execute_gpu_linked_list_fifo_window(PsxDmaController *dma,
         return true;
     if (gpu->dma_direction != 2u) return false;
 
+    /* Keep FIFO backpressure state local to the endpoint service. A retry
+     * while GP0 is still full must not reread RAM; once space is available,
+     * clear the wait state and resume the saved payload cursor. */
+    if (dma->gpu_linked_fifo_waiting) {
+        if (psx_gpu_gp0_pending(gpu) >= PSX_GPU_GP0_FIFO_CAPACITY)
+            return true;
+        dma->gpu_linked_fifo_waiting = false;
+    }
+
     if (!dma->gpu_linked_fifo_active) {
         dma->gpu_linked_fifo_active = true;
         dma->gpu_linked_header_address = channel->madr & 0x00fffffcu;
