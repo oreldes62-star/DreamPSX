@@ -1476,7 +1476,10 @@ int main(void)
         }
         assert(psx_bus_advance_dma_cycles(
             &bus, PSX_DMA_GPU_REQUEST_RETRY_CYCLES));
-        assert(psx_dma_request_words_transferred(&dma) == 20u);
+        /* Include the one SPU word transferred during the GPU retry gap,
+         * then the final four GPU words after its endpoint re-request. */
+        assert(psx_dma_request_words_transferred(&dma) ==
+               request_words_before_spu + 5u);
         assert((dma.channel[2].chcr & (1u << 24u)) == 0u);
         bus.spu = &spu;
         psx_bus_attach_dma(&bus, NULL);
