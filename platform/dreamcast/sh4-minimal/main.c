@@ -15,7 +15,7 @@ int main(int argc, char **argv)
     dbgio_dev_select("fb");
     printf("DreamPSX SH-4 non-blocking boot test\n");
     printf("KallistiOS startup + framebuffer: OK\n");
-    printf("No waits, sleeps, interrupts, audio or PS1 core.\n");
+    printf("No waits, sleeps, audio or PS1 core.\n");
     printf("CPU is intentionally spinning in the main thread.\n");
 
     /* Keep the process alive without entering a blocking KOS primitive. */
