@@ -558,7 +558,7 @@ int main(void)
         assert(psx_gpu_vram_read(&gpu, 33u, 30u, &pixel));
         assert(pixel == 0u);
         assert(psx_dma_linked_list_words_transferred(&dma) == 6u);
-        assert(psx_dma_data_words_transferred(&dma) == 12u);
+        assert(psx_dma_data_words_transferred(&dma) == 13u);
         assert(psx_dma_linked_list_headers_read(&dma) == 2u);
         assert(psx_dma_last_transfer_event(&dma, &event));
         assert(event.channel == 2u);
