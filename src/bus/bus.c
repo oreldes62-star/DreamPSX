@@ -419,6 +419,11 @@ static bool bus_try_dma(PsxBus *bus)
             if (!bus->cdrom_dma_suspended) {
                 bus->cdrom_dma_payload_before = payload_before;
                 bus->cdrom_dma_headers_before = headers_before;
+            } else {
+                /* A new FIFO window means the suspended CD-ROM request has
+                 * resumed. Keep the original event baselines, but clear the
+                 * externally visible suspended state now that DMA3 owns bus. */
+                bus->cdrom_dma_suspended = false;
             }
             return true;
         }
