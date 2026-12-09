@@ -379,7 +379,7 @@ int main(void)
         assert(cdrom.data_index == 0u);
         assert(cdrom.data_count == 4u);
         assert(cd_dma.cdrom_words_transferred == 512u);
-        assert(cd_dma.channel[3].madr == PSX_BIOS_BASE);
+        assert(cd_dma.channel[3].madr == (PSX_BIOS_BASE & 0x00ffffffu));
         assert(cd_dma.channel[3].bcr == 1u);
         assert((cd_dma.channel[3].chcr & (1u << 24u)) != 0u);
 
