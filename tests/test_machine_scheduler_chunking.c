@@ -724,7 +724,12 @@ static void test_machine_gpu_dma_request_chunking(void)
     assert(whole_event.channel == 2u && sliced_event.channel == 2u);
     /* Transfer events describe the final endpoint attempt, which carries
      * the second 16-word FIFO slice; the cumulative DMA counter is 32. */
-    fprintf(stderr, "GPU DMA event payload: whole=%llu sliced=%llu completed=%u/%u cumulative=%llu/%llu\\n",\n            (unsigned long long)whole_event.payload_words,\n            (unsigned long long)sliced_event.payload_words,\n            whole_event.completed ? 1u : 0u, sliced_event.completed ? 1u : 0u,\n            (unsigned long long)psx_dma_data_words_transferred(&whole.machine.dma),\n            (unsigned long long)psx_dma_data_words_transferred(&sliced.machine.dma));\n    assert(whole_event.payload_words == 16u);
+    fprintf(stderr, "GPU DMA event payload: whole=%llu sliced=%llu completed=%u/%u cumulative=%llu/%llu\n",
+            (unsigned long long)whole_event.payload_words,
+            (unsigned long long)sliced_event.payload_words,
+            whole_event.completed ? 1u : 0u, sliced_event.completed ? 1u : 0u,
+            (unsigned long long)psx_dma_data_words_transferred(&whole.machine.dma),
+            (unsigned long long)psx_dma_data_words_transferred(&sliced.machine.dma));
     assert(sliced_event.payload_words == 16u);
     assert(whole_event.completed && sliced_event.completed);
     assert(whole.machine.elapsed_system_cycles == 512u);
