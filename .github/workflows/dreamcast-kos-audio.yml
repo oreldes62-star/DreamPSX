@@ -71,6 +71,10 @@ jobs:
             pcercuei/dreamcast-toolchain:stable \
             sh -lc '. /workspace/environ.sh && sh-elf-readelf -h dreampsx-audio-smoke.elf && sh-elf-nm libdreampsx_core.a | grep -q 'psx_xa_resampler_init''
 
+      - name: Build non-blocking, VBlank and scheduler-sleep SH-4 test ELFs (no DreamPSX core)
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE/kos:/workspace" -v "$GITHUB_WORKSPACE:/project" -w /project/platform/dreamcast/sh4-minimal pcercuei/dreamcast-toolchain:stable sh -lc '. /workspace/environ.sh && make clean && make && sh-elf-readelf -h dreampsx-sh4-minimal.elf && sh-elf-readelf -h dreampsx-sh4-vblank.elf && sh-elf-readelf -h dreampsx-sh4-sleep.elf'
+
       - name: Build mkdcdisc image packager
         run: |
           sudo apt-get update
@@ -91,6 +95,42 @@ jobs:
             -N \
             -o platform/dreamcast/audio-smoke/dreampsx-diagnostic.cdi
 
+      - name: Package minimal SH-4 boot-test CDI
+        run: |
+          /tmp/mkdcdisc/builddir/mkdcdisc \
+            -e platform/dreamcast/sh4-minimal/dreampsx-sh4-minimal.elf \
+            -D platform/dreamcast/audio-smoke/disc-root \
+            -n "DreamPSX SH4 Minimal" \
+            -N \
+            -o platform/dreamcast/sh4-minimal/dreampsx-sh4-minimal.cdi
+          test -s platform/dreamcast/sh4-minimal/dreampsx-sh4-minimal.cdi
+          file platform/dreamcast/sh4-minimal/dreampsx-sh4-minimal.cdi
+          sha256sum platform/dreamcast/sh4-minimal/dreampsx-sh4-minimal.cdi
+
+      - name: Package blocking SH-4 boot-test CDI
+        run: |
+          /tmp/mkdcdisc/builddir/mkdcdisc \
+            -e platform/dreamcast/sh4-minimal/dreampsx-sh4-vblank.elf \
+            -D platform/dreamcast/audio-smoke/disc-root \
+            -n "DreamPSX SH4 VBlank" \
+            -N \
+            -o platform/dreamcast/sh4-minimal/dreampsx-sh4-vblank.cdi
+          test -s platform/dreamcast/sh4-minimal/dreampsx-sh4-vblank.cdi
+          file platform/dreamcast/sh4-minimal/dreampsx-sh4-vblank.cdi
+          sha256sum platform/dreamcast/sh4-minimal/dreampsx-sh4-vblank.cdi
+
+      - name: Package scheduler-sleep SH-4 boot-test CDI
+        run: |
+          /tmp/mkdcdisc/builddir/mkdcdisc \
+            -e platform/dreamcast/sh4-minimal/dreampsx-sh4-sleep.elf \
+            -D platform/dreamcast/audio-smoke/disc-root \
+            -n "DreamPSX SH4 Sleep" \
+            -N \
+            -o platform/dreamcast/sh4-minimal/dreampsx-sh4-sleep.cdi
+          test -s platform/dreamcast/sh4-minimal/dreampsx-sh4-sleep.cdi
+          file platform/dreamcast/sh4-minimal/dreampsx-sh4-sleep.cdi
+          sha256sum platform/dreamcast/sh4-minimal/dreampsx-sh4-sleep.cdi
+
       - name: Validate diagnostic CDI image
         run: |
           test -s platform/dreamcast/audio-smoke/dreampsx-diagnostic.cdi
@@ -105,4 +145,10 @@ jobs:
             platform/dreamcast/audio-smoke/dreampsx-audio-smoke.elf
             platform/dreamcast/audio-smoke/libdreampsx_core.a
             platform/dreamcast/audio-smoke/dreampsx-diagnostic.cdi
+            platform/dreamcast/sh4-minimal/dreampsx-sh4-minimal.elf
+            platform/dreamcast/sh4-minimal/dreampsx-sh4-minimal.cdi
+            platform/dreamcast/sh4-minimal/dreampsx-sh4-vblank.elf
+            platform/dreamcast/sh4-minimal/dreampsx-sh4-vblank.cdi
+            platform/dreamcast/sh4-minimal/dreampsx-sh4-sleep.elf
+            platform/dreamcast/sh4-minimal/dreampsx-sh4-sleep.cdi
           if-no-files-found: error

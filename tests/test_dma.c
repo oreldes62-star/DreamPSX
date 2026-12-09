@@ -319,6 +319,8 @@ int main(void)
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
 
         /* DMA3 must be enabled in DPCR and force-started in burst mode. */
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_DPCR_ADDR,
+                               cd_dma.dpcr | (1u << 15u)));
         assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x30u, 0x100u));
         assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x34u, 512u));
         assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x38u,
@@ -347,8 +349,6 @@ int main(void)
         assert(psx_dma_write32(&cd_dma, PSX_DMA_DICR_ADDR, 1u << 27u));
         assert(psx_dma_write32(&cd_dma, PSX_DMA_DPCR_ADDR,
                                cd_dma.dpcr & ~(1u << 15u)));
-        assert(psx_dma_write32(&cd_dma, PSX_DMA_DPCR_ADDR,
-                               cd_dma.dpcr | (1u << 15u)));
         assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x34u, 1u));
         assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x38u,
                                (1u << 24u) | (1u << 28u)));
@@ -368,6 +368,8 @@ int main(void)
         cdrom.sector_data[1] = 0x34u;
         cdrom.sector_data[2] = 0x56u;
         cdrom.sector_data[3] = 0x78u;
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_DPCR_ADDR,
+                               cd_dma.dpcr | (1u << 15u)));
         assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x30u,
                                PSX_BIOS_BASE)); /* BIOS is readable, not DMA-writable. */
         assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x34u, 1u));
@@ -377,9 +379,12 @@ int main(void)
         assert(cdrom.data_index == 0u);
         assert(cdrom.data_count == 4u);
         assert(cd_dma.cdrom_words_transferred == 512u);
-        assert(cd_dma.channel[3].madr == PSX_BIOS_BASE);
+        assert(cd_dma.channel[3].madr == (PSX_BIOS_BASE & 0x00ffffffu));
         assert(cd_dma.channel[3].bcr == 1u);
         assert((cd_dma.channel[3].chcr & (1u << 24u)) != 0u);
+
+        /* Restore the ISO sector bytes after the non-consuming BIOS check. */
+        for (unsigned i = 0u; i < 4u; ++i) cdrom.sector_data[i] = iso[i];
 
         /* An undersupplied FIFO commits one word, then fails on the
          * second read. MADR must expose the exact committed position while
@@ -1274,7 +1279,7 @@ int main(void)
                                spu_dma.dpcr | (1u << 19u)));
         assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x40u,
                                0x2000u));
-        assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x44u, 1u));
+        assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x44u, 0x00010001u));
         assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x48u,
                                0x11000200u));
         assert(psx_dma_execute_spu_request_block(&spu_dma, &spu_memory,

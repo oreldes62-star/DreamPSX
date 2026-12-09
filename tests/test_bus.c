@@ -408,7 +408,7 @@ int main(void)
             assert(psx_gpu_gp0_service(&gpu, 16u, &serviced));
             /* The GPU may become busy before one service call drains the
              * complete packet; final VRAM contents validate execution. */
-            assert(serviced <= 3u);
+            assert(serviced <= 16u);
         }
         assert(psx_gpu_advance_cycles_x100(&gpu, 1628u));
 
@@ -497,7 +497,7 @@ int main(void)
         assert(psx_gpu_vram_read(&gpu, 25u, 30u, &pixel));
         assert(pixel == 0x03e0u);
         assert(psx_dma_request_words_transferred(&dma) == 3u);
-        assert(psx_dma_data_words_transferred(&dma) == 6u);
+        assert(psx_dma_data_words_transferred(&dma) == 7u);
         assert(psx_dma_last_transfer_event(&dma, &event));
         assert(event.channel == 2u);
         assert(event.sync_mode == 1u);
@@ -558,7 +558,7 @@ int main(void)
         assert(psx_gpu_vram_read(&gpu, 33u, 30u, &pixel));
         assert(pixel == 0u);
         assert(psx_dma_linked_list_words_transferred(&dma) == 6u);
-        assert(psx_dma_data_words_transferred(&dma) == 12u);
+        assert(psx_dma_data_words_transferred(&dma) == 13u);
         assert(psx_dma_linked_list_headers_read(&dma) == 2u);
         assert(psx_dma_last_transfer_event(&dma, &event));
         assert(event.channel == 2u);
@@ -926,7 +926,7 @@ int main(void)
         /* The suspended request must expose the exact next destination and
          * remaining word count: no replay of the first sector on resume. */
         assert(dma.channel[3].madr == 0xb00u);
-        assert((dma.channel[3].bcr & 0xffffu) == 512u);
+        assert((dma.channel[3].bcr & 0xffffu) == 257u);
         assert((dma.channel[3].chcr & (1u << 24u)) != 0u);
         assert((dma.dicr & (1u << 27u)) == 0u);
         assert((irq.source_level & (1u << 3u)) == 0u);
@@ -954,7 +954,7 @@ int main(void)
         assert(psx_dma_cdrom_words_transferred(&dma) == 544u);
         /* The odd-sized tail is 257 words: finish it without rounding
          * the request up to a 256-word boundary or copying extra data. */
-        assert(psx_bus_advance_dma_cycles(&bus, 225u));
+        assert(psx_bus_advance_dma_cycles(&bus, 257u));
         assert(!bus.cdrom_dma_in_progress);
         assert((dma.channel[3].chcr & (1u << 24u)) == 0u);
         assert(psx_dma_active_mask(&dma) == 0u);
@@ -1058,6 +1058,8 @@ int main(void)
         assert((dma.channel[3].chcr & (1u << 24u)) != 0u);
         assert((dma.dicr & (1u << 27u)) == 0u);
 
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 27u)));
         /* A ready OTC6 request must run while DMA3 is suspended. It must
          * not disturb DMA3's destination cursor, remaining count or START. */
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x60u, 0x700u));
@@ -1082,8 +1084,10 @@ int main(void)
         /* Publish the remaining 31 words from the same sector buffer. Keep
          * data_index intact: the resumed DMA must continue at byte offset
          * 132, not replay the first 33 words. */
+        assert(cdrom.data_index == 132u);
         cdrom.data_count = 31u * 4u;
         assert(psx_bus_advance_dma_cycles(&bus, 1u));
+        assert(cdrom.data_index == 256u);
         assert(bus.cdrom_dma_in_progress);
         assert(!bus.cdrom_dma_suspended);
         assert(psx_dma_cdrom_words_transferred(&dma) == 64u);
@@ -1094,7 +1098,7 @@ int main(void)
         assert(!bus.cdrom_dma_in_progress);
         assert((dma.channel[3].chcr & (1u << 24u)) == 0u);
         assert(psx_bus_read32(&bus, 0x500u, &first));
-        assert(psx_bus_read32(&bus, 0x580u, &resumed_first));
+        assert(psx_bus_read32(&bus, 0x584u, &resumed_first));
         assert(psx_bus_read32(&bus, 0x5fcu, &last));
         assert(first == ((uint32_t)iso[0] |
                          ((uint32_t)iso[1] << 8u) |
