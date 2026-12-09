@@ -205,6 +205,9 @@ bool psx_bus_read32(const PsxBus *bus, uint32_t address, uint32_t *value)
     address = physical_address(address);
     if (bus->sio && psx_sio0_read32(bus->sio, address, value)) return true;
     if (bus->dma && psx_dma_read32(bus->dma, address, value)) return true;
+    /* A rejected DMA register access must not fall through to RAM. */
+    if (address >= PSX_DMA_BASE_ADDR && address <= PSX_DMA_DICR_ADDR)
+        return false;
     if (address == PSX_GPU_GP0_ADDR)
         return psx_gpu_read_data(bus->gpu, value);
     if (address == PSX_GPU_GP1_ADDR)
