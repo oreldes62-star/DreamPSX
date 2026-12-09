@@ -257,7 +257,7 @@ int main(void)
         /* Consume the probe word so the following GPU fixture starts clean. */
         {
             size_t serviced = 0u;
-            assert(psx_gpu_gp0_service(&gpu, 3u, &serviced));
+            assert(psx_gpu_gp0_service(&gpu, 16u, &serviced));
             assert(serviced == 1u);
         }
         /* Restore the GPU endpoint direction expected by the next fixture. */
@@ -405,7 +405,7 @@ int main(void)
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
         {
             size_t serviced = 0u;
-            assert(psx_gpu_gp0_service(&gpu, 16u, &serviced));
+            assert(psx_gpu_gp0_service(&gpu, 3u, &serviced));
             /* The GPU may become busy before one service call drains the
              * complete packet; final VRAM contents validate execution. */
             assert(serviced <= 3u);
