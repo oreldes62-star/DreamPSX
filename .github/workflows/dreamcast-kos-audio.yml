@@ -96,10 +96,10 @@ jobs:
 
       - name: Package minimal SH-4 boot-test CDI
         run: |
-          /tmp/mkdcdisc/builddir/mkdcdisc \\
-            -e platform/dreamcast/sh4-minimal/dreampsx-sh4-minimal.elf \\
-            -D platform/dreamcast/audio-smoke/disc-root \\
-            -n "DreamPSX SH4 Minimal" \\
+          /tmp/mkdcdisc/builddir/mkdcdisc \
+            -e platform/dreamcast/sh4-minimal/dreampsx-sh4-minimal.elf \
+            -D platform/dreamcast/audio-smoke/disc-root \
+            -n "DreamPSX SH4 Minimal" \
             -N \\
             -o platform/dreamcast/sh4-minimal/dreampsx-sh4-minimal.cdi
           test -s platform/dreamcast/sh4-minimal/dreampsx-sh4-minimal.cdi
