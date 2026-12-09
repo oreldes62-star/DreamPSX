@@ -8,8 +8,8 @@ int main(int argc, char **argv)
 
     /* Stage 0: initialize only the KallistiOS framebuffer console.
      * Deliberately avoid vblank waits, sleeps, semaphores, audio callbacks,
-     * Maple polling and every DreamPSX subsystem. This isolates a fault
-     * triggered by a blocked SH-4 thread from a core/frontend fault.
+     * Maple polling and every DreamPSX subsystem. This provides a baseline
+     * to compare against the VBlank and scheduler-sleep test executables.
      */
     vid_set_mode(DM_320x240, PM_RGB565);
     dbgio_dev_select("fb");
