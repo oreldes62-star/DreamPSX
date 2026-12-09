@@ -1084,8 +1084,10 @@ int main(void)
         /* Publish the remaining 31 words from the same sector buffer. Keep
          * data_index intact: the resumed DMA must continue at byte offset
          * 132, not replay the first 33 words. */
+        assert(cdrom.data_index == 132u);
         cdrom.data_count = 31u * 4u;
         assert(psx_bus_advance_dma_cycles(&bus, 1u));
+        assert(cdrom.data_index == 256u);
         assert(bus.cdrom_dma_in_progress);
         assert(!bus.cdrom_dma_suspended);
         assert(psx_dma_cdrom_words_transferred(&dma) == 64u);
