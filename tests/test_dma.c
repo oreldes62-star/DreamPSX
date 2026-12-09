@@ -319,8 +319,6 @@ int main(void)
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
 
         /* DMA3 must be enabled in DPCR and force-started in burst mode. */
-        assert(psx_dma_write32(&cd_dma, PSX_DMA_DPCR_ADDR,
-                               cd_dma.dpcr | (1u << 15u)));
         assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x30u, 0x100u));
         assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x34u, 512u));
         assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x38u,
@@ -359,6 +357,8 @@ int main(void)
         assert(psx_dma_cdrom_words_transferred(&cd_dma) == 512u);
         assert((cd_dma.dicr & (1u << 27u)) == 0u);
 
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_DPCR_ADDR,
+                               cd_dma.dpcr | (1u << 15u)));
         /* An invalid destination must be rejected before the CD-ROM
          * FIFO is popped; the pending word and DMA cursor remain intact. */
         cdrom.data_index = 0u;
