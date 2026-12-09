@@ -257,7 +257,7 @@ int main(void)
         /* Consume the probe word so the following GPU fixture starts clean. */
         {
             size_t serviced = 0u;
-            assert(psx_gpu_gp0_service(&gpu, 16u, &serviced));
+            assert(psx_gpu_gp0_service(&gpu, 3u, &serviced));
             assert(serviced == 1u);
         }
         /* Restore the GPU endpoint direction expected by the next fixture. */
