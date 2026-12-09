@@ -156,7 +156,9 @@ int main(void)
     assert(psx_spu_active_voice_mask(&spu) == 0x00000004u);
 
     /* Unknown hardware registers and invalid alignments are rejected. */
-    assert(!psx_bus_read32(&bus, 0x1f801080u, &word));
+    assert(psx_bus_read32(&bus, 0x1f801080u, &word));
+    assert(word == 0u);
+    assert(!psx_bus_read32(&bus, 0x1f8010f8u, &word));
     assert(!psx_bus_read16(&bus, 0x00000101u, &half));
     assert(!psx_bus_write32(&bus, 0x1f801072u, 0u));
     assert(!psx_bus_read32(NULL, 0u, &word));
