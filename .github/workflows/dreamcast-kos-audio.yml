@@ -100,7 +100,7 @@ jobs:
             -e platform/dreamcast/sh4-minimal/dreampsx-sh4-minimal.elf \
             -D platform/dreamcast/audio-smoke/disc-root \
             -n "DreamPSX SH4 Minimal" \
-            -N \\
+            -N \
             -o platform/dreamcast/sh4-minimal/dreampsx-sh4-minimal.cdi
           test -s platform/dreamcast/sh4-minimal/dreampsx-sh4-minimal.cdi
           file platform/dreamcast/sh4-minimal/dreampsx-sh4-minimal.cdi
