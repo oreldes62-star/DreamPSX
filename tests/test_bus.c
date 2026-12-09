@@ -1058,6 +1058,8 @@ int main(void)
         assert((dma.channel[3].chcr & (1u << 24u)) != 0u);
         assert((dma.dicr & (1u << 27u)) == 0u);
 
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 27u)));
         /* A ready OTC6 request must run while DMA3 is suspended. It must
          * not disturb DMA3's destination cursor, remaining count or START. */
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x60u, 0x700u));
