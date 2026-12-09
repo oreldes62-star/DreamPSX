@@ -319,7 +319,9 @@ int main(void)
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
 
         /* DMA3 must be enabled in DPCR and force-started in burst mode. */
-        assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x30u, 0x8100u));
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_DPCR_ADDR,
+                               cd_dma.dpcr | (1u << 15u)));
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x30u, 0x100u));
         assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x34u, 512u));
         assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x38u,
                                (1u << 24u) | (1u << 28u)));
