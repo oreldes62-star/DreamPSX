@@ -383,6 +383,9 @@ int main(void)
         assert(cd_dma.channel[3].bcr == 1u);
         assert((cd_dma.channel[3].chcr & (1u << 24u)) != 0u);
 
+        /* Restore the ISO sector bytes after the non-consuming BIOS check. */
+        for (unsigned i = 0u; i < 4u; ++i) cdrom.sector_data[i] = iso[i];
+
         /* An undersupplied FIFO commits one word, then fails on the
          * second read. MADR must expose the exact committed position while
          * burst-mode BCR and CHCR remain available for diagnosis. */
