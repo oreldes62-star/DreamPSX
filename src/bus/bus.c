@@ -203,11 +203,14 @@ bool psx_bus_read32(const PsxBus *bus, uint32_t address, uint32_t *value)
 {
     if (!bus || !bus->initialized || !value) return false;
     address = physical_address(address);
-    if (bus->sio && psx_sio0_read32(bus->sio, address, value)) return true;
-    if (bus->dma && psx_dma_read32(bus->dma, address, value)) return true;
-    /* A rejected DMA register access must not fall through to RAM. */
-    if (address >= PSX_DMA_BASE_ADDR && address <= PSX_DMA_DICR_ADDR)
+    /* Reserve the complete DMA register window before peripheral dispatch:
+     * an absent controller or an unmapped DMA register must never alias RAM
+     * or be claimed by another MMIO decoder. */
+    if (address >= PSX_DMA_BASE_ADDR && address <= PSX_DMA_DICR_ADDR) {
+        if (bus->dma && psx_dma_read32(bus->dma, address, value)) return true;
         return false;
+    }
+    if (bus->sio && psx_sio0_read32(bus->sio, address, value)) return true;
     if (address == PSX_GPU_GP0_ADDR)
         return psx_gpu_read_data(bus->gpu, value);
     if (address == PSX_GPU_GP1_ADDR)
