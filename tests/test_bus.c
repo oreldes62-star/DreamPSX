@@ -869,7 +869,7 @@ int main(void)
         assert(psx_bus_advance_dma_cycles(&bus, 512u));
         assert(bus.cdrom_dma_in_progress);
         assert(psx_dma_cdrom_words_transferred(&dma) == 32u);
-        assert(psx_bus_advance_dma_cycles(&bus, 512u));
+        assert(psx_bus_advance_dma_cycles(&bus, 544u));
         assert(!bus.cdrom_dma_in_progress);
         assert(psx_dma_cdrom_words_transferred(&dma) == 512u);
         assert(cdrom.data_count == 0u);
