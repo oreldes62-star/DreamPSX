@@ -1104,7 +1104,8 @@ int main(void)
         assert(!bus.cdrom_dma_in_progress);
         assert((dma.channel[3].chcr & (1u << 24u)) == 0u);
         assert(psx_bus_read32(&bus, 0x500u, &first));
-        assert(psx_bus_read32(&bus, 0x580u, &resumed_first));
+        /* DMA3 resumes at word 33: destination 0x584, source byte 132. */
+        assert(psx_bus_read32(&bus, 0x584u, &resumed_first));
         assert(psx_bus_read32(&bus, 0x5fcu, &last));
         assert(first == ((uint32_t)iso[0] |
                          ((uint32_t)iso[1] << 8u) |
