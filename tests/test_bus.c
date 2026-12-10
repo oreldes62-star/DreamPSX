@@ -958,8 +958,9 @@ int main(void)
         assert(psx_dma_cdrom_words_transferred(&dma) == 544u);
         /* The odd-sized tail is 257 words: finish it without rounding
          * the request up to a 256-word boundary or copying extra data. */
-        /* One final service cycle retires the completion-pending window. */
-        assert(psx_bus_advance_dma_cycles(&bus, 227u));
+        /* The resumed 32-word window plus the 225-word tail must both
+         * consume their modeled cycles before completion is retired. */
+        assert(psx_bus_advance_dma_cycles(&bus, 257u));
         assert(!bus.cdrom_dma_in_progress);
         assert((dma.channel[3].chcr & (1u << 24u)) == 0u);
         assert(psx_dma_active_mask(&dma) == 0u);
