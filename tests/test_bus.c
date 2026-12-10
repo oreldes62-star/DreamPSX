@@ -406,9 +406,10 @@ int main(void)
         {
             size_t serviced = 0u;
             assert(psx_gpu_gp0_service(&gpu, 16u, &serviced));
-            /* The GPU may become busy before one service call drains the
-             * complete packet; final VRAM contents validate execution. */
-            assert(serviced <= 3u);
+            /* The service API accepts a bounded word budget, not a
+             * packet-count budget; packet parsing and VRAM assertions below
+             * validate the endpoint's actual progress. */
+            assert(serviced <= 16u);
         }
         assert(psx_gpu_advance_cycles_x100(&gpu, 1628u));
 
