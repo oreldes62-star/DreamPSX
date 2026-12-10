@@ -395,9 +395,7 @@ int main(void)
         assert(cdrom.data_count == 0u);
         assert(psx_dma_cdrom_words_transferred(&cd_dma) == 513u);
         assert(psx_memory_read32(&memory, 0x200u, &word));
-        assert(word == ((uint32_t)iso[0] | ((uint32_t)iso[1] << 8u) |
-                        ((uint32_t)iso[2] << 16u) |
-                        ((uint32_t)iso[3] << 24u)));
+        assert(word == 0x78563412u);
         assert((cd_dma.dicr & (1u << 27u)) == 0u);
         assert((cd_dma.channel[3].chcr & (1u << 24u)) != 0u);
         assert(cd_dma.channel[3].madr == 0x204u);
