@@ -866,9 +866,9 @@ static void test_machine_spu_dma_read_request_chunking(void)
     }
 
     assert(psx_bus_write16(&whole.machine.bus,
-        PSX_SPU_BASE_ADDR + PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0100u));
+        PSX_SPU_BASE_ADDR + PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0020u));
     assert(psx_bus_write16(&sliced.machine.bus,
-        PSX_SPU_BASE_ADDR + PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0100u));
+        PSX_SPU_BASE_ADDR + PSX_SPU_TRANSFER_ADDR_OFFSET, 0x0020u));
     assert(psx_bus_write16(&whole.machine.bus,
         PSX_SPU_BASE_ADDR + PSX_SPU_CONTROL_OFFSET, 0x0030u));
     assert(psx_bus_write16(&sliced.machine.bus,
