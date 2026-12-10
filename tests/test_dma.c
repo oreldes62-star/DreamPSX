@@ -330,9 +330,8 @@ int main(void)
         assert(psx_dma_cdrom_words_transferred(&cd_dma) == 512u);
         assert(psx_dma_data_words_transferred(&cd_dma) == 512u);
         assert(psx_memory_read32(&memory, 0x100u, &word));
-        assert(word == ((uint32_t)iso[0] | ((uint32_t)iso[1] << 8u) |
-                        ((uint32_t)iso[2] << 16u) |
-                        ((uint32_t)iso[3] << 24u)));
+        /* The test deliberately replaced the pending FIFO bytes above. */
+        assert(word == 0x78563412u);
         assert(psx_memory_read32(&memory, 0x8fcu, &word));
         assert(word == ((uint32_t)iso[2044] |
                         ((uint32_t)iso[2045] << 8u) |
