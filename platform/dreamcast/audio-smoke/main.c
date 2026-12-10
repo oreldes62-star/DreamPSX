@@ -1579,7 +1579,21 @@ int main(int argc, char **argv)
                 PSX_MASTER_CYCLES_PER_10MS;
             while (psx_machine.elapsed_system_cycles < target_cycles) {
                 if (!psx_machine_step(&psx_machine)) {
+                    /* Capture guest CPU state before leaving the KOS loop. */
                     printf("ERROR: PS1 CPU execution failed\n");
+                    printf("PS1 CPU: PC=%08lx NEXT=%08lx FAULT=%08lx\n",
+                           (unsigned long)psx_machine.cpu.pc,
+                           (unsigned long)psx_machine.cpu.next_pc,
+                           (unsigned long)psx_machine.cpu.fault_address);
+                    printf("PS1 COP0: STATUS=%08lx CAUSE=%08lx EPC=%08lx BADVADDR=%08lx\n",
+                           (unsigned long)psx_machine.cop0_status,
+                           (unsigned long)psx_machine.cop0_cause,
+                           (unsigned long)psx_machine.cop0_epc,
+                           (unsigned long)psx_machine.cop0_badvaddr);
+                    printf("PS1 DMA: ACTIVE=%02lx QUEUED=%02lx CDIRQ=%u\n",
+                           (unsigned long)psx_dma_active_mask(&psx_machine.dma),
+                           (unsigned long)psx_dma_queued_mask(&psx_machine.dma),
+                           (unsigned)psx_cdrom_irq_output(&psx_machine.cdrom));
                     psx_kos_audio_backend_stop(&audio_backend);
                     return 1;
                 }
