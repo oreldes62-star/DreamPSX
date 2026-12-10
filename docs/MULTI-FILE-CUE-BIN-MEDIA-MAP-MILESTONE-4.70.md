@@ -48,3 +48,17 @@ All data, raw sector-info, Form 2, and CDDA reads must resolve the active track 
 ## Delivery gate
 
 Do not mark this milestone complete until host build, all CTest tests, the CD-ROM/DMA integration tests, and the Dreamcast smoke build pass. A CDI/Flycast test remains a separate frontend packaging and runtime validation step.
+
+## CD-ROM integration audit
+
+The current CD-ROM path already consumes media through the `psx_disc_*` API: `load_current_sector` resolves the current LBA and dispatches to the data, Form 2, or audio sector reader. `psx_cdrom_mount_disc` copies the descriptor by value. Therefore, the multi-file change can keep the CD-ROM FIFO, sector scheduler, XA decoder, CDDA PCM conversion, and DMA3 transfer logic unchanged if the media descriptor's readers correctly resolve each track's backing source. The integration tests must still prove this assumption at a BIN boundary.
+
+## Implementation sequence
+
+1. Introduce a bounded source table and per-track source index/file-local origin while retaining the legacy single-source fields for ABI/source compatibility during migration.
+2. Add explicit multi-file memory and reader mount APIs; the reader callback receives a source index so one context can serve all files.
+3. Parse each `FILE` section and associate subsequent tracks with that section. Reject unresolved source names and malformed section ordering before publishing a mounted descriptor.
+4. Centralize LBA-to-source-offset resolution and route every sector reader through it; keep all existing sector-specific validation in place.
+5. Add media-map unit tests first, then CD-ROM ReadN/DMA3 boundary tests, and finally run the Dreamcast build.
+
+The audit deliberately does not claim multi-file support is implemented yet: the current branch contains the design milestone only, and the source parser still rejects a second `FILE` line.
