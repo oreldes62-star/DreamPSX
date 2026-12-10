@@ -1066,6 +1066,10 @@ int main(void)
 
         /* A ready OTC6 request must run while DMA3 is suspended. It must
          * not disturb DMA3's destination cursor, remaining count or START. */
+        /* Enable OTC6 explicitly so the arbitration check exercises a
+         * runnable DMA request rather than a disabled channel fixture. */
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 15u) | (1u << 27u)));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x60u, 0x700u));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x64u, 1u));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x68u,
