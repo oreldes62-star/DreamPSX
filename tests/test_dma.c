@@ -1047,10 +1047,7 @@ int main(void)
                                spu_dma.dpcr | (1u << 19u)));
         assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x40u,
                                0x400u));
-        /* Sync mode 1 encodes block count in BCR[31:16] and words per block
-         * in BCR[15:0]; both are one for this single-word transfer. */
-        assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x44u,
-                               0x00010001u));
+        assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x44u, 1u));
         assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x48u,
                                0x11000001u));
         assert(!psx_dma_execute_spu_manual(&spu_dma, &spu_memory, &spu));
@@ -1276,7 +1273,10 @@ int main(void)
                                spu_dma.dpcr | (1u << 19u)));
         assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x40u,
                                0x2000u));
-        assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x44u, 1u));
+        /* Sync mode 1 encodes block count in BCR[31:16] and words per block
+         * in BCR[15:0]; both are one for this single-word transfer. */
+        assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x44u,
+                               0x00010001u));
         assert(psx_dma_write32(&spu_dma, PSX_DMA_BASE_ADDR + 0x48u,
                                0x11000200u));
         assert(psx_dma_execute_spu_request_block(&spu_dma, &spu_memory,
