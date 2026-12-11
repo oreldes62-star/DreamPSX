@@ -176,7 +176,7 @@ int main(void)
             &machine.bus, PSX_CDROM_SECTOR_SIZE / 4u));
         assert(machine.cdrom.data_count == 0u);
         assert(psx_dma_cdrom_words_transferred(&machine.dma) ==
-               4u * (PSX_CDROM_SECTOR_SIZE / 4u));
+               2u * (PSX_CDROM_SECTOR_SIZE / 4u));
         assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
         assert((machine.dma.dicr & (1u << (24u + 3u))) != 0u);
         assert(psx_memory_read32(&machine.memory, 0x1800u, &first_word));
@@ -258,7 +258,7 @@ int main(void)
         assert(machine.elapsed_system_cycles >= 3u * sector_period);
         assert(machine.cdrom.data_count == 0u);
         assert(psx_dma_cdrom_words_transferred(&machine.dma) ==
-               2u * (PSX_CDROM_SECTOR_SIZE / 4u));
+               4u * (PSX_CDROM_SECTOR_SIZE / 4u));
         assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
         assert((machine.dma.dicr & (1u << (24u + 3u))) != 0u);
         /* The later-sector INT1 and final DMA3 IRQ3 are independent
