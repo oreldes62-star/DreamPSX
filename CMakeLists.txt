@@ -50,6 +50,7 @@ enable_testing()
 
 set(DREAMPSX_TESTS
     test_dma
+    test_dma_cdrom_two_sector
     test_dma_irq
     test_cdrom
     test_iso9660
