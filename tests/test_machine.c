@@ -184,16 +184,16 @@ int main(void)
         psx_cdrom_unmount(&machine.cdrom);
         psx_machine_reset(&machine);
     }
-    /* Exercise a four-sector CD-ROM DMA3 transfer through the real machine
+    /* Exercise a eight-sector CD-ROM DMA3 transfer through the real machine
      * step loop. The CPU keeps executing NOPs while DMA3 waits at each sector
      * boundary; subsequent sectors are delivered by the shared master clock. */
     {
-        static uint8_t stream_image[4u * PSX_CDROM_SECTOR_SIZE];
+        static uint8_t stream_image[8u * PSX_CDROM_SECTOR_SIZE];
         const uint32_t sector_period =
             PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES;
         uint32_t first_word = 0u;
         uint32_t steps = 0u;
-        for (size_t sector = 0u; sector < 4u; ++sector) {
+        for (size_t sector = 0u; sector < 8u; ++sector) {
             for (size_t i = 0u; i < PSX_CDROM_SECTOR_SIZE; ++i) {
                 stream_image[sector * PSX_CDROM_SECTOR_SIZE + i] =
                     (uint8_t)(i * 13u + sector * 67u + (i >> 5u));
@@ -234,7 +234,7 @@ int main(void)
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x30u,
                                0x00002000u));
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x34u,
-                               4u * (PSX_CDROM_SECTOR_SIZE / 4u)));
+                               8u * (PSX_CDROM_SECTOR_SIZE / 4u)));
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x38u,
                                (1u << 24u) | (1u << 28u)));
 
@@ -248,17 +248,17 @@ int main(void)
         machine.cpu.delay_slot_pending = false;
         machine.cpu.load_delay_pending = false;
         while ((machine.dma.channel[3].chcr & (1u << 24u)) != 0u &&
-               steps < 3u * sector_period + 2048u) {
+               steps < 7u * sector_period + 2048u) {
             assert(psx_machine_step(&machine));
             ++steps;
         }
-        assert(steps >= 3u * sector_period);
+        assert(steps >= 7u * sector_period);
         assert(machine.cpu.pc >= PSX_SCRATCH_BASE &&
                machine.cpu.pc < PSX_SCRATCH_BASE + PSX_SCRATCH_SIZE);
-        assert(machine.elapsed_system_cycles >= 3u * sector_period);
+        assert(machine.elapsed_system_cycles >= 7u * sector_period);
         assert(machine.cdrom.data_count == 0u);
         assert(psx_dma_cdrom_words_transferred(&machine.dma) ==
-               4u * (PSX_CDROM_SECTOR_SIZE / 4u));
+               8u * (PSX_CDROM_SECTOR_SIZE / 4u));
         assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
         assert((machine.dma.dicr & (1u << (24u + 3u))) != 0u);
         /* The later-sector INT1 and final DMA3 IRQ3 are independent
@@ -267,7 +267,7 @@ int main(void)
         assert((psx_irq_read_stat(&machine.irq) &
                 ((1u << 2u) | (1u << 3u))) ==
                ((1u << 2u) | (1u << 3u)));
-        /* Validate the complete 4 KiB destination, not just sector
+        /* Validate the complete 8 KiB destination, not just sector
          * sentinels. This catches skipped, duplicated, reordered, and
          * endian-swapped words across the automatic sector boundary. */
         for (size_t offset = 0u; offset < sizeof(stream_image); offset += 4u) {
