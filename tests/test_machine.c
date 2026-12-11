@@ -176,7 +176,7 @@ int main(void)
             &machine.bus, PSX_CDROM_SECTOR_SIZE / 4u));
         assert(machine.cdrom.data_count == 0u);
         assert(psx_dma_cdrom_words_transferred(&machine.dma) ==
-               2u * (PSX_CDROM_SECTOR_SIZE / 4u));
+               4u * (PSX_CDROM_SECTOR_SIZE / 4u));
         assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
         assert((machine.dma.dicr & (1u << (24u + 3u))) != 0u);
         assert(psx_memory_read32(&machine.memory, 0x1800u, &first_word));
@@ -184,19 +184,20 @@ int main(void)
         psx_cdrom_unmount(&machine.cdrom);
         psx_machine_reset(&machine);
     }
-    /* Exercise a two-sector CD-ROM DMA3 transfer through the real machine
-     * step loop. The CPU keeps executing NOPs while DMA3 waits at the sector
-     * boundary; the next sector is delivered by the shared master clock. */
+    /* Exercise a four-sector CD-ROM DMA3 transfer through the real machine
+     * step loop. The CPU keeps executing NOPs while DMA3 waits at each sector
+     * boundary; subsequent sectors are delivered by the shared master clock. */
     {
-        static uint8_t stream_image[2u * PSX_CDROM_SECTOR_SIZE];
+        static uint8_t stream_image[4u * PSX_CDROM_SECTOR_SIZE];
         const uint32_t sector_period =
             PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES;
         uint32_t first_word = 0u;
         uint32_t steps = 0u;
-        for (size_t i = 0u; i < PSX_CDROM_SECTOR_SIZE; ++i) {
-            stream_image[i] = (uint8_t)i;
-            stream_image[PSX_CDROM_SECTOR_SIZE + i] =
-                (uint8_t)(0x80u + (i & 0x7fu));
+        for (size_t sector = 0u; sector < 4u; ++sector) {
+            for (size_t i = 0u; i < PSX_CDROM_SECTOR_SIZE; ++i) {
+                stream_image[sector * PSX_CDROM_SECTOR_SIZE + i] =
+                    (uint8_t)(i * 13u + sector * 67u + (i >> 5u));
+            }
         }
         assert(psx_cdrom_mount_iso(&machine.cdrom, stream_image,
                                    sizeof(stream_image)));
@@ -247,11 +248,11 @@ int main(void)
         machine.cpu.delay_slot_pending = false;
         machine.cpu.load_delay_pending = false;
         while ((machine.dma.channel[3].chcr & (1u << 24u)) != 0u &&
-               steps < sector_period + 2048u) {
+               steps < 3u * sector_period + 2048u) {
             assert(psx_machine_step(&machine));
             ++steps;
         }
-        assert(steps >= sector_period);
+        assert(steps >= 3u * sector_period);
         assert(machine.cpu.pc >= PSX_SCRATCH_BASE &&
                machine.cpu.pc < PSX_SCRATCH_BASE + PSX_SCRATCH_SIZE);
         assert(machine.elapsed_system_cycles >= sector_period);
