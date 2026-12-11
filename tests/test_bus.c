@@ -980,10 +980,10 @@ int main(void)
                           ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 2u] << 16u) |
                           ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 3u] << 24u)));
         assert(psx_bus_read32(&bus, 0x12fcu, &final));
-        assert(final == ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 508u * 4u] |
-                         ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 508u * 4u + 1u] << 8u) |
-                         ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 508u * 4u + 2u] << 16u) |
-                         ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 508u * 4u + 3u] << 24u)));
+        assert(final == ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 511u * 4u] |
+                         ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 511u * 4u + 1u] << 8u) |
+                         ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 511u * 4u + 2u] << 16u) |
+                         ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 511u * 4u + 3u] << 24u)));
         assert(dma.channel[3].madr == 0x1300u);
         assert((dma.channel[3].bcr & 0xffffu) == 0u);
         assert(psx_dma_last_transfer_event(&dma, &event));
