@@ -2140,6 +2140,54 @@ int main(void)
         psx_bus_attach_dma(&bus, NULL);
     }
 
+
+    /* Clearing CHCR.START must also retire a DMA3 request that is suspended
+     * at a CD-ROM sector boundary; it must not remain resumable forever. */
+    {
+        PsxDmaController dma = {0};
+        PsxCdrom cdrom = {0};
+        static uint8_t iso[2u * PSX_CDROM_SECTOR_SIZE];
+        for (unsigned i = 0u; i < sizeof(iso); ++i)
+            iso[i] = (uint8_t)(i * 9u + 0x31u);
+        assert(psx_dma_init(&dma));
+        assert(psx_cdrom_init(&cdrom));
+        assert(psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso)));
+        psx_bus_attach_dma(&bus, &dma);
+        psx_bus_attach_cdrom(&bus, &cdrom);
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 0u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 2u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 0u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 2u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
+                               dma.dpcr | (1u << 15u)));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x30u, 0x600u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x34u, 1024u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x38u,
+                               (1u << 24u) | (1u << 28u)));
+        assert(bus.cdrom_dma_in_progress);
+        assert(psx_bus_advance_dma_cycles(&bus, 512u));
+        assert(bus.cdrom_dma_suspended);
+        assert(!bus.cdrom_dma_in_progress);
+        assert(psx_dma_cdrom_words_transferred(&dma) == 512u);
+        assert((dma.dicr & (1u << 27u)) == 0u);
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x38u, 0u));
+        assert(psx_bus_advance_dma_cycles(&bus, 1u));
+        assert(!bus.cdrom_dma_suspended);
+        assert(!bus.cdrom_dma_in_progress);
+        assert((dma.channel[3].chcr & (1u << 24u)) == 0u);
+        assert((psx_dma_queued_mask(&dma) & (1u << 3u)) == 0u);
+        assert((dma.dicr & (1u << 27u)) == 0u);
+        assert(psx_dma_cdrom_words_transferred(&dma) == 512u);
+        psx_cdrom_unmount(&cdrom);
+        psx_bus_attach_cdrom(&bus, NULL);
+        psx_bus_attach_dma(&bus, NULL);
+    }
+
     puts("bus tests passed");
     return 0;
 }
