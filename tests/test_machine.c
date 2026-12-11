@@ -184,7 +184,7 @@ int main(void)
         psx_cdrom_unmount(&machine.cdrom);
         psx_machine_reset(&machine);
     }
-    /* Exercise a eight-sector CD-ROM DMA3 transfer through the real machine
+    /* Exercise an eight-sector CD-ROM DMA3 transfer through the real machine
      * step loop. The CPU keeps executing NOPs while DMA3 waits at each sector
      * boundary; subsequent sectors are delivered by the shared master clock. */
     {
@@ -267,7 +267,7 @@ int main(void)
         assert((psx_irq_read_stat(&machine.irq) &
                 ((1u << 2u) | (1u << 3u))) ==
                ((1u << 2u) | (1u << 3u)));
-        /* Validate the complete 8 KiB destination, not just sector
+        /* Validate the complete 16 KiB destination, not just sector
          * sentinels. This catches skipped, duplicated, reordered, and
          * endian-swapped words across the automatic sector boundary. */
         for (size_t offset = 0u; offset < sizeof(stream_image); offset += 4u) {
