@@ -102,11 +102,7 @@ jobs:
 
       - name: Package minimal Dreamcast startup diagnostic CDI
         run: |
-          /tmp/mkdcdisc/builddir/mkdcdisc \\
-            -e platform/dreamcast/startup-smoke/dreampsx-startup-smoke.elf \\
-            -n "DreamPSX Startup Diagnostic" \\
-            -N \\
-            -o platform/dreamcast/startup-smoke/dreampsx-startup-diagnostic.cdi
+          /tmp/mkdcdisc/builddir/mkdcdisc -e platform/dreamcast/startup-smoke/dreampsx-startup-smoke.elf -n "DreamPSX Startup Diagnostic" -N -o platform/dreamcast/startup-smoke/dreampsx-startup-diagnostic.cdi
 
       - name: Validate minimal startup diagnostic
         run: |
