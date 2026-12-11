@@ -553,7 +553,7 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
     /* If software clears CHCR.START during an active transfer, discard
      * the outstanding timed window. Already committed words remain valid;
      * cancellation must not generate a completion flag or IRQ. */
-    if (bus->cdrom_dma_in_progress &&
+    if ((bus->cdrom_dma_in_progress || bus->cdrom_dma_suspended) &&
         (dma->channel[3].chcr & (1u << 24u)) == 0u) {
         psx_dma_abort_channel(dma, 3u);
         bus->cdrom_dma_in_progress = false;
