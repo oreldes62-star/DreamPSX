@@ -2230,6 +2230,27 @@ int main(void)
         assert((dma.channel[3].chcr & (1u << 24u)) == 0u);
         assert((dma.dicr & (1u << 27u)) == 0u);
         assert((psx_dma_queued_mask(&dma) & (1u << 3u)) == 0u);
+
+        /* The cancelled request must not poison the channel: arm a fresh
+         * DMA3 request for the unread portion of the sector still in the
+         * CD-ROM FIFO and verify that it completes normally. */
+        const uint64_t remaining_words =
+            (uint64_t)(cdrom.data_count / sizeof(uint32_t));
+        assert(remaining_words != 0u);
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x30u, 0x1000u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x34u,
+                               (uint32_t)remaining_words));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x38u,
+                               (1u << 24u) | (1u << 28u)));
+        assert(bus.cdrom_dma_in_progress);
+        assert(psx_bus_advance_dma_cycles(&bus, 1024u));
+        assert(!bus.cdrom_dma_in_progress);
+        assert(!bus.cdrom_dma_suspended);
+        assert((dma.channel[3].chcr & (1u << 24u)) == 0u);
+        assert((dma.dicr & (1u << 27u)) != 0u);
+        assert(psx_dma_cdrom_words_transferred(&dma) ==
+               transferred_before_cancel + remaining_words);
+
         psx_cdrom_unmount(&cdrom);
         psx_bus_attach_cdrom(&bus, NULL);
         psx_bus_attach_dma(&bus, NULL);
