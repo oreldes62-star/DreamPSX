@@ -62,6 +62,15 @@ jobs:
             pcercuei/dreamcast-toolchain:stable \
             sh -lc '. /workspace/environ.sh && make clean && make'
 
+      - name: Build no-API SH-4 entrypoint diagnostic ELF
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/kos:/workspace" \
+            -v "$GITHUB_WORKSPACE:/project" \
+            -w /project/platform/dreamcast/startup-noapi \
+            pcercuei/dreamcast-toolchain:stable \
+            sh -lc '. /workspace/environ.sh && make clean && make'
+
       - name: Build DreamPSX AICA audio smoke-test ELF
         run: |
           docker run --rm \
