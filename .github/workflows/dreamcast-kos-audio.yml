@@ -53,6 +53,15 @@ jobs:
             pcercuei/dreamcast-toolchain:stable \
             sh .github/build-kos.sh dreamcast
 
+      - name: Build minimal DreamPSX SH-4 startup isolation ELF
+        run: |
+          docker run --rm \\
+            -v "$GITHUB_WORKSPACE/kos:/workspace" \\
+            -v "$GITHUB_WORKSPACE:/project" \\
+            -w /project/platform/dreamcast/startup-smoke \\
+            pcercuei/dreamcast-toolchain:stable \\
+            sh -lc '. /workspace/environ.sh && make clean && make'
+
       - name: Build DreamPSX AICA audio smoke-test ELF
         run: |
           docker run --rm \
@@ -91,6 +100,22 @@ jobs:
             -N \
             -o platform/dreamcast/audio-smoke/dreampsx-diagnostic.cdi
 
+      - name: Package minimal Dreamcast startup diagnostic CDI
+        run: |
+          /tmp/mkdcdisc/builddir/mkdcdisc \\
+            -e platform/dreamcast/startup-smoke/dreampsx-startup-smoke.elf \\
+            -n "DreamPSX Startup Diagnostic" \\
+            -N \\
+            -o platform/dreamcast/startup-smoke/dreampsx-startup-diagnostic.cdi
+
+      - name: Validate minimal startup diagnostic
+        run: |
+          test -s platform/dreamcast/startup-smoke/dreampsx-startup-smoke.elf
+          test -s platform/dreamcast/startup-smoke/dreampsx-startup-diagnostic.cdi
+          file platform/dreamcast/startup-smoke/dreampsx-startup-smoke.elf
+          file platform/dreamcast/startup-smoke/dreampsx-startup-diagnostic.cdi
+          sha256sum platform/dreamcast/startup-smoke/dreampsx-startup-diagnostic.cdi
+
       - name: Validate diagnostic CDI image
         run: |
           test -s platform/dreamcast/audio-smoke/dreampsx-diagnostic.cdi
@@ -105,4 +130,6 @@ jobs:
             platform/dreamcast/audio-smoke/dreampsx-audio-smoke.elf
             platform/dreamcast/audio-smoke/libdreampsx_core.a
             platform/dreamcast/audio-smoke/dreampsx-diagnostic.cdi
+            platform/dreamcast/startup-smoke/dreampsx-startup-smoke.elf
+            platform/dreamcast/startup-smoke/dreampsx-startup-diagnostic.cdi
           if-no-files-found: error
