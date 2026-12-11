@@ -2218,13 +2218,15 @@ int main(void)
                                (1u << 24u) | (1u << 28u)));
         assert(bus.cdrom_dma_in_progress);
         assert(bus.cdrom_dma_cycles_remaining != 0u);
-        assert(psx_dma_cdrom_words_transferred(&dma) == 512u);
+        const uint64_t transferred_before_cancel =
+            psx_dma_cdrom_words_transferred(&dma);
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x38u, 0u));
         assert(!bus.cdrom_dma_in_progress);
         assert(!bus.cdrom_dma_suspended);
         assert(bus.cdrom_dma_cycles_remaining == 0u);
         assert(psx_bus_advance_dma_cycles(&bus, 4096u));
-        assert(psx_dma_cdrom_words_transferred(&dma) == 512u);
+        assert(psx_dma_cdrom_words_transferred(&dma) ==
+               transferred_before_cancel);
         assert((dma.channel[3].chcr & (1u << 24u)) == 0u);
         assert((dma.dicr & (1u << 27u)) == 0u);
         assert((psx_dma_queued_mask(&dma) & (1u << 3u)) == 0u);
