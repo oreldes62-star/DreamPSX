@@ -55,11 +55,11 @@ jobs:
 
       - name: Build minimal DreamPSX SH-4 startup isolation ELF
         run: |
-          docker run --rm \\
-            -v "$GITHUB_WORKSPACE/kos:/workspace" \\
-            -v "$GITHUB_WORKSPACE:/project" \\
-            -w /project/platform/dreamcast/startup-smoke \\
-            pcercuei/dreamcast-toolchain:stable \\
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/kos:/workspace" \
+            -v "$GITHUB_WORKSPACE:/project" \
+            -w /project/platform/dreamcast/startup-smoke \
+            pcercuei/dreamcast-toolchain:stable \
             sh -lc '. /workspace/environ.sh && make clean && make'
 
       - name: Build DreamPSX AICA audio smoke-test ELF
