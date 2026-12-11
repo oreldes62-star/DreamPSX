@@ -131,7 +131,7 @@ jobs:
             -v "$GITHUB_WORKSPACE:/project" \
             -w /project/platform/dreamcast/startup-noapi \
             pcercuei/dreamcast-toolchain:stable \
-            sh -lc '. /workspace/environ.sh && sh-elf-readelf -h dreampsx-startup-noapi.elf | grep -q "Entry point address: *0x8c010000" && sh-elf-readelf -l dreampsx-startup-noapi.elf | grep -q LOAD && sh-elf-nm dreampsx-startup-noapi.elf | grep -q " _start$"'
+            sh -lc '. /workspace/environ.sh && sh-elf-readelf -h dreampsx-startup-noapi.elf | grep -q "Entry point address: *0x8c010000" && sh-elf-readelf -l dreampsx-startup-noapi.elf | grep -Eq "LOAD[[:space:]]+0x[0-9a-f]+[[:space:]]+0x8c010000" && sh-elf-nm dreampsx-startup-noapi.elf | grep -q " _start$" && test -z "$(sh-elf-nm -u dreampsx-startup-noapi.elf)"'
 
       - name: Validate diagnostic CDI image
         run: |
