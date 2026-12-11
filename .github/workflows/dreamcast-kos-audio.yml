@@ -126,6 +126,12 @@ jobs:
           file platform/dreamcast/startup-smoke/dreampsx-startup-smoke.elf
           file platform/dreamcast/startup-smoke/dreampsx-startup-diagnostic.cdi
           sha256sum platform/dreamcast/startup-smoke/dreampsx-startup-diagnostic.cdi
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/kos:/workspace" \
+            -v "$GITHUB_WORKSPACE:/project" \
+            -w /project/platform/dreamcast/startup-noapi \
+            pcercuei/dreamcast-toolchain:stable \
+            sh -lc '. /workspace/environ.sh && sh-elf-readelf -h dreampsx-startup-noapi.elf | grep -q "Entry point address: *0x8c010000" && sh-elf-readelf -l dreampsx-startup-noapi.elf | grep -q LOAD && sh-elf-nm dreampsx-startup-noapi.elf | grep -q " _start$"'
 
       - name: Validate diagnostic CDI image
         run: |
