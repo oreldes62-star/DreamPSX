@@ -234,7 +234,7 @@ int main(void)
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x30u,
                                0x00002000u));
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x34u,
-                               2u * (PSX_CDROM_SECTOR_SIZE / 4u)));
+                               4u * (PSX_CDROM_SECTOR_SIZE / 4u)));
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x38u,
                                (1u << 24u) | (1u << 28u)));
 
@@ -255,13 +255,13 @@ int main(void)
         assert(steps >= 3u * sector_period);
         assert(machine.cpu.pc >= PSX_SCRATCH_BASE &&
                machine.cpu.pc < PSX_SCRATCH_BASE + PSX_SCRATCH_SIZE);
-        assert(machine.elapsed_system_cycles >= sector_period);
+        assert(machine.elapsed_system_cycles >= 3u * sector_period);
         assert(machine.cdrom.data_count == 0u);
         assert(psx_dma_cdrom_words_transferred(&machine.dma) ==
                2u * (PSX_CDROM_SECTOR_SIZE / 4u));
         assert((machine.dma.channel[3].chcr & (1u << 24u)) == 0u);
         assert((machine.dma.dicr & (1u << (24u + 3u))) != 0u);
-        /* The second-sector INT1 and final DMA3 IRQ3 are independent
+        /* The later-sector INT1 and final DMA3 IRQ3 are independent
          * interrupt sources and must both survive the shared scheduler. */
         assert((machine.cdrom.interrupt_flags & 0x01u) != 0u);
         assert((psx_irq_read_stat(&machine.irq) &
