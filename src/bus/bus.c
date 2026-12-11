@@ -908,6 +908,23 @@ bool psx_bus_write32(PsxBus *bus, uint32_t address, uint32_t value)
         return psx_bus_queue_main_ram_write(bus, address, value, 4u);
     if (bus->dma && psx_dma_write32(bus->dma, address, value)) {
         bool transfer_ok = true;
+        /* Clearing DMA3 CHCR.START is an immediate cancellation, not an
+         * event deferred until the next machine-clock advance. Retire the
+         * timed CD-ROM window here so no later arbiter pass can resume it. */
+        if (address == PSX_DMA_BASE_ADDR + 0x38u &&
+            (bus->dma->channel[3].chcr & (1u << 24u)) == 0u &&
+            (bus->cdrom_dma_in_progress || bus->cdrom_dma_suspended)) {
+            psx_dma_abort_channel(bus->dma, 3u);
+            bus->cdrom_dma_in_progress = false;
+            bus->cdrom_dma_completion_pending = false;
+            bus->cdrom_dma_cycles_remaining = 0u;
+            bus->cdrom_dma_suspended = false;
+            psx_dma_record_transfer_event(
+                bus->dma, 3u, bus->cdrom_dma_control,
+                bus->cdrom_dma_payload_before,
+                bus->cdrom_dma_headers_before, false);
+            psx_dma_refresh_queue(bus->dma);
+        }
         /* Re-arbitrate after any channel is armed or DPCR is changed. */
         if ((address >= PSX_DMA_BASE_ADDR &&
              address < PSX_DMA_BASE_ADDR + 0x70u &&
