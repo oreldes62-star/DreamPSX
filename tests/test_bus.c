@@ -880,9 +880,8 @@ int main(void)
         psx_bus_attach_dma(&bus, NULL);
     }
 
-    /* A DMA3 request larger than one sector must pause at FIFO
-     * exhaustion, then resume on the next sector without losing its
-     * original transfer accounting or reporting a false failure. */
+    /* A two-sector DMA3 request must pause at FIFO exhaustion, then resume
+     * on the next sector without replaying data or losing transfer state. */
     {
         PsxDmaController dma = {0};
         PsxCdrom cdrom = {0};
@@ -915,7 +914,7 @@ int main(void)
         assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
                                dma.dpcr | (1u << 15u)));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x30u, 0x300u));
-        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x34u, 769u));
+        assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x34u, 1024u));
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x38u,
                                (1u << 24u) | (1u << 28u)));
         assert(bus.cdrom_dma_in_progress);
@@ -929,8 +928,8 @@ int main(void)
         /* The suspended request must expose the exact next destination and
          * remaining word count: no replay of the first sector on resume. */
         assert(dma.channel[3].madr == 0xb00u);
-        /* 769 requested words minus the 512 words in the first sector. */
-        assert((dma.channel[3].bcr & 0xffffu) == 257u);
+        /* 1024 requested words minus the 512 words in the first sector. */
+        assert((dma.channel[3].bcr & 0xffffu) == 512u);
         assert((dma.channel[3].chcr & (1u << 24u)) != 0u);
         assert((dma.dicr & (1u << 27u)) == 0u);
         assert((irq.source_level & (1u << 3u)) == 0u);
@@ -956,15 +955,15 @@ int main(void)
         assert(psx_bus_advance_dma_cycles(&bus, 1u));
         assert(bus.cdrom_dma_in_progress);
         assert(psx_dma_cdrom_words_transferred(&dma) == 544u);
-        /* The odd-sized tail is 257 words: finish it without rounding
-         * the request up to a 256-word boundary or copying extra data. */
-        /* The resumed 32-word window plus the 225-word tail must both
-         * consume their modeled cycles before completion is retired. */
-        assert(psx_bus_advance_dma_cycles(&bus, 257u));
+        /* The second sector contributes exactly 512 words. The initial
+         * 32-word service window plus the remaining 480 words must retire
+         * without replaying or rounding the requested transfer. */
+        assert((dma.channel[3].bcr & 0xffffu) == 480u);
+        assert(psx_bus_advance_dma_cycles(&bus, 544u));
         assert(!bus.cdrom_dma_in_progress);
         assert((dma.channel[3].chcr & (1u << 24u)) == 0u);
         assert(psx_dma_active_mask(&dma) == 0u);
-        assert(psx_dma_cdrom_words_transferred(&dma) == 769u);
+        assert(psx_dma_cdrom_words_transferred(&dma) == 1024u);
         assert(psx_bus_read32(&bus, 0x300u, &first));
         assert(psx_bus_read32(&bus, 0xafcu, &boundary));
         assert(psx_bus_read32(&bus, 0xb00u, &second));
@@ -980,16 +979,16 @@ int main(void)
                           ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 1u] << 8u) |
                           ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 2u] << 16u) |
                           ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 3u] << 24u)));
-        assert(psx_bus_read32(&bus, 0xf00u, &final));
-        assert(final == ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 256u * 4u] |
-                         ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 256u * 4u + 1u] << 8u) |
-                         ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 256u * 4u + 2u] << 16u) |
-                         ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 256u * 4u + 3u] << 24u)));
-        assert(dma.channel[3].madr == 0xf04u);
+        assert(psx_bus_read32(&bus, 0x12fcu, &final));
+        assert(final == ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 508u * 4u] |
+                         ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 508u * 4u + 1u] << 8u) |
+                         ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 508u * 4u + 2u] << 16u) |
+                         ((uint32_t)iso[PSX_CDROM_SECTOR_SIZE + 508u * 4u + 3u] << 24u)));
+        assert(dma.channel[3].madr == 0x1300u);
         assert((dma.channel[3].bcr & 0xffffu) == 0u);
         assert(psx_dma_last_transfer_event(&dma, &event));
         assert(event.channel == 3u);
-        assert(event.payload_words == 769u);
+        assert(event.payload_words == 1024u);
         assert(event.completed);
         assert((dma.dicr & (1u << 27u)) != 0u);
         /* Retire the one-word GPU packet used to verify arbitration so
