@@ -266,10 +266,20 @@ int main(void)
         assert((psx_irq_read_stat(&machine.irq) &
                 ((1u << 2u) | (1u << 3u))) ==
                ((1u << 2u) | (1u << 3u)));
-        assert(psx_memory_read32(&machine.memory, 0x2000u, &first_word));
-        assert(first_word == 0x03020100u);
-        assert(psx_memory_read32(&machine.memory, 0x2800u, &first_word));
-        assert(first_word == 0x83828180u);
+        /* Validate the complete 4 KiB destination, not just sector
+         * sentinels. This catches skipped, duplicated, reordered, and
+         * endian-swapped words across the automatic sector boundary. */
+        for (size_t offset = 0u; offset < sizeof(stream_image); offset += 4u) {
+            const uint32_t expected =
+                (uint32_t)stream_image[offset] |
+                ((uint32_t)stream_image[offset + 1u] << 8u) |
+                ((uint32_t)stream_image[offset + 2u] << 16u) |
+                ((uint32_t)stream_image[offset + 3u] << 24u);
+            assert(psx_memory_read32(&machine.memory,
+                                     0x2000u + (uint32_t)offset,
+                                     &first_word));
+            assert(first_word == expected);
+        }
         psx_cdrom_unmount(&machine.cdrom);
         psx_machine_reset(&machine);
     }
