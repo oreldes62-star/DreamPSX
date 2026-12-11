@@ -2251,6 +2251,32 @@ int main(void)
         assert(psx_dma_cdrom_words_transferred(&dma) ==
                transferred_before_cancel + remaining_words);
 
+        /* Check the committed prefix and resumed suffix byte-for-byte.
+         * This catches FIFO loss/duplication across cancellation, not just
+         * a plausible final transfer counter. */
+        for (unsigned word_index = 0u; word_index < 32u; ++word_index) {
+            const unsigned offset = word_index * 4u;
+            const uint32_t expected =
+                (uint32_t)iso[offset] |
+                ((uint32_t)iso[offset + 1u] << 8u) |
+                ((uint32_t)iso[offset + 2u] << 16u) |
+                ((uint32_t)iso[offset + 3u] << 24u);
+            assert(psx_memory_read32(&memory, 0x800u + offset, &word));
+            assert(word == expected);
+        }
+        for (uint32_t word_index = 0u;
+             word_index < (uint32_t)remaining_words; ++word_index) {
+            const unsigned offset = (word_index + 32u) * 4u;
+            const uint32_t expected =
+                (uint32_t)iso[offset] |
+                ((uint32_t)iso[offset + 1u] << 8u) |
+                ((uint32_t)iso[offset + 2u] << 16u) |
+                ((uint32_t)iso[offset + 3u] << 24u);
+            assert(psx_memory_read32(&memory, 0x1000u +
+                                     word_index * 4u, &word));
+            assert(word == expected);
+        }
+
         psx_cdrom_unmount(&cdrom);
         psx_bus_attach_cdrom(&bus, NULL);
         psx_bus_attach_dma(&bus, NULL);
