@@ -29,7 +29,7 @@ on:
 
 jobs:
   build-audio-smoke:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - name: Check out DreamPSX
@@ -52,6 +52,24 @@ jobs:
             -w /workspace \
             pcercuei/dreamcast-toolchain:stable \
             sh .github/build-kos.sh dreamcast
+
+      - name: Build minimal DreamPSX SH-4 startup isolation ELF
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/kos:/workspace" \
+            -v "$GITHUB_WORKSPACE:/project" \
+            -w /project/platform/dreamcast/startup-smoke \
+            pcercuei/dreamcast-toolchain:stable \
+            sh -lc '. /workspace/environ.sh && make clean && make'
+
+      - name: Build no-API SH-4 entrypoint diagnostic ELF
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/kos:/workspace" \
+            -v "$GITHUB_WORKSPACE:/project" \
+            -w /project/platform/dreamcast/startup-noapi \
+            pcercuei/dreamcast-toolchain:stable \
+            sh -lc '. /workspace/environ.sh && make clean && make'
 
       - name: Build DreamPSX AICA audio smoke-test ELF
         run: |
@@ -91,6 +109,30 @@ jobs:
             -N \
             -o platform/dreamcast/audio-smoke/dreampsx-diagnostic.cdi
 
+      - name: Package minimal Dreamcast startup diagnostic CDI
+        run: |
+          /tmp/mkdcdisc/builddir/mkdcdisc -e platform/dreamcast/startup-smoke/dreampsx-startup-smoke.elf -n "DreamPSX Startup Diagnostic" -N -o platform/dreamcast/startup-smoke/dreampsx-startup-diagnostic.cdi
+
+      - name: Package bare SH-4 entrypoint diagnostic CDI
+        run: |
+          /tmp/mkdcdisc/builddir/mkdcdisc -e platform/dreamcast/startup-noapi/dreampsx-startup-noapi.elf -n "DreamPSX Bare SH4 Diagnostic" -N -o platform/dreamcast/startup-noapi/dreampsx-startup-noapi.cdi
+
+      - name: Validate minimal startup diagnostic
+        run: |
+          test -s platform/dreamcast/startup-smoke/dreampsx-startup-smoke.elf
+          test -s platform/dreamcast/startup-smoke/dreampsx-startup-diagnostic.cdi
+          test -s platform/dreamcast/startup-noapi/dreampsx-startup-noapi.elf
+          test -s platform/dreamcast/startup-noapi/dreampsx-startup-noapi.cdi
+          file platform/dreamcast/startup-smoke/dreampsx-startup-smoke.elf
+          file platform/dreamcast/startup-smoke/dreampsx-startup-diagnostic.cdi
+          sha256sum platform/dreamcast/startup-smoke/dreampsx-startup-diagnostic.cdi
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/kos:/workspace" \
+            -v "$GITHUB_WORKSPACE:/project" \
+            -w /project/platform/dreamcast/startup-noapi \
+            pcercuei/dreamcast-toolchain:stable \
+            sh -lc '. /workspace/environ.sh && sh-elf-readelf -h dreampsx-startup-noapi.elf | grep -q "Entry point address: *0x8c010000" && sh-elf-readelf -l dreampsx-startup-noapi.elf | grep -Eq "LOAD[[:space:]]+0x[0-9a-f]+[[:space:]]+0x8c010000" && sh-elf-nm dreampsx-startup-noapi.elf | grep -q " _start$" && test -z "$(sh-elf-nm -u dreampsx-startup-noapi.elf)"'
+
       - name: Validate diagnostic CDI image
         run: |
           test -s platform/dreamcast/audio-smoke/dreampsx-diagnostic.cdi
@@ -105,4 +147,8 @@ jobs:
             platform/dreamcast/audio-smoke/dreampsx-audio-smoke.elf
             platform/dreamcast/audio-smoke/libdreampsx_core.a
             platform/dreamcast/audio-smoke/dreampsx-diagnostic.cdi
+            platform/dreamcast/startup-smoke/dreampsx-startup-smoke.elf
+            platform/dreamcast/startup-smoke/dreampsx-startup-diagnostic.cdi
+            platform/dreamcast/startup-noapi/dreampsx-startup-noapi.elf
+            platform/dreamcast/startup-noapi/dreampsx-startup-noapi.cdi
           if-no-files-found: error
