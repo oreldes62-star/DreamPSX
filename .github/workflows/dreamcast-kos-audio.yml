@@ -71,6 +71,15 @@ jobs:
             pcercuei/dreamcast-toolchain:stable \
             sh -lc '. /workspace/environ.sh && make clean && make'
 
+      - name: Build DreamPSX framebuffer video probe ELF
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/kos:/workspace" \
+            -v "$GITHUB_WORKSPACE:/project" \
+            -w /project/platform/dreamcast/video-probe \
+            pcercuei/dreamcast-toolchain:stable \
+            sh -lc '. /workspace/environ.sh && make clean && make'
+
       - name: Build DreamPSX AICA audio smoke-test ELF
         run: |
           docker run --rm \
@@ -100,6 +109,10 @@ jobs:
       - name: Generate redistributable PS1 homebrew disc payload
         run: python3 tools/create_homebrew_disc.py platform/dreamcast/audio-smoke/disc-root
 
+      - name: Package visible Dreamcast framebuffer probe CDI
+        run: |
+          /tmp/mkdcdisc/builddir/mkdcdisc -e platform/dreamcast/video-probe/dreampsx-video-probe.elf -n "DreamPSX Video Probe" -N -o platform/dreamcast/video-probe/dreampsx-video-probe.cdi
+
       - name: Package bootable Dreamcast diagnostic CDI
         run: |
           /tmp/mkdcdisc/builddir/mkdcdisc \
@@ -123,6 +136,8 @@ jobs:
           test -s platform/dreamcast/startup-smoke/dreampsx-startup-diagnostic.cdi
           test -s platform/dreamcast/startup-noapi/dreampsx-startup-noapi.elf
           test -s platform/dreamcast/startup-noapi/dreampsx-startup-noapi.cdi
+          test -s platform/dreamcast/video-probe/dreampsx-video-probe.elf
+          test -s platform/dreamcast/video-probe/dreampsx-video-probe.cdi
           file platform/dreamcast/startup-smoke/dreampsx-startup-smoke.elf
           file platform/dreamcast/startup-smoke/dreampsx-startup-diagnostic.cdi
           sha256sum platform/dreamcast/startup-smoke/dreampsx-startup-diagnostic.cdi
@@ -151,4 +166,6 @@ jobs:
             platform/dreamcast/startup-smoke/dreampsx-startup-diagnostic.cdi
             platform/dreamcast/startup-noapi/dreampsx-startup-noapi.elf
             platform/dreamcast/startup-noapi/dreampsx-startup-noapi.cdi
+            platform/dreamcast/video-probe/dreampsx-video-probe.elf
+            platform/dreamcast/video-probe/dreampsx-video-probe.cdi
           if-no-files-found: error
