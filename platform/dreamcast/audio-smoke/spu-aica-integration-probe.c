@@ -69,7 +69,7 @@ int main(int argc, char **argv)
         printf("STREAM BRIDGE: FAILED\n");
         for (;;) thd_sleep(1000);
     }
-    if (!queue_spu_audio(PSX_AUDIO_BUFFER_CAPACITY_FRAMES)) {
+    if (!queue_spu_audio(FRAMES_PER_TICK)) {
         printf("SPU PCM PREFILL: FAILED\n");
         for (;;) thd_sleep(1000);
     }
