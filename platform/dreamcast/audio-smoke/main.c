@@ -1648,6 +1648,16 @@ int main(int argc, char **argv)
                    (unsigned long long)psx_machine.audio_output.underrun_frames,
                    (unsigned long long)psx_machine.audio_output.dropped_frames,
                    (unsigned long)psx_machine.audio_output.frame_count);
+            if (ps1_program_loaded) {
+                printf("PS1: PC=%08lx NEXT=%08lx STATUS=%08lx CAUSE=%08lx "
+                       "IRQ=%04x DMA=%02lx\n",
+                       (unsigned long)psx_machine.cpu.pc,
+                       (unsigned long)psx_machine.cpu.next_pc,
+                       (unsigned long)psx_machine.cop0_status,
+                       (unsigned long)psx_machine.cop0_cause,
+                       (unsigned)psx_irq_read_stat(&psx_machine.irq),
+                       (unsigned long)psx_dma_active_mask(&psx_machine.dma));
+            }
             ticks_since_report = 0u;
         }
     }
