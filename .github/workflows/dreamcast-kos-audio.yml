@@ -108,6 +108,15 @@ jobs:
             pcercuei/dreamcast-toolchain:stable \
             sh -lc '. /workspace/environ.sh && sh-elf-readelf -h dreampsx-aica-probe.elf'
 
+      - name: Verify PS1 SPU to Dreamcast AICA integration probe ELF
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/kos:/workspace" \
+            -v "$GITHUB_WORKSPACE:/project" \
+            -w /project/platform/dreamcast/audio-smoke \
+            pcercuei/dreamcast-toolchain:stable \
+            sh -lc '. /workspace/environ.sh && sh-elf-readelf -h dreampsx-spu-aica-probe.elf'
+
       - name: Build mkdcdisc image packager
         run: |
           sudo apt-get update
@@ -156,6 +165,15 @@ jobs:
             -N \
             -o platform/dreamcast/audio-smoke/dreampsx-aica-probe.cdi
 
+      - name: Package PS1 SPU to Dreamcast AICA integration CDI
+        run: |
+          /tmp/mkdcdisc/builddir/mkdcdisc \
+            -e platform/dreamcast/audio-smoke/dreampsx-spu-aica-probe.elf \
+            -D platform/dreamcast/audio-smoke/disc-root \
+            -n "DreamPSX SPU AICA Integration" \
+            -N \
+            -o platform/dreamcast/audio-smoke/dreampsx-spu-aica-probe.cdi
+
       - name: Package minimal Dreamcast boot-probe CDI
         run: |
           /tmp/mkdcdisc/builddir/mkdcdisc \
@@ -183,6 +201,12 @@ jobs:
           file platform/dreamcast/audio-smoke/dreampsx-aica-probe.cdi
           sha256sum platform/dreamcast/audio-smoke/dreampsx-aica-probe.cdi
 
+      - name: Validate PS1 SPU to AICA integration CDI image
+        run: |
+          test -s platform/dreamcast/audio-smoke/dreampsx-spu-aica-probe.cdi
+          file platform/dreamcast/audio-smoke/dreampsx-spu-aica-probe.cdi
+          sha256sum platform/dreamcast/audio-smoke/dreampsx-spu-aica-probe.cdi
+
       - name: Validate boot-probe CDI image
         run: |
           test -s platform/dreamcast/boot-probe/dreampsx-boot-probe.cdi
@@ -209,6 +233,8 @@ jobs:
             platform/dreamcast/audio-smoke/dreampsx-homebrew-boot-probe.cdi
             platform/dreamcast/audio-smoke/dreampsx-aica-probe.elf
             platform/dreamcast/audio-smoke/dreampsx-aica-probe.cdi
+            platform/dreamcast/audio-smoke/dreampsx-spu-aica-probe.elf
+            platform/dreamcast/audio-smoke/dreampsx-spu-aica-probe.cdi
             platform/dreamcast/boot-probe/dreampsx-boot-probe.elf
             platform/dreamcast/boot-probe/dreampsx-boot-probe.cdi
           if-no-files-found: error
