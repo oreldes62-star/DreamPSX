@@ -21,6 +21,7 @@ static PsxMachine psx_machine;
 static PsxDreamcastAudioStream audio_stream;
 static PsxKosAudioBackend audio_backend;
 static PsxDiscImage game_disc;
+/* Keep one persistent GD-ROM handle for every CUE FILE entry. */
 static file_t game_bin_files[PSX_DISC_MAX_FILES];
 static char game_bin_names[PSX_DISC_MAX_FILES][128];
 static size_t game_bin_sizes[PSX_DISC_MAX_FILES];
