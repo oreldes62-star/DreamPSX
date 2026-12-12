@@ -96,6 +96,10 @@ bool psx_cdrom_mount_disc(PsxCdrom *cdrom, const PsxDiscImage *disc);
 bool psx_cdrom_mount_cue(PsxCdrom *cdrom, const char *cue_text,
                          size_t cue_size, const uint8_t *bin_data,
                          size_t bin_size);
+bool psx_cdrom_mount_cue_files(PsxCdrom *cdrom, const char *cue_text,
+                               size_t cue_size,
+                               const PsxDiscFileSource *files,
+                               size_t file_count);
 void psx_cdrom_unmount(PsxCdrom *cdrom);
 /* Deliver the next sector of an active ReadN stream once the previous
  * sector has been fully consumed. The caller supplies CD-sector timing. */

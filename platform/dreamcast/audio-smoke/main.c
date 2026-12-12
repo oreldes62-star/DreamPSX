@@ -21,10 +21,15 @@ static PsxMachine psx_machine;
 static PsxDreamcastAudioStream audio_stream;
 static PsxKosAudioBackend audio_backend;
 static PsxDiscImage game_disc;
-static file_t game_bin_file = FILEHND_INVALID;
+/* Keep one persistent GD-ROM handle for every CUE FILE entry. */
+static file_t game_bin_files[PSX_DISC_MAX_FILES];
+static char game_bin_names[PSX_DISC_MAX_FILES][128];
+static size_t game_bin_sizes[PSX_DISC_MAX_FILES];
+static PsxDiscFileSource game_bin_sources[PSX_DISC_MAX_FILES];
+static size_t game_bin_count;
+static bool game_bin_handles_initialized;
 static char game_cue_text[4096];
 static size_t game_cue_size;
-static size_t game_bin_size;
 
 static void write_le32(uint8_t *destination, uint32_t value)
 {
@@ -91,68 +96,103 @@ static bool read_game_bin_at(void *context, size_t offset,
     return true;
 }
 
-/* The current frontend intentionally accepts a single BIN file in the
- * Dreamcast disc root. Reject paths rather than silently resolving them
- * against an unintended directory. */
-static bool cue_bin_filename(const char *cue, size_t cue_size,
-                             char *filename, size_t filename_capacity)
+/* The current Dreamcast frontend resolves each CUE FILE against a
+ * root-level file on the GD-ROM. Each handle remains open for random reads. */
+static char cue_upper(char value)
 {
-    size_t position = 0u;
+    if (value >= 'a' && value <= 'z')
+        return (char)(value - ('a' - 'A'));
+    return value;
+}
+
+static bool cue_text_equal(const char *text, size_t length,
+                           const char *expected)
+{
+    size_t i;
+    for (i = 0u; i < length && expected[i] != '\0'; ++i)
+        if (cue_upper(text[i]) != cue_upper(expected[i])) return false;
+    return i == length && expected[i] == '\0';
+}
+
+static bool cue_bin_filenames(const char *cue, size_t cue_size,
+                              char filenames[PSX_DISC_MAX_FILES][128],
+                              size_t *file_count)
+{
+    size_t position = 0u, count = 0u;
+    if (!cue || !filenames || !file_count) return false;
 
     while (position < cue_size) {
-        size_t end = position, p;
+        size_t end = position, p, name_start, name_length;
         while (end < cue_size && cue[end] != '\n') ++end;
         p = position;
         while (p < end && (cue[p] == ' ' || cue[p] == '\t' ||
                            cue[p] == '\r')) ++p;
-        if (end - p >= 5u &&
-            (cue[p] == 'F' || cue[p] == 'f') &&
-            (cue[p + 1u] == 'I' || cue[p + 1u] == 'i') &&
-            (cue[p + 2u] == 'L' || cue[p + 2u] == 'l') &&
-            (cue[p + 3u] == 'E' || cue[p + 3u] == 'e') &&
-            (cue[p + 4u] == ' ' || cue[p + 4u] == '\t')) {
-            size_t length;
-            p += 5u;
+        if (end - p >= 4u && cue_text_equal(cue + p, 4u, "FILE") &&
+            (p + 4u == end || cue[p + 4u] == ' ' ||
+             cue[p + 4u] == '\t')) {
+            p += 4u;
             while (p < end && (cue[p] == ' ' || cue[p] == '\t')) ++p;
             if (p >= end || cue[p++] != '"') return false;
-            {
-                const size_t start = p;
-                while (p < end && cue[p] != '"') ++p;
-                length = p - start;
-                if (p >= end || length == 0u ||
-                    length >= filename_capacity ||
-                    memchr(cue + start, '/', length) != NULL ||
-                    memchr(cue + start, '\\', length) != NULL)
+            name_start = p;
+            while (p < end && cue[p] != '"') ++p;
+            name_length = p - name_start;
+            if (p >= end || name_length == 0u ||
+                name_length >= sizeof(filenames[0]) ||
+                memchr(cue + name_start, '/', name_length) != NULL ||
+                memchr(cue + name_start, '\\', name_length) != NULL)
+                return false;
+            if (count >= PSX_DISC_MAX_FILES) return false;
+            memcpy(filenames[count], cue + name_start, name_length);
+            filenames[count][name_length] = '\0';
+            ++p;
+            while (p < end && (cue[p] == ' ' || cue[p] == '\t')) ++p;
+            if (!cue_text_equal(cue + p, end - p, "BINARY")) return false;
+            for (size_t i = 0u; i + 1u < count; ++i) {
+                size_t j = 0u;
+                while (filenames[i][j] && filenames[count][j] &&
+                       cue_upper(filenames[i][j]) ==
+                       cue_upper(filenames[count][j])) ++j;
+                if (filenames[i][j] == '\0' && filenames[count][j] == '\0')
                     return false;
-                memcpy(filename, cue + start, length);
-                filename[length] = '\0';
-                ++p;
-                while (p < end && (cue[p] == ' ' || cue[p] == '\t')) ++p;
-                if (end - p != 6u ||
-                    (cue[p] != 'B' && cue[p] != 'b') ||
-                    (cue[p + 1u] != 'I' && cue[p + 1u] != 'i') ||
-                    (cue[p + 2u] != 'N' && cue[p + 2u] != 'n') ||
-                    (cue[p + 3u] != 'A' && cue[p + 3u] != 'a') ||
-                    (cue[p + 4u] != 'R' && cue[p + 4u] != 'r') ||
-                    (cue[p + 5u] != 'Y' && cue[p + 5u] != 'y'))
-                    return false;
-                return true;
             }
+            ++count;
         }
         position = end + (end < cue_size ? 1u : 0u);
     }
-    return false;
+    *file_count = count;
+    return count != 0u;
 }
 
-/* Open the CUE and its referenced root-level BIN. Keep the BIN file
- * handle alive because the disc reader performs random-access sector reads. */
+static void close_psx_game_disc_file(void)
+{
+    if (game_bin_handles_initialized) {
+      for (size_t i = 0u; i < PSX_DISC_MAX_FILES; ++i) {
+        if (game_bin_files[i] != FILEHND_INVALID) {
+            fs_close(game_bin_files[i]);
+            game_bin_files[i] = FILEHND_INVALID;
+        }
+        game_bin_sizes[i] = 0u;
+        memset(&game_bin_sources[i], 0, sizeof(game_bin_sources[i]));
+      }
+    }
+    game_bin_count = 0u;
+    game_cue_size = 0u;
+}
+
+/* Open every FILE named by GAME.CUE and keep all handles alive while mounted. */
 static bool open_psx_game_disc(void)
 {
-    char bin_name[128];
-    char bin_path[160];
     file_t cue_file;
-    ssize_t cue_size, bin_size;
+    ssize_t cue_size;
     size_t completed = 0u;
+
+    if (!game_bin_handles_initialized) {
+        for (size_t i = 0u; i < PSX_DISC_MAX_FILES; ++i)
+            game_bin_files[i] = FILEHND_INVALID;
+        game_bin_handles_initialized = true;
+    } else {
+        close_psx_game_disc_file();
+    }
 
     cue_file = fs_open("/cd/GAME.CUE", O_RDONLY);
     if (cue_file == FILEHND_INVALID) {
@@ -173,55 +213,225 @@ static bool open_psx_game_disc(void)
     }
     fs_close(cue_file);
     if (completed != (size_t)cue_size ||
-        !cue_bin_filename(game_cue_text, completed, bin_name,
-                          sizeof(bin_name))) {
-        printf("DISC: invalid CUE or unsupported BIN path\n");
+        !cue_bin_filenames(game_cue_text, completed, game_bin_names,
+                           &game_bin_count)) {
+        printf("DISC: invalid CUE, unsupported BIN path or too many FILE entries\n");
+        close_psx_game_disc_file();
         return false;
     }
 
-    if (snprintf(bin_path, sizeof(bin_path), "/cd/%s", bin_name) >=
-        (int)sizeof(bin_path)) {
-        printf("DISC: BIN filename is too long\n");
-        return false;
-    }
-    game_bin_file = fs_open(bin_path, O_RDONLY);
-    if (game_bin_file == FILEHND_INVALID) {
-        printf("DISC: referenced BIN file not found: %s\n", bin_path);
-        return false;
-    }
-    bin_size = fs_total(game_bin_file);
-    if (bin_size <= 0) {
-        printf("DISC: referenced BIN file is empty or too large\n");
-        fs_close(game_bin_file);
-        game_bin_file = FILEHND_INVALID;
-        return false;
-    }
     game_cue_size = completed;
-    game_bin_size = (size_t)bin_size;
-    printf("DISC: opened %s (%lu bytes), file-backed reads enabled\n",
-           bin_path, (unsigned long)game_bin_size);
+    for (size_t i = 0u; i < game_bin_count; ++i) {
+        char bin_path[160];
+        ssize_t bin_size;
+        if (snprintf(bin_path, sizeof(bin_path), "/cd/%s",
+                     game_bin_names[i]) >= (int)sizeof(bin_path)) {
+            printf("DISC: BIN filename is too long\n");
+            close_psx_game_disc_file();
+            return false;
+        }
+        game_bin_files[i] = fs_open(bin_path, O_RDONLY);
+        if (game_bin_files[i] == FILEHND_INVALID) {
+            printf("DISC: referenced BIN file not found: %s\n", bin_path);
+            close_psx_game_disc_file();
+            return false;
+        }
+        bin_size = fs_total(game_bin_files[i]);
+        if (bin_size <= 0 || (uint64_t)bin_size > 0x7fffffffu) {
+            printf("DISC: referenced BIN file is empty or exceeds random-read limits: %s\n",
+                   bin_path);
+            close_psx_game_disc_file();
+            return false;
+        }
+        game_bin_sizes[i] = (size_t)bin_size;
+        game_bin_sources[i].name = game_bin_names[i];
+        game_bin_sources[i].source = NULL;
+        game_bin_sources[i].source_size = game_bin_sizes[i];
+        game_bin_sources[i].read_at = read_game_bin_at;
+        game_bin_sources[i].read_context = &game_bin_files[i];
+        printf("DISC: opened %s (%lu bytes)\n", bin_path,
+               (unsigned long)game_bin_sizes[i]);
+    }
+    printf("DISC: %lu BIN file(s), independent file-backed sector reads enabled\n",
+           (unsigned long)game_bin_count);
     return true;
 }
 
-static void close_psx_game_disc_file(void)
+/* Probe the actual GD-ROM-backed CUE/BIN sources before mounting the
+ * CD-ROM device. Read the PVD and its declared root directory, not a
+ * hard-coded test-fixture LBA, so failures identify the exact media layer.
+ */
+static bool probe_psx_game_disc(void)
 {
-    if (game_bin_file != FILEHND_INVALID) {
-        fs_close(game_bin_file);
-        game_bin_file = FILEHND_INVALID;
+    uint8_t sector[PSX_DISC_SECTOR_DATA_SIZE];
+    const uint8_t *root;
+    uint32_t root_lba, root_size, volume_sectors;
+    bool ok = false;
+
+    if (!psx_disc_mount_cue_files(&game_disc, game_cue_text, game_cue_size,
+            game_bin_sources, game_bin_count)) {
+        printf("DISC DIAG: CUE/BIN layout rejected by parser\n");
+        return false;
     }
-    game_cue_size = 0u;
-    game_bin_size = 0u;
+    if (!psx_disc_read_sector(&game_disc, 16u, sector)) {
+        printf("DISC DIAG: physical read failed at ISO PVD LBA 16\n");
+        goto done;
+    }
+    if (sector[0] != 1u || memcmp(sector + 1u, "CD001", 5u) != 0 ||
+        sector[6] != 1u) {
+        printf("DISC DIAG: invalid ISO PVD signature/version at LBA 16\n");
+        goto done;
+    }
+
+    volume_sectors = (uint32_t)sector[80] |
+        ((uint32_t)sector[81] << 8u) |
+        ((uint32_t)sector[82] << 16u) |
+        ((uint32_t)sector[83] << 24u);
+    if (volume_sectors != (((uint32_t)sector[84] << 24u) |
+        ((uint32_t)sector[85] << 16u) |
+        ((uint32_t)sector[86] << 8u) | (uint32_t)sector[87]) ||
+        volume_sectors <= 16u) {
+        printf("DISC DIAG: invalid ISO volume-sector count in PVD\n");
+        goto done;
+    }
+    root = sector + 156u;
+    if (root[0] < 34u || root[1] != 0u ||
+        (root[25] & 0x02u) == 0u ||
+        ((uint32_t)root[2] | ((uint32_t)root[3] << 8u) |
+         ((uint32_t)root[4] << 16u) | ((uint32_t)root[5] << 24u)) !=
+        (((uint32_t)root[6] << 24u) | ((uint32_t)root[7] << 16u) |
+         ((uint32_t)root[8] << 8u) | (uint32_t)root[9]) ||
+        ((uint32_t)root[10] | ((uint32_t)root[11] << 8u) |
+         ((uint32_t)root[12] << 16u) | ((uint32_t)root[13] << 24u)) !=
+        (((uint32_t)root[14] << 24u) | ((uint32_t)root[15] << 16u) |
+         ((uint32_t)root[16] << 8u) | (uint32_t)root[17])) {
+        printf("DISC DIAG: invalid root-directory record in ISO PVD\n");
+        goto done;
+    }
+    root_lba = (uint32_t)root[2] | ((uint32_t)root[3] << 8u) |
+               ((uint32_t)root[4] << 16u) | ((uint32_t)root[5] << 24u);
+    root_size = (uint32_t)root[10] | ((uint32_t)root[11] << 8u) |
+                ((uint32_t)root[12] << 16u) | ((uint32_t)root[13] << 24u);
+    if (root_size == 0u || root_lba >= volume_sectors ||
+        (uint64_t)root_size >
+            ((uint64_t)volume_sectors - root_lba) * PSX_DISC_SECTOR_DATA_SIZE) {
+        printf("DISC DIAG: root-directory extent lies outside ISO volume\n");
+        goto done;
+    }
+    if (!psx_disc_read_sector(&game_disc, root_lba, sector)) {
+        printf("DISC DIAG: root directory sector unreadable at LBA %lu\n",
+               (unsigned long)root_lba);
+        goto done;
+    }
+    if (sector[0] < 34u || sector[32] != 1u || sector[33] != 0u) {
+        printf("DISC DIAG: root directory data invalid at LBA %lu\n",
+               (unsigned long)root_lba);
+        goto done;
+    }
+    printf("DISC DIAG: GD-ROM BIN reads OK; PVD LBA16 and root LBA%lu verified\n",
+           (unsigned long)root_lba);
+    ok = true;
+
+done:
+    psx_disc_unmount(&game_disc);
+    return ok;
 }
 
-/* With a BIOS present, mount the data track and let BIOS issue CD-ROM
- * commands. The CUE/BIN remains backed by the open GD-ROM file handle. */
+/* Diagnose the complete ISO boot chain before the machine loader runs.
+ * This keeps media-read failures separate from SYSTEM.CNF/EXE failures. */
+static bool diagnose_iso_boot_chain(void)
+{
+    PsxIso9660 iso;
+    PsxIso9660File system_cnf, executable;
+    PsxBootConfig config;
+    uint8_t cnf_data[2048];
+    uint8_t exe_header[PSX_EXE_HEADER_SIZE];
+    bool ok = false;
+
+    /* probe_psx_game_disc() deliberately unmounts its temporary image. */
+    if (!psx_disc_mount_cue_files(&game_disc, game_cue_text, game_cue_size,
+            game_bin_sources, game_bin_count)) {
+        printf("BOOT DIAG: CUE/BIN remount failed before ISO inspection\\n");
+        return false;
+    }
+    if (!psx_iso9660_mount_disc(&iso, &game_disc)) {
+        printf("BOOT DIAG: ISO9660 mount failed after sector probe\\n");
+        goto done;
+    }
+    printf("BOOT DIAG: ISO9660 OK; volume=%lu root=%lu size=%lu\\n",
+           (unsigned long)iso.volume_sectors, (unsigned long)iso.root_lba,
+           (unsigned long)iso.root_size);
+
+    if (!psx_iso9660_lookup(&iso, "/SYSTEM.CNF", &system_cnf) ||
+        system_cnf.directory || system_cnf.size == 0u ||
+        system_cnf.size > sizeof(cnf_data)) {
+        printf("BOOT DIAG: SYSTEM.CNF lookup/size failed\\n");
+        goto done;
+    }
+    if (!psx_iso9660_read(&iso, &system_cnf, 0u, cnf_data,
+                          system_cnf.size)) {
+        printf("BOOT DIAG: SYSTEM.CNF read failed (LBA=%lu size=%lu)\\n",
+               (unsigned long)system_cnf.lba,
+               (unsigned long)system_cnf.size);
+        goto done;
+    }
+    if (!psx_boot_config_parse((const char *)cnf_data, system_cnf.size,
+                               &config)) {
+        printf("BOOT DIAG: SYSTEM.CNF BOOT/BOOT2 line rejected\\n");
+        goto done;
+    }
+    printf("BOOT DIAG: SYSTEM.CNF OK; path=%s\\n", config.boot_path);
+
+    if (!psx_iso9660_lookup(&iso, config.boot_path, &executable) ||
+        executable.directory) {
+        printf("BOOT DIAG: executable not found: %s\\n", config.boot_path);
+        goto done;
+    }
+    if (executable.size < PSX_EXE_HEADER_SIZE ||
+        executable.size > PSX_RAM_SIZE + PSX_EXE_HEADER_SIZE) {
+        printf("BOOT DIAG: executable size invalid (%lu bytes)\\n",
+               (unsigned long)executable.size);
+        goto done;
+    }
+    if (!psx_iso9660_read(&iso, &executable, 0u, exe_header,
+                          sizeof(exe_header))) {
+        printf("BOOT DIAG: EXE header read failed (LBA=%lu)\\n",
+               (unsigned long)executable.lba);
+        goto done;
+    }
+    if (memcmp(exe_header, "PS-X EXE", 8u) != 0) {
+        printf("BOOT DIAG: invalid PS-X EXE signature at LBA=%lu\\n",
+               (unsigned long)executable.lba);
+        goto done;
+    }
+    printf("BOOT DIAG: PS-X EXE header OK; LBA=%lu size=%lu\\n",
+           (unsigned long)executable.lba,
+           (unsigned long)executable.size);
+    ok = true;
+
+done:
+    psx_iso9660_unmount(&iso);
+    psx_disc_unmount(&game_disc);
+    return ok;
+}
+
+/* With a BIOS present, mount the CUE's tracks and let BIOS issue CD-ROM
+ * commands. Every BIN stays on the GD-ROM behind its own random-read handle. */
 static bool mount_psx_game_disc(void)
 {
     if (!open_psx_game_disc()) return false;
-    if (!psx_disc_mount_cue_reader(&game_disc, game_cue_text, game_cue_size,
-            game_bin_size, read_game_bin_at, &game_bin_file) ||
-        !psx_cdrom_mount_disc(&psx_machine.cdrom, &game_disc)) {
-        printf("DISC: CUE/BIN mount failed; check track mode and file size\n");
+    if (!probe_psx_game_disc()) {
+        close_psx_game_disc_file();
+        return false;
+    }
+    if (!psx_disc_mount_cue_files(&game_disc, game_cue_text, game_cue_size,
+            game_bin_sources, game_bin_count)) {
+        printf("DISC DIAG: CUE/BIN remount failed after successful sector probe\n");
+        close_psx_game_disc_file();
+        return false;
+    }
+    if (!psx_cdrom_mount_disc(&psx_machine.cdrom, &game_disc)) {
+        printf("DISC DIAG: sector reads pass, but CD-ROM device rejected mounted disc\n");
         psx_disc_unmount(&game_disc);
         close_psx_game_disc_file();
         return false;
@@ -230,27 +440,35 @@ static bool mount_psx_game_disc(void)
     psx_irq_set_line(&psx_machine.irq, 2u,
                      psx_cdrom_irq_output(&psx_machine.cdrom));
     psx_machine_refresh_interrupts(&psx_machine);
-    printf("DISC: mounted for BIOS CD-ROM access\n");
+    printf("DISC: multi-file media mounted for BIOS CD-ROM access\n");
     return true;
 }
 
-/* Without a BIOS, boot a homebrew PS-X EXE through SYSTEM.CNF. This gives
- * the diagnostic CDI a legally redistributable end-to-end PS1 test program. */
+/* Without a BIOS, boot a homebrew PS-X EXE through SYSTEM.CNF. */
 static bool boot_psx_program_from_disc(void)
 {
     PsxBootConfig config;
+    uint8_t probe_sector[PSX_DISC_SECTOR_DATA_SIZE];
 
     psx_machine_reset(&psx_machine);
     if (!open_psx_game_disc()) return false;
-    if (!psx_machine_boot_from_cue_reader(&psx_machine,
-            game_cue_text, game_cue_size, game_bin_size,
-            read_game_bin_at, &game_bin_file, &config)) {
-        printf("DISC: direct PS-X EXE boot failed\n");
+
+    /* Verify real GD-ROM reads before the ISO/EXE loader is entered. */
+    if (!probe_psx_game_disc()) {
         close_psx_game_disc_file();
         return false;
     }
-    /* A small PS-X EXE has no BIOS startup code to program GP1. Establish
-     * the same 320x240 scanout mode as the diagnostic before guest execution. */
+    if (!diagnose_iso_boot_chain()) {
+        close_psx_game_disc_file();
+        return false;
+    }
+    if (!psx_machine_boot_from_cue_files(&psx_machine,
+            game_cue_text, game_cue_size, game_bin_sources,
+            game_bin_count, &config)) {
+        printf("DISC DIAG: media sectors readable, but ISO/SYSTEM.CNF/PS-X EXE boot failed\n");
+        close_psx_game_disc_file();
+        return false;
+    }
     if (!psx_gpu_gp1_write(&psx_machine.gpu, 0x05000000u) ||
         !psx_gpu_gp1_write(&psx_machine.gpu, 0x060c0200u) ||
         !psx_gpu_gp1_write(&psx_machine.gpu, 0x07040010u) ||

@@ -83,6 +83,30 @@ int main(void) {
    assert(psx_cdrom_read_data32(&machine.cdrom,&sector_word));
    assert(sector_word==0x78563412u);
  }
+ /* Boot the same ISO with its raw BIN split across two CUE FILE entries.
+  * The logical ISO LBA space must remain continuous at the file boundary. */
+ {
+  static const char multi_cue[] =
+   "FILE \"boot-a.bin\" BINARY\n"
+   "TRACK 01 MODE1/2352\n"
+   "INDEX 01 00:00:00\n"
+   "FILE \"boot-b.bin\" BINARY\n"
+   "TRACK 02 MODE1/2352\n"
+   "INDEX 01 00:00:00\n";
+  PsxDiscFileSource files[2] = {
+   {"boot-a.bin",raw_disc,20u*2352u,NULL,NULL},
+   {"boot-b.bin",raw_disc+20u*2352u,5u*2352u,NULL,NULL}
+  };
+  psx_cdrom_unmount(&machine.cdrom);
+  assert(psx_machine_boot_from_cue_files(&machine,multi_cue,
+      sizeof(multi_cue)-1u,files,2u,&config));
+  assert(machine.cdrom.disc.mounted && machine.cdrom.disc.file_count==2u);
+  assert(machine.cdrom.disc.sector_count==25u);
+  assert(machine.cpu.pc==0x80010000u);
+  assert(strcmp(config.boot_path,"/GAME/SLUS_123.45;1")==0);
+  assert(psx_machine_step(&machine));
+  assert(psx_cpu_read_gpr(&machine.cpu,2u)==42u);
+ }
  /* Repeat the same boot through random-access storage: no full BIN pointer
   * is retained, and later CD-ROM reads still call the backing reader. */
  psx_cdrom_unmount(&machine.cdrom);

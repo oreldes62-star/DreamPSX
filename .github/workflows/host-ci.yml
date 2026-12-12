@@ -14,6 +14,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      # This fixture is split across two BIN files to exercise CUE multi-file boot.
       - name: Generate the redistributable PS1 homebrew test disc
         run: python3 tools/create_homebrew_disc.py build/homebrew-disc
 

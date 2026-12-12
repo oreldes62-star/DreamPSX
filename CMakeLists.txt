@@ -112,11 +112,12 @@ foreach(test_name IN LISTS DREAMPSX_TESTS)
     add_test(NAME ${test_name} COMMAND ${test_name})
 endforeach()
 
-# If CI (or a developer) generated the redistributable test image first,
-# boot that exact CUE/BIN payload through the machine's file-backed reader.
+# If CI (or a developer) generated the redistributable split-BIN test image,
+# boot that exact CUE and both file-backed BIN sources through the machine.
 set(DREAMPSX_HOMEBREW_DISC_DIR "${CMAKE_CURRENT_BINARY_DIR}/homebrew-disc")
 if(EXISTS "${DREAMPSX_HOMEBREW_DISC_DIR}/GAME.CUE" AND
-   EXISTS "${DREAMPSX_HOMEBREW_DISC_DIR}/GAME.BIN")
+   EXISTS "${DREAMPSX_HOMEBREW_DISC_DIR}/GAME-1.BIN" AND
+   EXISTS "${DREAMPSX_HOMEBREW_DISC_DIR}/GAME-2.BIN")
     add_executable(test_homebrew_disc_payload
         tests/test_homebrew_disc_payload.c
     )

@@ -93,10 +93,17 @@ def build(output):
 
     image[SYSTEM_LBA * SECTOR:SYSTEM_LBA * SECTOR + len(system_cnf)] = system_cnf
     image[EXE_LBA * SECTOR:EXE_LBA * SECTOR + len(exe)] = exe
-    (output / "GAME.BIN").write_bytes(image)
+    # Split the image at a sector boundary so the generated test disc
+    # exercises continuous logical LBAs across two independent BIN files.
+    split = ROOT_LBA * SECTOR
+    (output / "GAME-1.BIN").write_bytes(image[:split])
+    (output / "GAME-2.BIN").write_bytes(image[split:])
     (output / "GAME.CUE").write_text(
-        'FILE "GAME.BIN" BINARY\n'
+        'FILE "GAME-1.BIN" BINARY\n'
         'TRACK 01 MODE1/2048\n'
+        'INDEX 01 00:00:00\n'
+        'FILE "GAME-2.BIN" BINARY\n'
+        'TRACK 02 MODE1/2048\n'
         'INDEX 01 00:00:00\n',
         encoding="ascii",
     )

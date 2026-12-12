@@ -92,6 +92,35 @@ int main(void)
     unsigned i;
 
     assert(psx_cdrom_init(&cdrom));
+    {
+        PsxCdrom multi_cdrom;
+        uint8_t bin_a[2u * PSX_CDROM_SECTOR_SIZE];
+        uint8_t bin_b[2u * PSX_CDROM_SECTOR_SIZE];
+        uint8_t sector[PSX_CDROM_SECTOR_SIZE];
+        static const char multi_cue[] =
+            "FILE \"disc-a.bin\" BINARY\n"
+            "TRACK 01 MODE1/2048\n"
+            "INDEX 01 00:00:00\n"
+            "FILE \"disc-b.bin\" BINARY\n"
+            "TRACK 02 MODE1/2048\n"
+            "INDEX 01 00:00:00\n";
+        PsxDiscFileSource files[2] = {
+            {"disc-a.bin", bin_a, sizeof(bin_a), NULL, NULL},
+            {"disc-b.bin", bin_b, sizeof(bin_b), NULL, NULL}
+        };
+        memset(bin_a, 0x26, sizeof(bin_a));
+        memset(bin_b, 0x84, sizeof(bin_b));
+        assert(psx_cdrom_init(&multi_cdrom));
+        assert(psx_cdrom_mount_cue_files(&multi_cdrom, multi_cue,
+                                         sizeof(multi_cue) - 1u,
+                                         files, 2u));
+        assert(multi_cdrom.disc.file_count == 2u);
+        assert(psx_disc_read_sector(&multi_cdrom.disc, 2u, sector));
+        assert(sector[0] == 0x84u && sector[PSX_CDROM_SECTOR_SIZE - 1u] == 0x84u);
+        psx_cdrom_unmount(&multi_cdrom);
+    }
+
+
     assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR, &value));
     assert((value & 0x18u) == 0x18u); /* parameter FIFO empty and writable */
     assert(!psx_cdrom_irq_output(&cdrom));
