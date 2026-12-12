@@ -2072,8 +2072,7 @@ bool psx_gpu_copy_rgb565(const PsxGpu *gpu, unsigned x, unsigned y,
             const unsigned green = (pixel >> 5u) & 0x1fu;
             const unsigned blue = (pixel >> 10u) & 0x1fu;
             const unsigned green6 = (green << 1u) | (green >> 4u);
-            destination[column] = (uint16_t)(red | (green6 << 5u) |
-                                              (blue << 11u));
+            destination[column] = (uint16_t)((red << 11u) | (green6 << 5u) | blue);
         }
     }
     return true;
