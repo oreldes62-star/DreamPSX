@@ -257,6 +257,107 @@ bool psx_disc_mount_cue_reader(PsxDiscImage *disc, const char *cue_text,
                             read_at, read_context);
 }
 
+
+static bool bin_sector_has_pvd(PsxDiscImage *disc, size_t sector_number,
+                               uint16_t sector_size,
+                               PsxDiscTrackMode *mode,
+                               uint16_t *data_offset)
+{
+    uint8_t raw[2352];
+    const size_t offset = sector_number * (size_t)sector_size;
+    const uint8_t *user;
+    if (!read_source(disc, offset, raw, sector_size)) return false;
+    if (sector_size == 2048u) {
+        *mode = PSX_DISC_MODE1_2048;
+        *data_offset = 0u;
+        user = raw;
+    } else {
+        if (raw[0] != 0u || raw[11] != 0u) return false;
+        for (unsigned i = 1u; i <= 10u; ++i)
+            if (raw[i] != 0xffu) return false;
+        if (raw[15] == 1u) {
+            *mode = PSX_DISC_MODE1_2352;
+            *data_offset = 16u;
+        } else if (raw[15] == 2u &&
+                   memcmp(raw + 16u, raw + 20u, 4u) == 0 &&
+                   (raw[18] & 0x20u) == 0u) {
+            *mode = PSX_DISC_MODE2_2352;
+            *data_offset = 24u;
+        } else return false;
+        user = raw + *data_offset;
+    }
+    return user[0] == 1u && memcmp(user + 1u, "CD001", 5u) == 0 &&
+           user[6] == 1u;
+}
+
+static bool mount_bin_auto_common(PsxDiscImage *disc, const uint8_t *bin_data,
+                                  size_t bin_size, PsxDiscReadAt read_at,
+                                  void *read_context)
+{
+    PsxDiscImage candidate;
+    PsxDiscTrackMode mode = PSX_DISC_MODE1_2048;
+    uint16_t data_offset = 0u, sector_size;
+    size_t sectors, pvd_sector = 0u, first_sector;
+    bool found = false;
+    if (!disc) return false;
+    memset(disc, 0, sizeof(*disc));
+    if ((!bin_data && !read_at) || bin_size == 0u) return false;
+    if (bin_size % 2352u == 0u) sector_size = 2352u;
+    else if (bin_size % 2048u == 0u) sector_size = 2048u;
+    else return false;
+    sectors = bin_size / sector_size;
+    if (sectors < 17u) return false;
+    memset(&candidate, 0, sizeof(candidate));
+    candidate.source = bin_data;
+    candidate.source_size = bin_size;
+    candidate.read_at = read_at;
+    candidate.read_context = read_context;
+    /* Search through the usual 150-frame pregap plus a safety margin. */
+    {
+        const size_t last = sectors - 1u < 466u ? sectors - 1u : 465u;
+        for (size_t i = 16u; i <= last; ++i) {
+            if (bin_sector_has_pvd(&candidate, i, sector_size, &mode,
+                                   &data_offset)) {
+                pvd_sector = i;
+                found = true;
+                break;
+            }
+        }
+    }
+    if (!found) return false;
+    first_sector = pvd_sector - 16u;
+    disc->source = bin_data;
+    disc->source_size = bin_size;
+    disc->first_sector = first_sector;
+    disc->sector_count = sectors - first_sector;
+    disc->source_sector_size = sector_size;
+    disc->user_data_offset = data_offset;
+    disc->mode = mode;
+    disc->track_count = 1u;
+    disc->tracks[0].number = 1u;
+    disc->tracks[0].start_lba = 0u;
+    disc->tracks[0].index01_lba = 0u;
+    disc->tracks[0].end_lba = disc->sector_count;
+    disc->tracks[0].mode = mode;
+    disc->tracks[0].user_data_offset = data_offset;
+    disc->mounted = true;
+    disc->read_at = read_at;
+    disc->read_context = read_context;
+    return true;
+}
+
+bool psx_disc_mount_bin_auto(PsxDiscImage *disc, const uint8_t *bin_data,
+                             size_t bin_size)
+{
+    return mount_bin_auto_common(disc, bin_data, bin_size, NULL, NULL);
+}
+
+bool psx_disc_mount_bin_auto_reader(PsxDiscImage *disc, size_t source_size,
+                                    PsxDiscReadAt read_at, void *read_context)
+{
+    return mount_bin_auto_common(disc, NULL, source_size, read_at, read_context);
+}
+
 void psx_disc_unmount(PsxDiscImage *disc)
 {
     if (disc) memset(disc, 0, sizeof(*disc));
