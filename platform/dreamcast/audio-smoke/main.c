@@ -26,6 +26,7 @@ static char game_bin_names[PSX_DISC_MAX_FILES][128];
 static size_t game_bin_sizes[PSX_DISC_MAX_FILES];
 static PsxDiscFileSource game_bin_sources[PSX_DISC_MAX_FILES];
 static size_t game_bin_count;
+static bool game_bin_handles_initialized;
 static char game_cue_text[4096];
 static size_t game_cue_size;
 
@@ -162,13 +163,15 @@ static bool cue_bin_filenames(const char *cue, size_t cue_size,
 
 static void close_psx_game_disc_file(void)
 {
-    for (size_t i = 0u; i < PSX_DISC_MAX_FILES; ++i) {
+    if (game_bin_handles_initialized) {
+      for (size_t i = 0u; i < PSX_DISC_MAX_FILES; ++i) {
         if (game_bin_files[i] != FILEHND_INVALID) {
             fs_close(game_bin_files[i]);
             game_bin_files[i] = FILEHND_INVALID;
         }
         game_bin_sizes[i] = 0u;
         memset(&game_bin_sources[i], 0, sizeof(game_bin_sources[i]));
+      }
     }
     game_bin_count = 0u;
     game_cue_size = 0u;
@@ -181,9 +184,13 @@ static bool open_psx_game_disc(void)
     ssize_t cue_size;
     size_t completed = 0u;
 
-    close_psx_game_disc_file();
-    for (size_t i = 0u; i < PSX_DISC_MAX_FILES; ++i)
-        game_bin_files[i] = FILEHND_INVALID;
+    if (!game_bin_handles_initialized) {
+        for (size_t i = 0u; i < PSX_DISC_MAX_FILES; ++i)
+            game_bin_files[i] = FILEHND_INVALID;
+        game_bin_handles_initialized = true;
+    } else {
+        close_psx_game_disc_file();
+    }
 
     cue_file = fs_open("/cd/GAME.CUE", O_RDONLY);
     if (cue_file == FILEHND_INVALID) {
