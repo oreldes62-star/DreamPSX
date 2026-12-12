@@ -3,6 +3,7 @@
 #include <dc/video.h>
 #include <dc/bfont.h>
 
+/* Keep this probe independent from the PS1 core and audio stack. */
 int main(void)
 {
     vid_set_mode(DM_640x480, PM_RGB565);
