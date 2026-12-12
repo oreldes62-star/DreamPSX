@@ -233,10 +233,11 @@ int main(void)
             "INDEX 01 00:00:00\n"
             "FILE \"PART-B.BIN\" BINARY\n"
             "TRACK 02 MODE1/2048\n"
-            "INDEX 01 00:00:00\n";
+            "INDEX 00 00:00:00\n"
+            "INDEX 01 00:00:01\n";
         PsxDiscFileSource sources[2] = {
-            {"part-a.bin", bin_a, sizeof(bin_a), NULL, NULL},
-            {"part-b.bin", bin_b, sizeof(bin_b), NULL, NULL}
+            {"part-a.bin", NULL, sizeof(bin_a), memory_reader, bin_a},
+            {"part-b.bin", NULL, sizeof(bin_b), memory_reader, bin_b}
         };
         memset(bin_a, 0x31, sizeof(bin_a));
         memset(bin_b, 0x72, sizeof(bin_b));
@@ -249,12 +250,23 @@ int main(void)
                disc.tracks[0].end_lba == 2u &&
                disc.tracks[0].file_index == 0u);
         assert(disc.tracks[1].start_lba == 2u &&
+               disc.tracks[1].index01_lba == 3u &&
                disc.tracks[1].end_lba == 4u &&
                disc.tracks[1].file_index == 1u);
         assert(psx_disc_read_sector(&disc, 0u, output) && output[0] == 0x31u);
         assert(psx_disc_read_sector(&disc, 1u, output) && output[0] == 0x31u);
         assert(psx_disc_read_sector(&disc, 2u, output) && output[0] == 0x72u);
         assert(psx_disc_read_sector(&disc, 3u, output) && output[0] == 0x72u);
+        {
+            uint8_t track, index;
+            size_t relative, absolute;
+            assert(psx_disc_get_track_position(&disc, 2u, &track, &index,
+                                               &relative, &absolute));
+            assert(track == 2u && index == 0u && relative == 1u);
+            assert(psx_disc_get_track_position(&disc, 3u, &track, &index,
+                                               &relative, &absolute));
+            assert(track == 2u && index == 1u && relative == 0u);
+        }
         assert(!psx_disc_read_sector(&disc, 4u, output));
         psx_disc_unmount(&disc);
         sources[1].name = "wrong-name.bin";
