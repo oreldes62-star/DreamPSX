@@ -603,7 +603,8 @@ bool psx_disc_read_sector_info(const PsxDiscImage *disc, size_t lba,
         header[0]=(uint8_t)(((minute/10u)<<4u)|(minute%10u));
         header[1]=(uint8_t)(((second/10u)<<4u)|(second%10u));
         header[2]=(uint8_t)(((subframe/10u)<<4u)|(subframe%10u)); header[3]=1u;
-        if(subheader)memset(subheader,0,4u); return true;
+        if (subheader) memset(subheader, 0, 4u);
+        return true;
     }
     if (!read_track_source(disc,track,lba,sector,2352u) || sector[0]!=0u || sector[11]!=0u || sector[1]!=0xffu || sector[10]!=0xffu) return false;
     for(unsigned i=2u;i<10u;++i)if(sector[i]!=0xffu)return false;
