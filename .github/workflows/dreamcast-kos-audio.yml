@@ -99,6 +99,15 @@ jobs:
             pcercuei/dreamcast-toolchain:stable \
             sh -lc '. /workspace/environ.sh && sh-elf-readelf -h dreampsx-homebrew-boot-probe.elf'
 
+      - name: Verify combined PS1 homebrew and SPU audio probe ELF
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/kos:/workspace" \
+            -v "$GITHUB_WORKSPACE:/project" \
+            -w /project/platform/dreamcast/audio-smoke \
+            pcercuei/dreamcast-toolchain:stable \
+            sh -lc '. /workspace/environ.sh && sh-elf-readelf -h dreampsx-homebrew-audio-boot-probe.elf'
+
       - name: Verify isolated AICA audio probe ELF
         run: |
           docker run --rm \
@@ -156,6 +165,15 @@ jobs:
             -N \
             -o platform/dreamcast/audio-smoke/dreampsx-homebrew-boot-probe.cdi
 
+      - name: Package combined PS1 homebrew and SPU audio CDI
+        run: |
+          /tmp/mkdcdisc/builddir/mkdcdisc \
+            -e platform/dreamcast/audio-smoke/dreampsx-homebrew-audio-boot-probe.elf \
+            -D platform/dreamcast/audio-smoke/disc-root \
+            -n "DreamPSX PS1 Homebrew Audio" \
+            -N \
+            -o platform/dreamcast/audio-smoke/dreampsx-homebrew-audio-boot-probe.cdi
+
       - name: Package isolated AICA audio probe CDI
         run: |
           /tmp/mkdcdisc/builddir/mkdcdisc \
@@ -195,6 +213,12 @@ jobs:
           file platform/dreamcast/audio-smoke/dreampsx-homebrew-boot-probe.cdi
           sha256sum platform/dreamcast/audio-smoke/dreampsx-homebrew-boot-probe.cdi
 
+      - name: Validate combined PS1 homebrew and SPU audio CDI image
+        run: |
+          test -s platform/dreamcast/audio-smoke/dreampsx-homebrew-audio-boot-probe.cdi
+          file platform/dreamcast/audio-smoke/dreampsx-homebrew-audio-boot-probe.cdi
+          sha256sum platform/dreamcast/audio-smoke/dreampsx-homebrew-audio-boot-probe.cdi
+
       - name: Validate isolated AICA audio CDI image
         run: |
           test -s platform/dreamcast/audio-smoke/dreampsx-aica-probe.cdi
@@ -231,6 +255,8 @@ jobs:
             platform/dreamcast/audio-smoke/dreampsx-core-init-probe.cdi
             platform/dreamcast/audio-smoke/dreampsx-homebrew-boot-probe.elf
             platform/dreamcast/audio-smoke/dreampsx-homebrew-boot-probe.cdi
+            platform/dreamcast/audio-smoke/dreampsx-homebrew-audio-boot-probe.elf
+            platform/dreamcast/audio-smoke/dreampsx-homebrew-audio-boot-probe.cdi
             platform/dreamcast/audio-smoke/dreampsx-aica-probe.elf
             platform/dreamcast/audio-smoke/dreampsx-aica-probe.cdi
             platform/dreamcast/audio-smoke/dreampsx-spu-aica-probe.elf
