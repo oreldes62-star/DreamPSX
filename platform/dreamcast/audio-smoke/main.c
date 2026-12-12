@@ -281,13 +281,41 @@ static bool mount_psx_game_disc(void)
 static bool boot_psx_program_from_disc(void)
 {
     PsxBootConfig config;
+    uint8_t probe_sector[PSX_DISC_SECTOR_DATA_SIZE];
 
     psx_machine_reset(&psx_machine);
     if (!open_psx_game_disc()) return false;
+
+    /* Probe the real file-backed media before asking the ISO/EXE loader
+       to boot it. This separates GD-ROM random-read failures from ISO
+       directory or PS-X EXE parsing failures. */
+    if (!psx_disc_mount_cue_files(&game_disc, game_cue_text, game_cue_size,
+            game_bin_sources, game_bin_count)) {
+        printf("DISC DIAG: CUE/BIN layout rejected by disc parser\n");
+        close_psx_game_disc_file();
+        return false;
+    }
+    if (!psx_disc_read_sector(&game_disc, 16u, probe_sector) ||
+        probe_sector[0] != 1u ||
+        memcmp(probe_sector + 1u, "CD001", 5u) != 0) {
+        printf("DISC DIAG: cannot read ISO PVD at LBA 16 (CD001 missing)\n");
+        psx_disc_unmount(&game_disc);
+        close_psx_game_disc_file();
+        return false;
+    }
+    if (!psx_disc_read_sector(&game_disc, 20u, probe_sector)) {
+        printf("DISC DIAG: ISO root directory sector LBA 20 unreadable\n");
+        psx_disc_unmount(&game_disc);
+        close_psx_game_disc_file();
+        return false;
+    }
+    printf("DISC DIAG: file-backed CUE mounted; PVD LBA16 and root LBA20 readable\n");
+    psx_disc_unmount(&game_disc);
+
     if (!psx_machine_boot_from_cue_files(&psx_machine,
             game_cue_text, game_cue_size, game_bin_sources,
             game_bin_count, &config)) {
-        printf("DISC: multi-file PS-X EXE boot failed\n");
+        printf("DISC DIAG: media sectors readable, but ISO/SYSTEM.CNF/PS-X EXE boot failed\n");
         close_psx_game_disc_file();
         return false;
     }
