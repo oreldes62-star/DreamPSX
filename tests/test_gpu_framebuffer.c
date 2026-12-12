@@ -20,9 +20,9 @@ int main(void)
     vram[10u * PSX_GPU_VRAM_WIDTH + 22u] = 0x7c00u;
     vram[11u * PSX_GPU_VRAM_WIDTH + 20u] = 0x7fffu;
     assert(psx_gpu_copy_rgb565(&gpu, 20u, 10u, 3u, 2u, output, 4u));
-    assert(output[0] == 0x001fu);
+    assert(output[0] == 0xf800u);
     assert(output[1] == 0x07e0u);
-    assert(output[2] == 0xf800u);
+    assert(output[2] == 0x001fu);
     assert(output[3] == 0xaaaau); /* Row padding is untouched. */
     assert(output[4] == 0xffffu);
     assert(output[7] == 0xaaaau);
