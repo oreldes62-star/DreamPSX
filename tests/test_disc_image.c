@@ -98,6 +98,7 @@ int main(void)
         assert(!psx_disc_read_sector(&damaged, 0u, output));
         damaged = disc;
         damaged.source = NULL;
+        damaged.files[0].source = NULL;
         assert(!psx_disc_read_sector(&damaged, 0u, output));
         damaged = disc;
         damaged.sector_count = SIZE_MAX;
