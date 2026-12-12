@@ -156,9 +156,26 @@ static bool open_psx_game_disc(void)
 
     cue_file = fs_open("/cd/GAME.CUE", O_RDONLY);
     if (cue_file == FILEHND_INVALID) {
-        printf("DISC: /cd/GAME.CUE not found\n");
-        return false;
+        /* Single-track BIN images can be mounted without a CUE sheet. */
+        game_bin_file = fs_open("/cd/GAME.BIN", O_RDONLY);
+        if (game_bin_file == FILEHND_INVALID) {
+            printf("DISC: neither /cd/GAME.CUE nor /cd/GAME.BIN found\n");
+            return false;
+        }
+        bin_size = fs_total(game_bin_file);
+        if (bin_size <= 0) {
+            printf("DISC: GAME.BIN is empty or too large\n");
+            fs_close(game_bin_file);
+            game_bin_file = FILEHND_INVALID;
+            return false;
+        }
+        game_cue_size = 0u;
+        game_bin_size = (size_t)bin_size;
+        printf("DISC: opened /cd/GAME.BIN (%lu bytes), CUE-free sector scan enabled\n",
+               (unsigned long)game_bin_size);
+        return true;
     }
+
     cue_size = fs_total(cue_file);
     if (cue_size <= 0 || (size_t)cue_size > sizeof(game_cue_text)) {
         fs_close(cue_file);
@@ -218,10 +235,13 @@ static void close_psx_game_disc_file(void)
 static bool mount_psx_game_disc(void)
 {
     if (!open_psx_game_disc()) return false;
-    if (!psx_disc_mount_cue_reader(&game_disc, game_cue_text, game_cue_size,
-            game_bin_size, read_game_bin_at, &game_bin_file) ||
+    if (!(game_cue_size > 0u ?
+            psx_disc_mount_cue_reader(&game_disc, game_cue_text, game_cue_size,
+                game_bin_size, read_game_bin_at, &game_bin_file) :
+            psx_disc_mount_bin_auto_reader(&game_disc, game_bin_size,
+                read_game_bin_at, &game_bin_file)) ||
         !psx_cdrom_mount_disc(&psx_machine.cdrom, &game_disc)) {
-        printf("DISC: CUE/BIN mount failed; check track mode and file size\n");
+        printf("DISC: CUE/BIN or automatic BIN mount failed; check image format\n");
         psx_disc_unmount(&game_disc);
         close_psx_game_disc_file();
         return false;
@@ -242,9 +262,12 @@ static bool boot_psx_program_from_disc(void)
 
     psx_machine_reset(&psx_machine);
     if (!open_psx_game_disc()) return false;
-    if (!psx_machine_boot_from_cue_reader(&psx_machine,
-            game_cue_text, game_cue_size, game_bin_size,
-            read_game_bin_at, &game_bin_file, &config)) {
+    if (!(game_cue_size > 0u ?
+            psx_machine_boot_from_cue_reader(&psx_machine,
+                game_cue_text, game_cue_size, game_bin_size,
+                read_game_bin_at, &game_bin_file, &config) :
+            psx_machine_boot_from_bin_reader(&psx_machine, game_bin_size,
+                read_game_bin_at, &game_bin_file, &config))) {
         printf("DISC: direct PS-X EXE boot failed\n");
         close_psx_game_disc_file();
         return false;
