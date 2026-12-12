@@ -99,12 +99,12 @@ def build(output):
     (output / "GAME-1.BIN").write_bytes(image[:split])
     (output / "GAME-2.BIN").write_bytes(image[split:])
     (output / "GAME.CUE").write_text(
-        'FILE "GAME-1.BIN" BINARY\\n'
-        'TRACK 01 MODE1/2048\\n'
-        'INDEX 01 00:00:00\\n'
-        'FILE "GAME-2.BIN" BINARY\\n'
-        'TRACK 02 MODE1/2048\\n'
-        'INDEX 01 00:00:00\\n',
+        'FILE "GAME-1.BIN" BINARY\n'
+        'TRACK 01 MODE1/2048\n'
+        'INDEX 01 00:00:00\n'
+        'FILE "GAME-2.BIN" BINARY\n'
+        'TRACK 02 MODE1/2048\n'
+        'INDEX 01 00:00:00\n',
         encoding="ascii",
     )
 
