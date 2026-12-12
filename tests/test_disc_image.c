@@ -223,6 +223,44 @@ int main(void)
                                    sizeof(multi_file_cue) - 1u,
                                    plain, sizeof(plain)));
     }
+    {
+        static uint8_t bin_a[2u * 2048u];
+        static uint8_t bin_b[2u * 2048u];
+        static const char cue_multi[] =
+            "FILE \"part-a.bin\" BINARY\n"
+            "TRACK 01 MODE1/2048\n"
+            "INDEX 01 00:00:00\n"
+            "FILE \"PART-B.BIN\" BINARY\n"
+            "TRACK 02 MODE1/2048\n"
+            "INDEX 01 00:00:00\n";
+        PsxDiscFileSource sources[2] = {
+            {"part-a.bin", bin_a, sizeof(bin_a), NULL, NULL},
+            {"part-b.bin", bin_b, sizeof(bin_b), NULL, NULL}
+        };
+        memset(bin_a, 0x31, sizeof(bin_a));
+        memset(bin_b, 0x72, sizeof(bin_b));
+        assert(psx_disc_mount_cue_files(&disc, cue_multi,
+                                        sizeof(cue_multi) - 1u,
+                                        sources, 2u));
+        assert(disc.file_count == 2u && disc.track_count == 2u);
+        assert(disc.sector_count == 4u);
+        assert(disc.tracks[0].start_lba == 0u &&
+               disc.tracks[0].end_lba == 2u &&
+               disc.tracks[0].file_index == 0u);
+        assert(disc.tracks[1].start_lba == 2u &&
+               disc.tracks[1].end_lba == 4u &&
+               disc.tracks[1].file_index == 1u);
+        assert(psx_disc_read_sector(&disc, 0u, output) && output[0] == 0x31u);
+        assert(psx_disc_read_sector(&disc, 1u, output) && output[0] == 0x31u);
+        assert(psx_disc_read_sector(&disc, 2u, output) && output[0] == 0x72u);
+        assert(psx_disc_read_sector(&disc, 3u, output) && output[0] == 0x72u);
+        assert(!psx_disc_read_sector(&disc, 4u, output));
+        psx_disc_unmount(&disc);
+        sources[1].name = "wrong-name.bin";
+        assert(!psx_disc_mount_cue_files(&disc, cue_multi,
+                                         sizeof(cue_multi) - 1u,
+                                         sources, 2u));
+    }
     puts("disc image tests passed");
     return 0;
 }
