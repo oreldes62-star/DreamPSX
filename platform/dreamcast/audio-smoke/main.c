@@ -264,7 +264,7 @@ static bool probe_psx_game_disc(void)
 {
     uint8_t sector[PSX_DISC_SECTOR_DATA_SIZE];
     const uint8_t *root;
-    uint32_t root_lba;
+    uint32_t root_lba, root_size, volume_sectors;
     bool ok = false;
 
     if (!psx_disc_mount_cue_files(&game_disc, game_cue_text, game_cue_size,
@@ -282,17 +282,41 @@ static bool probe_psx_game_disc(void)
         goto done;
     }
 
+    volume_sectors = (uint32_t)sector[80] |
+        ((uint32_t)sector[81] << 8u) |
+        ((uint32_t)sector[82] << 16u) |
+        ((uint32_t)sector[83] << 24u);
+    if (volume_sectors != (((uint32_t)sector[84] << 24u) |
+        ((uint32_t)sector[85] << 16u) |
+        ((uint32_t)sector[86] << 8u) | (uint32_t)sector[87]) ||
+        volume_sectors <= 16u) {
+        printf("DISC DIAG: invalid ISO volume-sector count in PVD\n");
+        goto done;
+    }
     root = sector + 156u;
     if (root[0] < 34u || root[1] != 0u ||
+        (root[25] & 0x02u) == 0u ||
         ((uint32_t)root[2] | ((uint32_t)root[3] << 8u) |
          ((uint32_t)root[4] << 16u) | ((uint32_t)root[5] << 24u)) !=
         (((uint32_t)root[6] << 24u) | ((uint32_t)root[7] << 16u) |
-         ((uint32_t)root[8] << 8u) | (uint32_t)root[9])) {
+         ((uint32_t)root[8] << 8u) | (uint32_t)root[9]) ||
+        ((uint32_t)root[10] | ((uint32_t)root[11] << 8u) |
+         ((uint32_t)root[12] << 16u) | ((uint32_t)root[13] << 24u)) !=
+        (((uint32_t)root[14] << 24u) | ((uint32_t)root[15] << 16u) |
+         ((uint32_t)root[16] << 8u) | (uint32_t)root[17])) {
         printf("DISC DIAG: invalid root-directory record in ISO PVD\n");
         goto done;
     }
     root_lba = (uint32_t)root[2] | ((uint32_t)root[3] << 8u) |
                ((uint32_t)root[4] << 16u) | ((uint32_t)root[5] << 24u);
+    root_size = (uint32_t)root[10] | ((uint32_t)root[11] << 8u) |
+                ((uint32_t)root[12] << 16u) | ((uint32_t)root[13] << 24u);
+    if (root_size == 0u || root_lba >= volume_sectors ||
+        (uint64_t)root_size >
+            ((uint64_t)volume_sectors - root_lba) * PSX_DISC_SECTOR_DATA_SIZE) {
+        printf("DISC DIAG: root-directory extent lies outside ISO volume\n");
+        goto done;
+    }
     if (!psx_disc_read_sector(&game_disc, root_lba, sector)) {
         printf("DISC DIAG: root directory sector unreadable at LBA %lu\n",
                (unsigned long)root_lba);
