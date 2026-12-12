@@ -30,19 +30,46 @@ def directory_record(lba, size, flags, name):
     return bytes(record)
 
 def make_psx_exe():
-    # Draw a visible red 80x80 square, then idle in a branch loop.
+    # Draw red, green and blue 80x80 rectangles through PS1 GP0,
+    # then idle. This exercises CPU stores, GP0 command parsing,
+    # VRAM writes and RGB555-to-Dreamcast RGB565 scanout.
     words = [
         0x3C081F80,  # lui t0, 0x1f80
         0x35081810,  # ori t0, t0, 0x1810 (GPU GP0)
+
+        # Red rectangle at (40, 40).
         0x3C090200,  # lui t1, 0x0200 (GP0 fill rectangle)
         0x352900FF,  # ori t1, t1, 0x00ff (red)
         0xAD090000,  # sw t1, 0(t0)
         0x3C090028,  # lui t1, 0x0028 (y = 40)
         0x35290028,  # ori t1, t1, 40 (x = 40)
         0xAD090000,  # sw t1, 0(t0)
-        0x3C090050,  # lui t1, 0x0050 (height = 80)
-        0x35290050,  # ori t1, t1, 80 (width = 80)
+        0x3C090050,  # rectangle height = 80
+        0x35290050,  # rectangle width = 80
         0xAD090000,  # sw t1, 0(t0)
+
+        # Green rectangle at (120, 40).
+        0x3C090200,
+        0x3529FF00,  # green
+        0xAD090000,
+        0x3C090028,
+        0x35290078,  # x = 120
+        0xAD090000,
+        0x3C090050,
+        0x35290050,
+        0xAD090000,
+
+        # Blue rectangle at (200, 40).
+        0x3C0902FF,  # blue
+        0x35290000,
+        0xAD090000,
+        0x3C090028,
+        0x352900C8,  # x = 200
+        0xAD090000,
+        0x3C090050,
+        0x35290050,
+        0xAD090000,
+
         0x1000FFFF,  # beq zero, zero, self
         0x00000000,  # delay-slot NOP
     ]
@@ -57,7 +84,6 @@ def make_psx_exe():
     struct.pack_into("<I", image, 0x34, 0x100)
     image[EXE_HEADER:] = code
     return bytes(image)
-
 def build(output):
     output.mkdir(parents=True, exist_ok=True)
     exe = make_psx_exe()
