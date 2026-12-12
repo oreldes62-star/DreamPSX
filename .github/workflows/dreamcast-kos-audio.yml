@@ -81,6 +81,15 @@ jobs:
             pcercuei/dreamcast-toolchain:stable \
             sh -lc '. /workspace/environ.sh && make clean && make'
 
+      - name: Verify isolated PS1 core initialization probe ELF
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/kos:/workspace" \
+            -v "$GITHUB_WORKSPACE:/project" \
+            -w /project/platform/dreamcast/audio-smoke \
+            pcercuei/dreamcast-toolchain:stable \
+            sh -lc '. /workspace/environ.sh && sh-elf-readelf -h dreampsx-core-init-probe.elf'
+
       - name: Build mkdcdisc image packager
         run: |
           sudo apt-get update
@@ -102,6 +111,15 @@ jobs:
             -o platform/dreamcast/audio-smoke/dreampsx-diagnostic.cdi
 
 
+      - name: Package isolated PS1 core initialization CDI
+        run: |
+          /tmp/mkdcdisc/builddir/mkdcdisc \
+            -e platform/dreamcast/audio-smoke/dreampsx-core-init-probe.elf \
+            -D platform/dreamcast/audio-smoke/disc-root \
+            -n "DreamPSX Core Init Probe" \
+            -N \
+            -o platform/dreamcast/audio-smoke/dreampsx-core-init-probe.cdi
+
       - name: Package minimal Dreamcast boot-probe CDI
         run: |
           /tmp/mkdcdisc/builddir/mkdcdisc \
@@ -110,6 +128,12 @@ jobs:
             -n "DreamPSX Boot Probe" \
             -N \
             -o platform/dreamcast/boot-probe/dreampsx-boot-probe.cdi
+
+      - name: Validate core-init probe CDI image
+        run: |
+          test -s platform/dreamcast/audio-smoke/dreampsx-core-init-probe.cdi
+          file platform/dreamcast/audio-smoke/dreampsx-core-init-probe.cdi
+          sha256sum platform/dreamcast/audio-smoke/dreampsx-core-init-probe.cdi
 
       - name: Validate boot-probe CDI image
         run: |
@@ -131,6 +155,8 @@ jobs:
             platform/dreamcast/audio-smoke/dreampsx-audio-smoke.elf
             platform/dreamcast/audio-smoke/libdreampsx_core.a
             platform/dreamcast/audio-smoke/dreampsx-diagnostic.cdi
+            platform/dreamcast/audio-smoke/dreampsx-core-init-probe.elf
+            platform/dreamcast/audio-smoke/dreampsx-core-init-probe.cdi
             platform/dreamcast/boot-probe/dreampsx-boot-probe.elf
             platform/dreamcast/boot-probe/dreampsx-boot-probe.cdi
           if-no-files-found: error
