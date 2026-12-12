@@ -144,7 +144,7 @@ int main(int argc, char **argv)
     printf("Expected: red square on PS1 framebuffer\n");
 
     if (!psx_dreamcast_audio_stream_init(&audio_stream, &machine.audio_output)) {
-        printf("AUDIO STREAM INIT: FAILED\\n");
+        printf("AUDIO STREAM INIT: FAILED\n");
         for (;;) thd_sleep(1000);
     }
     /* Prime the stream before AICA starts requesting callback blocks. */
@@ -153,16 +153,16 @@ int main(int argc, char **argv)
         size_t queued = 0u;
         const size_t chunk = remaining > 128u ? 128u : remaining;
         if (!psx_machine_render_audio(&machine, chunk, &queued) || queued != chunk) {
-            printf("SPU AUDIO PREFILL: FAILED\\n");
+            printf("SPU AUDIO PREFILL: FAILED\n");
             for (;;) thd_sleep(1000);
         }
         remaining -= chunk;
     }
     if (!psx_kos_audio_backend_start(&audio_backend, &audio_stream)) {
-        printf("AICA START: FAILED\\n");
+        printf("AICA START: FAILED\n");
         for (;;) thd_sleep(1000);
     }
-    printf("PS1 SPU -> AICA: RUNNING\\n");
+    printf("PS1 SPU -> AICA: RUNNING\n");
 
     for (;;) {
         for (unsigned step = 0u; step < PROBE_STEPS_PER_TICK; ++step) {
@@ -179,7 +179,7 @@ int main(int argc, char **argv)
                 !psx_machine_render_audio(&machine, AUDIO_FRAMES_PER_VBLANK,
                                           &queued) ||
                 queued != AUDIO_FRAMES_PER_VBLANK) {
-                printf("SPU/AICA RUNTIME: FAILED\\n");
+                printf("SPU/AICA RUNTIME: FAILED\n");
                 psx_kos_audio_backend_stop(&audio_backend);
                 for (;;) thd_sleep(1000);
             }
