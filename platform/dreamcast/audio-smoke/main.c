@@ -155,6 +155,7 @@ static bool cue_bin_filenames(const char *cue, size_t cue_size,
                 if (filenames[i][j] == '\0' && filenames[count][j] == '\0')
                     return false;
             }
+            ++count;
         }
         position = end + (end < cue_size ? 1u : 0u);
     }
