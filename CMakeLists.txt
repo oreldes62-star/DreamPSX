@@ -151,3 +151,10 @@ if(DREAMPSX_BUILD_KOS_AUDIO_BACKEND)
     target_include_directories(dreampsx_kos_audio_backend PRIVATE ${KOS_INCLUDE_DIR})
     target_link_libraries(dreampsx_kos_audio_backend PUBLIC dreampsx_core)
 endif()
+
+# Never let a stalled test block the complete CI job indefinitely. CTest
+# reports the exact timed-out test, making regressions actionable.
+get_property(DREAMPSX_REGISTERED_TESTS DIRECTORY PROPERTY TESTS)
+if(DREAMPSX_REGISTERED_TESTS)
+    set_tests_properties(${DREAMPSX_REGISTERED_TESTS} PROPERTIES TIMEOUT 120)
+endif()
