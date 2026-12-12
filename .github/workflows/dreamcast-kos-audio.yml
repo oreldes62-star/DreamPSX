@@ -2,7 +2,7 @@ name: Dreamcast KallistiOS audio smoke build
 
 on:
   push:
-    branches: [main]
+    branches: [main, test/dreamcast-video-probe-ci]
     paths:
       - "platform/dreamcast/**"
       - "tools/create_homebrew_disc.py"
@@ -14,7 +14,7 @@ on:
       - "docs/**"
       - ".github/workflows/dreamcast-kos-audio.yml"
   pull_request:
-    branches: [main]
+    branches: [main, fix/dreamcast-startup-isolation]
     paths:
       - "platform/dreamcast/**"
       - "tools/create_homebrew_disc.py"
