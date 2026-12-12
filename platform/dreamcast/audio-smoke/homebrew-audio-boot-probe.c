@@ -18,10 +18,13 @@ static uint16_t psx_vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
 static PsxMachine machine;
 static PsxDreamcastAudioStream audio_stream;
 static PsxKosAudioBackend audio_backend;
-static file_t bin_file = FILEHND_INVALID;
+static file_t bin_files[PSX_DISC_MAX_FILES];
+static char bin_names[PSX_DISC_MAX_FILES][128];
+static size_t bin_sizes[PSX_DISC_MAX_FILES];
+static PsxDiscFileSource bin_sources[PSX_DISC_MAX_FILES];
+static size_t bin_count;
 static char cue_text[4096];
 static size_t cue_size;
-static size_t bin_size;
 
 static bool read_bin_at(void *context, size_t offset,
                         void *destination, size_t length)
@@ -41,12 +44,80 @@ static bool read_bin_at(void *context, size_t offset,
     return true;
 }
 
+static char cue_upper(char value)
+{
+    if (value >= 'a' && value <= 'z')
+        return (char)(value - ('a' - 'A'));
+    return value;
+}
+
+static bool cue_text_equal(const char *text, size_t length,
+                           const char *expected)
+{
+    size_t i;
+    for (i = 0u; i < length && expected[i] != '\0'; ++i)
+        if (cue_upper(text[i]) != cue_upper(expected[i])) return false;
+    return i == length && expected[i] == '\0';
+}
+
+static bool cue_bin_filenames(const char *cue, size_t size,
+                              char names[PSX_DISC_MAX_FILES][128],
+                              size_t *count_out)
+{
+    size_t position = 0u, count = 0u;
+    if (!cue || !names || !count_out) return false;
+    while (position < size) {
+        size_t end = position, p, name_start, name_length;
+        while (end < size && cue[end] != '\n') ++end;
+        p = position;
+        while (p < end && (cue[p] == ' ' || cue[p] == '\t' ||
+                           cue[p] == '\r')) ++p;
+        if (end - p >= 4u && cue_text_equal(cue + p, 4u, "FILE") &&
+            (p + 4u == end || cue[p + 4u] == ' ' ||
+             cue[p + 4u] == '\t')) {
+            p += 4u;
+            while (p < end && (cue[p] == ' ' || cue[p] == '\t')) ++p;
+            if (p >= end || cue[p++] != '"') return false;
+            name_start = p;
+            while (p < end && cue[p] != '"') ++p;
+            name_length = p - name_start;
+            if (p >= end || name_length == 0u ||
+                name_length >= sizeof(names[0]) ||
+                memchr(cue + name_start, '/', name_length) != NULL ||
+                memchr(cue + name_start, '\\', name_length) != NULL ||
+                count >= PSX_DISC_MAX_FILES)
+                return false;
+            memcpy(names[count], cue + name_start, name_length);
+            names[count][name_length] = '\0';
+            ++p;
+            while (p < end && (cue[p] == ' ' || cue[p] == '\t')) ++p;
+            if (!cue_text_equal(cue + p, end - p, "BINARY")) return false;
+            for (size_t i = 0u; i < count; ++i) {
+                size_t j = 0u;
+                while (names[i][j] && names[count][j] &&
+                       cue_upper(names[i][j]) == cue_upper(names[count][j]))
+                    ++j;
+                if (names[i][j] == '\0' && names[count][j] == '\0')
+                    return false;
+            }
+            ++count;
+        }
+        position = end + (end < size ? 1u : 0u);
+    }
+    *count_out = count;
+    return count != 0u;
+}
+
 static bool load_disc_files(void)
 {
-    file_t cue_file = fs_open("/cd/GAME.CUE", O_RDONLY);
-    char filename[128];
-    size_t p = 0u, start, length;
+    file_t cue_file;
     ssize_t size;
+    size_t completed = 0u;
+
+    for (size_t i = 0u; i < PSX_DISC_MAX_FILES; ++i)
+        bin_files[i] = FILEHND_INVALID;
+
+    cue_file = fs_open("/cd/GAME.CUE", O_RDONLY);
     if (cue_file == FILEHND_INVALID) {
         printf("DISC ERROR: GAME.CUE missing\n");
         return false;
@@ -57,50 +128,50 @@ static bool load_disc_files(void)
         printf("DISC ERROR: invalid CUE size\n");
         return false;
     }
-    while (p < (size_t)size) {
-        ssize_t n = fs_read(cue_file, cue_text + p, (size_t)size - p);
+    while (completed < (size_t)size) {
+        ssize_t n = fs_read(cue_file, cue_text + completed,
+                            (size_t)size - completed);
         if (n <= 0) break;
-        p += (size_t)n;
+        completed += (size_t)n;
     }
     fs_close(cue_file);
-    if (p != (size_t)size) return false;
-    cue_size = p;
-
-    /* The redistributable test CUE has one quoted root-level BIN filename. */
-    {
-        const char *file_line = strstr(cue_text, "FILE \"");
-        if (!file_line) file_line = strstr(cue_text, "file \"");
-        if (!file_line) {
-            printf("DISC ERROR: CUE FILE line missing\n");
-            return false;
-        }
-        start = (size_t)(file_line - cue_text) + 6u;
-        p = start;
-        while (p < cue_size && cue_text[p] != '\"') ++p;
-        length = p - start;
-        if (p >= cue_size || length == 0u || length >= sizeof(filename) ||
-            memchr(cue_text + start, '/', length) ||
-            memchr(cue_text + start, '\\', length)) {
-            printf("DISC ERROR: unsupported BIN path\n");
-            return false;
-        }
-        memcpy(filename, cue_text + start, length);
-        filename[length] = '\0';
-    }
-    {
-        char path[160];
-        if (snprintf(path, sizeof(path), "/cd/%s", filename) >= (int)sizeof(path))
-            return false;
-        bin_file = fs_open(path, O_RDONLY);
-    }
-    if (bin_file == FILEHND_INVALID) {
-        printf("DISC ERROR: referenced BIN missing\n");
+    if (completed != (size_t)size ||
+        !cue_bin_filenames(cue_text, completed, bin_names, &bin_count)) {
+        printf("DISC ERROR: invalid CUE or unsupported BIN entry\n");
         return false;
     }
-    size = fs_total(bin_file);
-    if (size <= 0) return false;
-    bin_size = (size_t)size;
-    printf("DISC: CUE/BIN opened (%lu bytes)\n", (unsigned long)bin_size);
+    cue_size = completed;
+
+    for (size_t i = 0u; i < bin_count; ++i) {
+        char path[160];
+        ssize_t bin_size;
+        if (snprintf(path, sizeof(path), "/cd/%s", bin_names[i]) >=
+            (int)sizeof(path)) {
+            printf("DISC ERROR: BIN path too long\n");
+            return false;
+        }
+        bin_files[i] = fs_open(path, O_RDONLY);
+        if (bin_files[i] == FILEHND_INVALID) {
+            printf("DISC ERROR: referenced BIN missing: %s\n", path);
+            return false;
+        }
+        bin_size = fs_total(bin_files[i]);
+        if (bin_size <= 0 || (uint64_t)bin_size > 0x7fffffffu) {
+            printf("DISC ERROR: invalid BIN size: %s\n", path);
+            return false;
+        }
+        bin_sizes[i] = (size_t)bin_size;
+        bin_sources[i].name = bin_names[i];
+        bin_sources[i].source = NULL;
+        bin_sources[i].source_size = bin_sizes[i];
+        bin_sources[i].read_at = read_bin_at;
+        bin_sources[i].read_context = &bin_files[i];
+        printf("DISC: BIN %lu opened (%s, %lu bytes)\n",
+               (unsigned long)(i + 1u), bin_names[i],
+               (unsigned long)bin_sizes[i]);
+    }
+    printf("DISC: %lu BIN file(s) ready for multi-file boot\n",
+           (unsigned long)bin_count);
     return true;
 }
 
@@ -124,8 +195,8 @@ int main(int argc, char **argv)
     printf("CORE INIT: OK\n");
 
     if (!load_disc_files() ||
-        !psx_machine_boot_from_cue_reader(&machine, cue_text, cue_size,
-            bin_size, read_bin_at, &bin_file, &config)) {
+        !psx_machine_boot_from_cue_files(&machine, cue_text, cue_size,
+            bin_sources, bin_count, &config)) {
         printf("PS1 DISC BOOT: FAILED\n");
         for (;;) thd_sleep(1000);
     }
