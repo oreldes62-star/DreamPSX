@@ -99,6 +99,15 @@ jobs:
             pcercuei/dreamcast-toolchain:stable \
             sh -lc '. /workspace/environ.sh && sh-elf-readelf -h dreampsx-homebrew-boot-probe.elf'
 
+      - name: Build game-first DreamPSX frontend ELF
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/kos:/workspace" \
+            -v "$GITHUB_WORKSPACE:/project" \
+            -w /project/platform/dreamcast/game-frontend \
+            pcercuei/dreamcast-toolchain:stable \
+            sh -lc '. /workspace/environ.sh && make clean && make && sh-elf-readelf -h dreampsx-game.elf'
+
       - name: Build mkdcdisc image packager
         run: |
           sudo apt-get update
@@ -147,6 +156,18 @@ jobs:
             -N \
             -o platform/dreamcast/boot-probe/dreampsx-boot-probe.cdi
 
+      - name: Package game-first DreamPSX CDI
+        run: |
+          /tmp/mkdcdisc/builddir/mkdcdisc \
+            -e platform/dreamcast/game-frontend/dreampsx-game.elf \
+            -D platform/dreamcast/audio-smoke/disc-root \
+            -n "DreamPSX Game Frontend" \
+            -N \
+            -o platform/dreamcast/game-frontend/dreampsx-game.cdi
+          test -s platform/dreamcast/game-frontend/dreampsx-game.cdi
+          file platform/dreamcast/game-frontend/dreampsx-game.cdi
+          sha256sum platform/dreamcast/game-frontend/dreampsx-game.cdi
+
       - name: Validate core-init probe CDI image
         run: |
           test -s platform/dreamcast/audio-smoke/dreampsx-core-init-probe.cdi
@@ -176,6 +197,8 @@ jobs:
         with:
           name: dreampsx-dreamcast-build
           path: |
+            platform/dreamcast/game-frontend/dreampsx-game.elf
+            platform/dreamcast/game-frontend/dreampsx-game.cdi
             platform/dreamcast/audio-smoke/dreampsx-audio-smoke.elf
             platform/dreamcast/audio-smoke/libdreampsx_core.a
             platform/dreamcast/audio-smoke/dreampsx-diagnostic.cdi
