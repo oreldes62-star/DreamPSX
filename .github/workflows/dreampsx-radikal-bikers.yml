@@ -28,8 +28,8 @@ jobs:
         run: |
           python3 -m pip install --user gdown
           mkdir -p /tmp/dreampx-assets platform/dreamcast/game-frontend/disc-root
-          "$HOME/.local/bin/gdown" --id "$BIOS_ID" -O /tmp/dreampx-assets/PSXBIOS.BIN
-          "$HOME/.local/bin/gdown" --id "$BIN_ID" -O /tmp/dreampx-assets/GAME.BIN
+          "$HOME/.local/bin/gdown" "https://drive.google.com/uc?id=$BIOS_ID" -O /tmp/dreampx-assets/PSXBIOS.BIN
+          "$HOME/.local/bin/gdown" "https://drive.google.com/uc?id=$BIN_ID" -O /tmp/dreampx-assets/GAME.BIN
           test "$(stat -c%s /tmp/dreampx-assets/PSXBIOS.BIN)" -eq 524288
           test -s /tmp/dreampx-assets/GAME.BIN
           cp /tmp/dreampx-assets/PSXBIOS.BIN platform/dreamcast/game-frontend/disc-root/PSXBIOS.BIN
