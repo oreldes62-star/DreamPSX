@@ -514,11 +514,14 @@ static const PsxDiscTrack *find_track(const PsxDiscImage *disc, size_t lba)
         const PsxDiscTrack *track = &disc->tracks[i];
         if (track->file_index >= disc->file_count ||
             track->start_lba >= track->end_lba ||
-            track->end_lba > disc->sector_count)
+            track->end_lba > disc->sector_count ||
+            (i != 0u && track->start_lba != disc->tracks[i - 1u].end_lba))
             return NULL;
         if (lba >= track->start_lba && lba < track->end_lba)
             return track;
     }
+    if (disc->tracks[disc->track_count - 1u].end_lba != disc->sector_count)
+        return NULL;
     return NULL;
 }
 
