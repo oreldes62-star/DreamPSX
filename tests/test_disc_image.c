@@ -223,6 +223,38 @@ int main(void)
                                    sizeof(multi_file_cue) - 1u,
                                    plain, sizeof(plain)));
     }
+
+    /* CUE-free BIN autodetection from the ISO9660 primary volume descriptor. */
+    {
+        static uint8_t auto_iso[20u * 2048u];
+        static uint8_t auto_raw[20u * 2352u];
+        uint8_t sector[2048];
+        PsxDiscTrackMode detected;
+        memset(auto_iso, 0, sizeof(auto_iso));
+        auto_iso[16u * 2048u] = 1u;
+        memcpy(auto_iso + 16u * 2048u + 1u, "CD001", 5u);
+        auto_iso[16u * 2048u + 6u] = 1u;
+        assert(psx_disc_mount_bin_auto(&disc, auto_iso, sizeof(auto_iso)));
+        assert(disc.mode == PSX_DISC_MODE1_2048 && disc.first_sector == 0u);
+        assert(psx_disc_get_track_mode(&disc, 0u, &detected));
+        assert(detected == PSX_DISC_MODE1_2048);
+        assert(psx_disc_read_sector(&disc, 16u, sector));
+        psx_disc_unmount(&disc);
+
+        memset(auto_raw, 0, sizeof(auto_raw));
+        make_raw(auto_raw + 16u * 2352u, 1u, 0x33u);
+        auto_raw[16u * 2352u + 16u] = 1u;
+        memcpy(auto_raw + 16u * 2352u + 17u, "CD001", 5u);
+        auto_raw[16u * 2352u + 22u] = 1u;
+        assert(psx_disc_mount_bin_auto(&disc, auto_raw, sizeof(auto_raw)));
+        assert(disc.mode == PSX_DISC_MODE1_2352);
+        assert(psx_disc_read_sector(&disc, 16u, sector));
+        assert(sector[0] == 1u && memcmp(sector + 1u, "CD001", 5u) == 0);
+        psx_disc_unmount(&disc);
+        assert(!psx_disc_mount_bin_auto(&disc, auto_raw, sizeof(auto_raw)-1u));
+        assert(!disc.mounted);
+    }
+
     puts("disc image tests passed");
     return 0;
 }
