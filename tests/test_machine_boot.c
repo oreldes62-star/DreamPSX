@@ -107,6 +107,17 @@ int main(void) {
   assert(psx_machine_step(&machine));
   assert(psx_cpu_read_gpr(&machine.cpu,2u)==42u);
  }
- puts("machine raw CUE/BIN and streamed MODE1/2048 boot tests: OK");
+
+ /* A single-track raw BIN can now boot without a CUE sheet. */
+ psx_cdrom_unmount(&machine.cdrom);
+ assert(psx_machine_boot_from_bin_reader(&machine,sizeof(raw_disc),
+        raw_reader,raw_disc,&config));
+ assert(machine.cdrom.disc.mounted && machine.cdrom.disc.source==NULL);
+ assert(machine.cdrom.disc.read_at==raw_reader);
+ assert(machine.cdrom.disc.mode==PSX_DISC_MODE1_2352);
+ assert(machine.cpu.pc==0x80010000u);
+ assert(strcmp(config.boot_path,"/GAME/SLUS_123.45;1")==0);
+
+ puts("machine CUE/BIN and CUE-free BIN boot tests: OK");
  return 0;
 }
