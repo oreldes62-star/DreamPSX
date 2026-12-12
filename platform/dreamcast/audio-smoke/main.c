@@ -346,12 +346,19 @@ static bool diagnose_iso_boot_chain(void)
     PsxBootConfig config;
     uint8_t cnf_data[2048];
     uint8_t exe_header[PSX_EXE_HEADER_SIZE];
+    bool ok = false;
 
-    if (!psx_iso9660_mount_disc(&iso, &game_disc)) {
-        printf("BOOT DIAG: ISO9660 mount failed after sector probe\\n");
+    /* probe_psx_game_disc() deliberately unmounts its temporary image. */
+    if (!psx_disc_mount_cue_files(&game_disc, game_cue_text, game_cue_size,
+            game_bin_sources, game_bin_count)) {
+        printf("BOOT DIAG: CUE/BIN remount failed before ISO inspection\\n");
         return false;
     }
-    printf("BOOT DIAG: ISO9660 mounted; volume=%lu sectors root=%lu size=%lu\\n",
+    if (!psx_iso9660_mount_disc(&iso, &game_disc)) {
+        printf("BOOT DIAG: ISO9660 mount failed after sector probe\\n");
+        goto done;
+    }
+    printf("BOOT DIAG: ISO9660 OK; volume=%lu root=%lu size=%lu\\n",
            (unsigned long)iso.volume_sectors, (unsigned long)iso.root_lba,
            (unsigned long)iso.root_size);
 
@@ -359,57 +366,53 @@ static bool diagnose_iso_boot_chain(void)
         system_cnf.directory || system_cnf.size == 0u ||
         system_cnf.size > sizeof(cnf_data)) {
         printf("BOOT DIAG: SYSTEM.CNF lookup/size failed\\n");
-        psx_iso9660_unmount(&iso);
-        return false;
+        goto done;
     }
     if (!psx_iso9660_read(&iso, &system_cnf, 0u, cnf_data,
                           system_cnf.size)) {
-        printf("BOOT DIAG: SYSTEM.CNF data read failed (LBA=%lu size=%lu)\\n",
+        printf("BOOT DIAG: SYSTEM.CNF read failed (LBA=%lu size=%lu)\\n",
                (unsigned long)system_cnf.lba,
                (unsigned long)system_cnf.size);
-        psx_iso9660_unmount(&iso);
-        return false;
+        goto done;
     }
     if (!psx_boot_config_parse((const char *)cnf_data, system_cnf.size,
                                &config)) {
         printf("BOOT DIAG: SYSTEM.CNF BOOT/BOOT2 line rejected\\n");
-        psx_iso9660_unmount(&iso);
-        return false;
+        goto done;
     }
-    printf("BOOT DIAG: SYSTEM.CNF OK; executable path=%s\\n",
-           config.boot_path);
+    printf("BOOT DIAG: SYSTEM.CNF OK; path=%s\\n", config.boot_path);
 
     if (!psx_iso9660_lookup(&iso, config.boot_path, &executable) ||
         executable.directory) {
         printf("BOOT DIAG: executable not found: %s\\n", config.boot_path);
-        psx_iso9660_unmount(&iso);
-        return false;
+        goto done;
     }
     if (executable.size < PSX_EXE_HEADER_SIZE ||
         executable.size > PSX_RAM_SIZE + PSX_EXE_HEADER_SIZE) {
         printf("BOOT DIAG: executable size invalid (%lu bytes)\\n",
                (unsigned long)executable.size);
-        psx_iso9660_unmount(&iso);
-        return false;
+        goto done;
     }
     if (!psx_iso9660_read(&iso, &executable, 0u, exe_header,
                           sizeof(exe_header))) {
-        printf("BOOT DIAG: PS-X EXE header read failed (LBA=%lu)\\n",
+        printf("BOOT DIAG: EXE header read failed (LBA=%lu)\\n",
                (unsigned long)executable.lba);
-        psx_iso9660_unmount(&iso);
-        return false;
+        goto done;
     }
     if (memcmp(exe_header, "PS-X EXE", 8u) != 0) {
         printf("BOOT DIAG: invalid PS-X EXE signature at LBA=%lu\\n",
                (unsigned long)executable.lba);
-        psx_iso9660_unmount(&iso);
-        return false;
+        goto done;
     }
     printf("BOOT DIAG: PS-X EXE header OK; LBA=%lu size=%lu\\n",
            (unsigned long)executable.lba,
            (unsigned long)executable.size);
+    ok = true;
+
+done:
     psx_iso9660_unmount(&iso);
-    return true;
+    psx_disc_unmount(&game_disc);
+    return ok;
 }
 
 /* With a BIOS present, mount the CUE's tracks and let BIOS issue CD-ROM
