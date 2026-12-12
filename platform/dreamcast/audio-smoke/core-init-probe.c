@@ -31,8 +31,25 @@ int main(int argc, char **argv)
 
     printf("CORE INIT: SUCCESS\n");
     printf("CPU/GPU/DMA/CD-ROM/SPU structures initialized.\n");
+
+    /* First real R3000A instruction, isolated from the large smoke suite. */
+    psx_ram[0] = 0x2au; /* ADDIU t0, zero, 42 */
+    psx_ram[1] = 0x00u;
+    psx_ram[2] = 0x08u;
+    psx_ram[3] = 0x24u;
+    psx_machine.cpu.pc = 0u;
+    psx_machine.cpu.next_pc = 4u;
+    if (!psx_machine_step(&psx_machine)) {
+        printf("CPU STEP: FAILED\n");
+    } else if (psx_cpu_read_gpr(&psx_machine.cpu, 8u) != 42u ||
+               psx_machine.cpu.pc != 4u) {
+        printf("CPU STEP: WRONG RESULT\n");
+    } else {
+        printf("CPU STEP: SUCCESS (ADDIU = 42)\n");
+    }
+
     for (;;) {
         thd_sleep(1000);
-        printf("CORE INIT PROBE: alive\n");
+        printf("CORE/CPU PROBE: alive\n");
     }
 }
