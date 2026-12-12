@@ -94,8 +94,8 @@ int main(void) {
    "TRACK 02 MODE1/2352\n"
    "INDEX 01 00:00:00\n";
   PsxDiscFileSource files[2] = {
-   {"boot-a.bin",raw_disc,12u*2352u,NULL,NULL},
-   {"boot-b.bin",raw_disc+12u*2352u,13u*2352u,NULL,NULL}
+   {"boot-a.bin",raw_disc,20u*2352u,NULL,NULL},
+   {"boot-b.bin",raw_disc+20u*2352u,5u*2352u,NULL,NULL}
   };
   psx_cdrom_unmount(&machine.cdrom);
   assert(psx_machine_boot_from_cue_files(&machine,multi_cue,
