@@ -1390,6 +1390,7 @@ int main(int argc, char **argv)
     printf("DreamPSX AICA audio smoke test\n");
     printf("Expected output: emulated PS1 SPU ADPCM voice\n");
 
+    printf("\n[STAGE] PS1 machine initialization\n");
     if (!psx_machine_init(&psx_machine, psx_ram, sizeof(psx_ram),
                           psx_bios, sizeof(psx_bios), psx_vram,
                           PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT)) {
@@ -1398,118 +1399,138 @@ int main(int argc, char **argv)
     }
     printf("PS1 machine core initialized (CPU, GPU, DMA, CD-ROM, SPU)\n");
 
+    printf("\n[STAGE] CPU smoke test\n");
     if (!run_cpu_smoke_test()) {
         printf("ERROR: R3000A CPU execution smoke test failed\n");
         return 1;
     }
     printf("R3000A CPU smoke test passed (ADDIU result = 42)\n");
 
+    printf("\n[STAGE] BIOS reset-vector test\n");
     if (!run_bios_reset_vector_smoke_test()) {
         printf("ERROR: PS1 BIOS reset-vector smoke test failed\n");
         return 1;
     }
     printf("PS1 BIOS reset-vector smoke test passed (BFC00000)\n");
 
+    printf("\n[STAGE] branch delay test\n");
     if (!run_branch_delay_smoke_test()) {
         printf("ERROR: R3000A branch delay-slot smoke test failed\n");
         return 1;
     }
     printf("R3000A branch delay-slot smoke test passed\n");
 
+    printf("\n[STAGE] machine loop test\n");
     if (!run_machine_loop_smoke_test()) {
         printf("ERROR: PS1 machine loop smoke test failed\n");
         return 1;
     }
     printf("PS1 machine loop smoke test passed (16 loop iterations)\n");
 
+    printf("\n[STAGE] RAM bus test\n");
     if (!run_ram_bus_smoke_test()) {
         printf("ERROR: PS1 RAM bus SW/LW smoke test failed\n");
         return 1;
     }
     printf("PS1 RAM bus smoke test passed (SW/LW + load delay)\n");
 
+    printf("\n[STAGE] GPU MMIO test\n");
     if (!run_gpu_mmio_smoke_test()) {
         printf("ERROR: PS1 GPU MMIO smoke test failed\\n");
         return 1;
     }
     printf("PS1 GPU MMIO smoke test passed (CPU GP0 fill)\\n");
 
+    printf("\n[STAGE] GPU VRAM round-trip\n");
     if (!run_gpu_vram_roundtrip_smoke_test()) {
         printf("ERROR: PS1 GPU VRAM upload/readback smoke test failed\\n");
         return 1;
     }
     printf("PS1 GPU VRAM round-trip passed (3 pixels, GPUREAD packing and DMA status)\\n");
 
+    printf("\n[STAGE] GPU linked-list DMA\n");
     if (!run_gpu_dma_linked_list_smoke_test()) {
         printf("ERROR: PS1 GPU linked-list DMA smoke test failed\\n");
         return 1;
     }
     printf("PS1 GPU linked-list DMA passed (2 packets, 3 GP0 words)\\n");
 
+    printf("\n[STAGE] GPU triangle rasterization\n");
     if (!run_gpu_triangle_mmio_smoke_test()) {
         printf("ERROR: PS1 GPU triangle CPU-MMIO smoke test failed\\n");
         return 1;
     }
     printf("PS1 GPU triangle MMIO passed (rasterized red triangle)\\n");
 
+    printf("\n[STAGE] GPU Gouraud triangle\n");
     if (!run_gpu_gouraud_triangle_mmio_smoke_test()) {
         printf("ERROR: PS1 GPU Gouraud triangle MMIO smoke test failed\\n");
         return 1;
     }
     printf("PS1 GPU Gouraud triangle MMIO passed (RGB interpolation)\\n");
 
+    printf("\n[STAGE] GPU textured triangle\n");
     if (!run_gpu_textured_triangle_mmio_smoke_test()) {
         printf("ERROR: PS1 GPU textured triangle MMIO smoke test failed\\n");
         return 1;
     }
     printf("PS1 GPU textured triangle MMIO passed (15-bit VRAM texture)\\n");
 
+    printf("\n[STAGE] GPU 4-bit texture\n");
     if (!run_gpu_textured_4bit_clut_mmio_smoke_test()) {
         printf("ERROR: PS1 GPU 4-bit texture/CLUT CPU-MMIO smoke test failed\\n");
         return 1;
     }
     printf("PS1 GPU 4-bit texture/CLUT MMIO passed (GP0 uploads + indexed sampling)\\n");
 
+    printf("\n[STAGE] GPU 4-bit transparency\n");
     if (!run_gpu_textured_4bit_clut_semitransparency_mmio_smoke_test()) {
         printf("ERROR: PS1 GPU 4-bit CLUT semi-transparency MMIO test failed\\n");
         return 1;
     }
     printf("PS1 GPU 4-bit CLUT semi-transparency passed (four blend modes)\\n");
 
+    printf("\n[STAGE] GPU 8-bit texture\n");
     if (!run_gpu_textured_8bit_clut_mmio_smoke_test()) {
         printf("ERROR: PS1 GPU 8-bit texture/CLUT CPU-MMIO smoke test failed\\n");
         return 1;
     }
     printf("PS1 GPU 8-bit texture/CLUT MMIO passed (GP0 uploads + indexed sampling)\\n");
 
+    printf("\n[STAGE] GPU 8-bit transparency\n");
     if (!run_gpu_textured_8bit_clut_semitransparency_mmio_smoke_test()) {
         printf("ERROR: PS1 GPU 8-bit CLUT semi-transparency MMIO test failed\\n");
         return 1;
     }
     printf("PS1 GPU 8-bit CLUT semi-transparency passed (four blend modes)\\n");
 
+    printf("\n[STAGE] GPU texture transparency\n");
     if (!run_gpu_textured_semitransparency_mmio_smoke_test()) {
         printf("ERROR: PS1 GPU textured semi-transparency MMIO smoke test failed\\n");
         return 1;
     }
     printf("PS1 GPU textured semi-transparency MMIO passed (all four blend modes)\\n");
 
+    printf("\n[STAGE] GPU manual DMA\n");
     if (!run_gpu_dma_manual_smoke_test()) {
         printf("ERROR: PS1 GPU manual DMA smoke test failed\\n");
         return 1;
     }
     printf("PS1 GPU manual DMA passed (2 words, 3 VRAM pixels, completion IRQ)\\n");
 
+    printf("\n[STAGE] GPU display setup\n");
     if (!prepare_gpu_display_demo()) {
         printf("ERROR: PS1 GPU display demo setup failed\\n");
         return 1;
     }
+    printf("\n[STAGE] GPU framebuffer presentation\n");
     if (!present_gpu_display_frame()) {
         printf("ERROR: PS1 GPU to Dreamcast framebuffer scanout failed\\n");
         return 1;
     }
     printf("VIDEO: PS1 320x240 VRAM scanout presented in Dreamcast RGB565 framebuffer\\n");
 
+    printf("\n[STAGE] SIO0 controller test\n");
     if (!run_sio0_digital_pad_smoke_test()) {
         printf("ERROR: timed PS1 SIO0 digital-pad smoke test failed\\n");
         return 1;
@@ -1540,6 +1561,7 @@ int main(int argc, char **argv)
         printf("SPU: looping ADPCM diagnostic voice keyed on\n");
     }
 
+    printf("\n[STAGE] audio queue initialization\n");
     if (!psx_dreamcast_audio_stream_init(&audio_stream,
                                           &psx_machine.audio_output)) {
         printf("ERROR: audio queue initialization failed\n");
@@ -1550,6 +1572,7 @@ int main(int argc, char **argv)
     while (prefill_remaining != 0u) {
         size_t frames = prefill_remaining;
         if (frames > AUDIO_FRAMES_PER_TICK) frames = AUDIO_FRAMES_PER_TICK;
+    printf("\n[STAGE] PS1 clock and audio prefill\n");
         if (!psx_machine_advance_system_cycles(&psx_machine,
                 (uint32_t)(frames * 768u))) {
             printf("ERROR: PS1 SPU clock/prefill failed\n");
@@ -1558,6 +1581,7 @@ int main(int argc, char **argv)
         prefill_remaining -= frames;
     }
 
+    printf("\n[STAGE] AICA audio backend start\n");
     if (!psx_kos_audio_backend_start(&audio_backend, &audio_stream)) {
         printf("ERROR: audio backend initialization failed\n");
         return 1;
