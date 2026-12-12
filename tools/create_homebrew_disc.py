@@ -95,7 +95,7 @@ def build(output):
     image[EXE_LBA * SECTOR:EXE_LBA * SECTOR + len(exe)] = exe
     # Split the image at a sector boundary so the generated test disc
     # exercises continuous logical LBAs across two independent BIN files.
-    split = (SECTORS // 2) * SECTOR
+    split = ROOT_LBA * SECTOR
     (output / "GAME-1.BIN").write_bytes(image[:split])
     (output / "GAME-2.BIN").write_bytes(image[split:])
     (output / "GAME.CUE").write_text(
