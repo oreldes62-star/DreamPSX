@@ -256,15 +256,79 @@ static bool open_psx_game_disc(void)
     return true;
 }
 
+/* Probe the actual GD-ROM-backed CUE/BIN sources before mounting the
+ * CD-ROM device. Read the PVD and its declared root directory, not a
+ * hard-coded test-fixture LBA, so failures identify the exact media layer.
+ */
+static bool probe_psx_game_disc(void)
+{
+    uint8_t sector[PSX_DISC_SECTOR_DATA_SIZE];
+    const uint8_t *root;
+    uint32_t root_lba;
+    bool ok = false;
+
+    if (!psx_disc_mount_cue_files(&game_disc, game_cue_text, game_cue_size,
+            game_bin_sources, game_bin_count)) {
+        printf("DISC DIAG: CUE/BIN layout rejected by parser\n");
+        return false;
+    }
+    if (!psx_disc_read_sector(&game_disc, 16u, sector)) {
+        printf("DISC DIAG: physical read failed at ISO PVD LBA 16\n");
+        goto done;
+    }
+    if (sector[0] != 1u || memcmp(sector + 1u, "CD001", 5u) != 0 ||
+        sector[6] != 1u) {
+        printf("DISC DIAG: invalid ISO PVD signature/version at LBA 16\n");
+        goto done;
+    }
+
+    root = sector + 156u;
+    if (root[0] < 34u || root[1] != 0u ||
+        ((uint32_t)root[2] | ((uint32_t)root[3] << 8u) |
+         ((uint32_t)root[4] << 16u) | ((uint32_t)root[5] << 24u)) !=
+        (((uint32_t)root[6] << 24u) | ((uint32_t)root[7] << 16u) |
+         ((uint32_t)root[8] << 8u) | (uint32_t)root[9])) {
+        printf("DISC DIAG: invalid root-directory record in ISO PVD\n");
+        goto done;
+    }
+    root_lba = (uint32_t)root[2] | ((uint32_t)root[3] << 8u) |
+               ((uint32_t)root[4] << 16u) | ((uint32_t)root[5] << 24u);
+    if (!psx_disc_read_sector(&game_disc, root_lba, sector)) {
+        printf("DISC DIAG: root directory sector unreadable at LBA %lu\n",
+               (unsigned long)root_lba);
+        goto done;
+    }
+    if (sector[0] < 34u || sector[32] != 1u || sector[33] != 0u) {
+        printf("DISC DIAG: root directory data invalid at LBA %lu\n",
+               (unsigned long)root_lba);
+        goto done;
+    }
+    printf("DISC DIAG: GD-ROM BIN reads OK; PVD LBA16 and root LBA%lu verified\n",
+           (unsigned long)root_lba);
+    ok = true;
+
+done:
+    psx_disc_unmount(&game_disc);
+    return ok;
+}
+
 /* With a BIOS present, mount the CUE's tracks and let BIOS issue CD-ROM
  * commands. Every BIN stays on the GD-ROM behind its own random-read handle. */
 static bool mount_psx_game_disc(void)
 {
     if (!open_psx_game_disc()) return false;
+    if (!probe_psx_game_disc()) {
+        close_psx_game_disc_file();
+        return false;
+    }
     if (!psx_disc_mount_cue_files(&game_disc, game_cue_text, game_cue_size,
-            game_bin_sources, game_bin_count) ||
-        !psx_cdrom_mount_disc(&psx_machine.cdrom, &game_disc)) {
-        printf("DISC: multi-file CUE/BIN mount failed; check track layout and files\n");
+            game_bin_sources, game_bin_count)) {
+        printf("DISC DIAG: CUE/BIN remount failed after successful sector probe\n");
+        close_psx_game_disc_file();
+        return false;
+    }
+    if (!psx_cdrom_mount_disc(&psx_machine.cdrom, &game_disc)) {
+        printf("DISC DIAG: sector reads pass, but CD-ROM device rejected mounted disc\n");
         psx_disc_unmount(&game_disc);
         close_psx_game_disc_file();
         return false;
@@ -286,32 +350,11 @@ static bool boot_psx_program_from_disc(void)
     psx_machine_reset(&psx_machine);
     if (!open_psx_game_disc()) return false;
 
-    /* Probe the real file-backed media before asking the ISO/EXE loader
-       to boot it. This separates GD-ROM random-read failures from ISO
-       directory or PS-X EXE parsing failures. */
-    if (!psx_disc_mount_cue_files(&game_disc, game_cue_text, game_cue_size,
-            game_bin_sources, game_bin_count)) {
-        printf("DISC DIAG: CUE/BIN layout rejected by disc parser\n");
+    /* Verify real GD-ROM reads before the ISO/EXE loader is entered. */
+    if (!probe_psx_game_disc()) {
         close_psx_game_disc_file();
         return false;
     }
-    if (!psx_disc_read_sector(&game_disc, 16u, probe_sector) ||
-        probe_sector[0] != 1u ||
-        memcmp(probe_sector + 1u, "CD001", 5u) != 0) {
-        printf("DISC DIAG: cannot read ISO PVD at LBA 16 (CD001 missing)\n");
-        psx_disc_unmount(&game_disc);
-        close_psx_game_disc_file();
-        return false;
-    }
-    if (!psx_disc_read_sector(&game_disc, 20u, probe_sector)) {
-        printf("DISC DIAG: ISO root directory sector LBA 20 unreadable\n");
-        psx_disc_unmount(&game_disc);
-        close_psx_game_disc_file();
-        return false;
-    }
-    printf("DISC DIAG: file-backed CUE mounted; PVD LBA16 and root LBA20 readable\n");
-    psx_disc_unmount(&game_disc);
-
     if (!psx_machine_boot_from_cue_files(&psx_machine,
             game_cue_text, game_cue_size, game_bin_sources,
             game_bin_count, &config)) {
