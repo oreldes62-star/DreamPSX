@@ -15,7 +15,7 @@ int main(void)
     bfont_draw_str((uint16 *)vram_s + (72 * 640), 640, 1,
                    "FRAMEBUFFER: OK");
     bfont_draw_str((uint16 *)vram_s + (96 * 640), 640, 1,
-                   "VIDEO: 640x480 RGB565");
+                   "VIDEO MODE: RGB565");
 
     for (;;) {
         vid_waitvbl();
