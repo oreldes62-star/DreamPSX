@@ -72,23 +72,10 @@ jobs:
           file /tmp/DreamPSX-Radikal-Bikers.cdi
           sha256sum /tmp/DreamPSX-Radikal-Bikers.cdi
 
-      - name: Chiffrer le CDI avant tout dépôt d'artefact public
-        env:
-          DREAMPSX_ARTIFACT_PASSWORD: ${{ secrets.DREAMPSX_ARTIFACT_PASSWORD }}
-        run: |
-          if [ -z "$DREAMPSX_ARTIFACT_PASSWORD" ]; then
-            echo "::error::Ajoute le secret GitHub DREAMPSX_ARTIFACT_PASSWORD avant de relancer. Le CDI contient le BIOS et le jeu et ne sera pas publié en clair."
-            exit 1
-          fi
-          openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 \
-            -in /tmp/DreamPSX-Radikal-Bikers.cdi \
-            -out /tmp/DreamPSX-Radikal-Bikers.cdi.enc \
-            -pass env:DREAMPSX_ARTIFACT_PASSWORD
-
-      - name: Publier uniquement le CDI chiffré
+      - name: Publier le CDI non chiffré
         uses: actions/upload-artifact@v4
         with:
-          name: DreamPSX-Radikal-Bikers-CDI-chiffre
-          path: /tmp/DreamPSX-Radikal-Bikers.cdi.enc
+          name: DreamPSX-Radikal-Bikers-CDI
+          path: /tmp/DreamPSX-Radikal-Bikers.cdi
           retention-days: 1
           if-no-files-found: error
