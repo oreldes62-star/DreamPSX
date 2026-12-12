@@ -1,0 +1,58 @@
+name: DreamPSX Dreamcast video probe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "platform/dreamcast/video-probe/**"
+      - ".github/workflows/dreamcast-video-probe.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "platform/dreamcast/video-probe/**"
+      - ".github/workflows/dreamcast-video-probe.yml"
+  workflow_dispatch:
+
+jobs:
+  build-video-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out pinned KallistiOS
+        uses: actions/checkout@v4
+        with:
+          repository: KallistiOS/KallistiOS
+          ref: 9926b70aeafc8398675caef98813f10d15d8a329
+          path: kos
+      - name: Build KallistiOS
+        run: |
+          docker pull pcercuei/dreamcast-toolchain:stable
+          docker run --rm -v "$GITHUB_WORKSPACE/kos:/workspace" -w /workspace pcercuei/dreamcast-toolchain:stable sh .github/build-kos.sh dreamcast
+      - name: Build video probe ELF
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/kos:/workspace" \
+            -v "$GITHUB_WORKSPACE:/project" \
+            -w /project/platform/dreamcast/video-probe \
+            pcercuei/dreamcast-toolchain:stable \
+            sh -lc '. /workspace/environ.sh && make clean && make && sh-elf-readelf -h dreampsx-video-probe.elf'
+      - name: Build mkdcdisc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build libisofs-dev pkg-config
+          git clone --depth 1 https://gitlab.com/simulant/mkdcdisc.git /tmp/mkdcdisc
+          meson setup /tmp/mkdcdisc/builddir /tmp/mkdcdisc
+          meson compile -C /tmp/mkdcdisc/builddir
+      - name: Package video probe CDI
+        run: |
+          /tmp/mkdcdisc/builddir/mkdcdisc -e platform/dreamcast/video-probe/dreampsx-video-probe.elf -n "DreamPSX Video Probe" -N -o platform/dreamcast/video-probe/dreampsx-video-probe.cdi
+          test -s platform/dreamcast/video-probe/dreampsx-video-probe.cdi
+          sha256sum platform/dreamcast/video-probe/dreampsx-video-probe.cdi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dreampsx-video-probe
+          path: |
+            platform/dreamcast/video-probe/dreampsx-video-probe.elf
+            platform/dreamcast/video-probe/dreampsx-video-probe.cdi
+          if-no-files-found: error
