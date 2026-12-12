@@ -1,0 +1,94 @@
+name: DreamPSX — CDI personnel avec Radikal Bikers
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/dreampsx-radikal-bikers.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-game-cdi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout DreamPSX
+        uses: actions/checkout@v4
+
+      - name: Télécharger les outils Dreamcast
+        run: docker pull pcercuei/dreamcast-toolchain:stable
+
+      - name: Télécharger BIOS et disque depuis Google Drive
+        env:
+          BIOS_ID: "1Pa2C9DdPxZe99FKSwa-iiB59n5k3jh51"
+          BIN_ID: "1WDlzqnixCdD8oJp73zso358UER2ZzCQj"
+        run: |
+          python3 -m pip install --user gdown
+          mkdir -p /tmp/dreampx-assets platform/dreamcast/game-frontend/disc-root
+          "$HOME/.local/bin/gdown" --id "$BIOS_ID" -O /tmp/dreampx-assets/PSXBIOS.BIN
+          "$HOME/.local/bin/gdown" --id "$BIN_ID" -O /tmp/dreampx-assets/GAME.BIN
+          test "$(stat -c%s /tmp/dreampx-assets/PSXBIOS.BIN)" -eq 524288
+          test -s /tmp/dreampx-assets/GAME.BIN
+          cp /tmp/dreampx-assets/PSXBIOS.BIN platform/dreamcast/game-frontend/disc-root/PSXBIOS.BIN
+          cp /tmp/dreampx-assets/GAME.BIN platform/dreamcast/game-frontend/disc-root/GAME.BIN
+          printf 'FILE "GAME.BIN" BINARY\n TRACK 01 MODE2/2352\n INDEX 01 00:00:00\n' > platform/dreamcast/game-frontend/disc-root/GAME.CUE
+          echo "BIOS=$(stat -c%s /tmp/dreampx-assets/PSXBIOS.BIN) bytes"
+          echo "BIN=$(stat -c%s /tmp/dreampx-assets/GAME.BIN) bytes"
+
+      - name: Construire KallistiOS pour Dreamcast
+        run: |
+          git clone https://github.com/KallistiOS/KallistiOS.git /tmp/kos
+          git -C /tmp/kos checkout 9926b70aeafc8398675caef98813f10d15d8a329
+          docker run --rm -v /tmp/kos:/workspace -w /workspace pcercuei/dreamcast-toolchain:stable sh .github/build-kos.sh dreamcast
+
+      - name: Compiler DreamPSX game frontend SH-4
+        run: |
+          docker run --rm \
+            -v /tmp/kos:/workspace \
+            -v "$GITHUB_WORKSPACE:/project" \
+            -w /project/platform/dreamcast/game-frontend \
+            pcercuei/dreamcast-toolchain:stable \
+            sh -lc '. /workspace/environ.sh && make clean && make && sh-elf-readelf -h dreampsx-game.elf'
+
+      - name: Installer mkdcdisc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build libisofs-dev pkg-config
+          git clone --depth 1 https://gitlab.com/simulant/mkdcdisc.git /tmp/mkdcdisc
+          meson setup /tmp/mkdcdisc/builddir /tmp/mkdcdisc
+          meson compile -C /tmp/mkdcdisc/builddir
+
+      - name: Générer le CDI avec BIOS et Radikal Bikers
+        run: |
+          /tmp/mkdcdisc/builddir/mkdcdisc \
+            -e platform/dreamcast/game-frontend/dreampsx-game.elf \
+            -D platform/dreamcast/game-frontend/disc-root \
+            -n "DreamPSX Radikal Bikers" -N \
+            -o /tmp/DreamPSX-Radikal-Bikers.cdi
+          test -s /tmp/DreamPSX-Radikal-Bikers.cdi
+          file /tmp/DreamPSX-Radikal-Bikers.cdi
+          sha256sum /tmp/DreamPSX-Radikal-Bikers.cdi
+
+      - name: Chiffrer le CDI avant tout dépôt d'artefact public
+        env:
+          DREAMPSX_ARTIFACT_PASSWORD: ${{ secrets.DREAMPSX_ARTIFACT_PASSWORD }}
+        run: |
+          if [ -z "$DREAMPSX_ARTIFACT_PASSWORD" ]; then
+            echo "::error::Ajoute le secret GitHub DREAMPSX_ARTIFACT_PASSWORD avant de relancer. Le CDI contient le BIOS et le jeu et ne sera pas publié en clair."
+            exit 1
+          fi
+          openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 \
+            -in /tmp/DreamPSX-Radikal-Bikers.cdi \
+            -out /tmp/DreamPSX-Radikal-Bikers.cdi.enc \
+            -pass env:DREAMPSX_ARTIFACT_PASSWORD
+
+      - name: Publier uniquement le CDI chiffré
+        uses: actions/upload-artifact@v4
+        with:
+          name: DreamPSX-Radikal-Bikers-CDI-chiffre
+          path: /tmp/DreamPSX-Radikal-Bikers.cdi.enc
+          retention-days: 1
+          if-no-files-found: error
