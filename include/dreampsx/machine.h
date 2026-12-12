@@ -66,6 +66,10 @@ bool psx_machine_boot_from_cue_reader(
     PsxMachine *machine, const char *cue_text, size_t cue_size,
     size_t source_size, PsxDiscReadAt read_at, void *read_context,
     PsxBootConfig *config);
+bool psx_machine_boot_from_cue_files(
+    PsxMachine *machine, const char *cue_text, size_t cue_size,
+    const PsxDiscFileSource *files, size_t file_count,
+    PsxBootConfig *config);
 bool psx_machine_init(PsxMachine *machine,
                       uint8_t *ram, size_t ram_size,
                       const uint8_t *bios, size_t bios_size,
