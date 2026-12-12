@@ -62,6 +62,14 @@ typedef struct {
  * sequential data tracks are accepted when they share one sector layout.
  * Track 01 and INDEX 01 are required. Data and AUDIO/2352 tracks may be
  * mixed when all tracks use 2352-byte sectors; MODE1/2048 remains homogeneous. */
+/* Detect a single data track from its ISO9660 PVD. Supports 2048-byte
+ * and raw 2352-byte MODE1/MODE2 sectors, including a leading pregap.
+ * Multi-track/CDDA images still require a CUE sheet. */
+bool psx_disc_mount_bin_auto(PsxDiscImage *disc, const uint8_t *bin_data,
+                             size_t bin_size);
+bool psx_disc_mount_bin_auto_reader(PsxDiscImage *disc, size_t source_size,
+                                    PsxDiscReadAt read_at, void *read_context);
+
 bool psx_disc_mount_cue(PsxDiscImage *disc, const char *cue_text,
                         size_t cue_size, const uint8_t *bin_data,
                         size_t bin_size);
