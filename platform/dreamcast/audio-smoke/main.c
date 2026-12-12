@@ -1380,6 +1380,12 @@ int main(int argc, char **argv)
     (void)argc;
     (void)argv;
 
+    /* Initialize the final framebuffer mode before the fb debug console.
+     * KOS snapshots vid_mode dimensions when dbgio_dev_select("fb") runs.
+     * Selecting fb first leaves its 640x480 default geometry stale after the
+     * later 320x240 mode switch, so console writes can address the wrong rows.
+     */
+    vid_set_mode(DM_320x240, PM_RGB565);
     dbgio_dev_select("fb");
     printf("DreamPSX AICA audio smoke test\n");
     printf("Expected output: emulated PS1 SPU ADPCM voice\n");
@@ -1494,7 +1500,6 @@ int main(int argc, char **argv)
     }
     printf("PS1 GPU manual DMA passed (2 words, 3 VRAM pixels, completion IRQ)\\n");
 
-    vid_set_mode(DM_320x240, PM_RGB565);
     if (!prepare_gpu_display_demo()) {
         printf("ERROR: PS1 GPU display demo setup failed\\n");
         return 1;
