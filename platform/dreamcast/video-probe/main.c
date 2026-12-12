@@ -1,7 +1,7 @@
 /* DreamPSX Dreamcast video probe: visible proof of SH-4 entry and framebuffer output. */
 #include <kos.h>
 #include <dc/video.h>
-#include <dc/bfont.h>
+#include <dc/biosfont.h>
 
 /* Keep this probe independent from the PS1 core and audio stack. */
 int main(void)
