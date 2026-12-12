@@ -21,10 +21,13 @@ static PsxMachine psx_machine;
 static PsxDreamcastAudioStream audio_stream;
 static PsxKosAudioBackend audio_backend;
 static PsxDiscImage game_disc;
-static file_t game_bin_file = FILEHND_INVALID;
+static file_t game_bin_files[PSX_DISC_MAX_FILES];
+static char game_bin_names[PSX_DISC_MAX_FILES][128];
+static size_t game_bin_sizes[PSX_DISC_MAX_FILES];
+static PsxDiscFileSource game_bin_sources[PSX_DISC_MAX_FILES];
+static size_t game_bin_count;
 static char game_cue_text[4096];
 static size_t game_cue_size;
-static size_t game_bin_size;
 
 static void write_le32(uint8_t *destination, uint32_t value)
 {
@@ -91,68 +94,96 @@ static bool read_game_bin_at(void *context, size_t offset,
     return true;
 }
 
-/* The current frontend intentionally accepts a single BIN file in the
- * Dreamcast disc root. Reject paths rather than silently resolving them
- * against an unintended directory. */
-static bool cue_bin_filename(const char *cue, size_t cue_size,
-                             char *filename, size_t filename_capacity)
+/* The current Dreamcast frontend resolves each CUE FILE against a
+ * root-level file on the GD-ROM. Each handle remains open for random reads. */
+static char cue_upper(char value)
 {
-    size_t position = 0u;
+    if (value >= 'a' && value <= 'z')
+        return (char)(value - ('a' - 'A'));
+    return value;
+}
+
+static bool cue_text_equal(const char *text, size_t length,
+                           const char *expected)
+{
+    size_t i;
+    for (i = 0u; i < length && expected[i] != '\0'; ++i)
+        if (cue_upper(text[i]) != cue_upper(expected[i])) return false;
+    return i == length && expected[i] == '\0';
+}
+
+static bool cue_bin_filenames(const char *cue, size_t cue_size,
+                              char filenames[PSX_DISC_MAX_FILES][128],
+                              size_t *file_count)
+{
+    size_t position = 0u, count = 0u;
+    if (!cue || !filenames || !file_count) return false;
 
     while (position < cue_size) {
-        size_t end = position, p;
+        size_t end = position, p, name_start, name_length;
         while (end < cue_size && cue[end] != '\n') ++end;
         p = position;
         while (p < end && (cue[p] == ' ' || cue[p] == '\t' ||
                            cue[p] == '\r')) ++p;
-        if (end - p >= 5u &&
-            (cue[p] == 'F' || cue[p] == 'f') &&
-            (cue[p + 1u] == 'I' || cue[p + 1u] == 'i') &&
-            (cue[p + 2u] == 'L' || cue[p + 2u] == 'l') &&
-            (cue[p + 3u] == 'E' || cue[p + 3u] == 'e') &&
-            (cue[p + 4u] == ' ' || cue[p + 4u] == '\t')) {
-            size_t length;
-            p += 5u;
+        if (end - p >= 4u && cue_text_equal(cue + p, 4u, "FILE") &&
+            (p + 4u == end || cue[p + 4u] == ' ' ||
+             cue[p + 4u] == '\t')) {
+            p += 4u;
             while (p < end && (cue[p] == ' ' || cue[p] == '\t')) ++p;
             if (p >= end || cue[p++] != '"') return false;
-            {
-                const size_t start = p;
-                while (p < end && cue[p] != '"') ++p;
-                length = p - start;
-                if (p >= end || length == 0u ||
-                    length >= filename_capacity ||
-                    memchr(cue + start, '/', length) != NULL ||
-                    memchr(cue + start, '\\', length) != NULL)
+            name_start = p;
+            while (p < end && cue[p] != '"') ++p;
+            name_length = p - name_start;
+            if (p >= end || name_length == 0u ||
+                name_length >= sizeof(filenames[0]) ||
+                memchr(cue + name_start, '/', name_length) != NULL ||
+                memchr(cue + name_start, '\\', name_length) != NULL)
+                return false;
+            if (count >= PSX_DISC_MAX_FILES) return false;
+            memcpy(filenames[count], cue + name_start, name_length);
+            filenames[count][name_length] = '\0';
+            ++p;
+            while (p < end && (cue[p] == ' ' || cue[p] == '\t')) ++p;
+            if (!cue_text_equal(cue + p, end - p, "BINARY")) return false;
+            for (size_t i = 0u; i + 1u < count; ++i) {
+                size_t j = 0u;
+                while (filenames[i][j] && filenames[count][j] &&
+                       cue_upper(filenames[i][j]) ==
+                       cue_upper(filenames[count][j])) ++j;
+                if (filenames[i][j] == '\0' && filenames[count][j] == '\0')
                     return false;
-                memcpy(filename, cue + start, length);
-                filename[length] = '\0';
-                ++p;
-                while (p < end && (cue[p] == ' ' || cue[p] == '\t')) ++p;
-                if (end - p != 6u ||
-                    (cue[p] != 'B' && cue[p] != 'b') ||
-                    (cue[p + 1u] != 'I' && cue[p + 1u] != 'i') ||
-                    (cue[p + 2u] != 'N' && cue[p + 2u] != 'n') ||
-                    (cue[p + 3u] != 'A' && cue[p + 3u] != 'a') ||
-                    (cue[p + 4u] != 'R' && cue[p + 4u] != 'r') ||
-                    (cue[p + 5u] != 'Y' && cue[p + 5u] != 'y'))
-                    return false;
-                return true;
             }
         }
         position = end + (end < cue_size ? 1u : 0u);
     }
-    return false;
+    *file_count = count;
+    return count != 0u;
 }
 
-/* Open the CUE and its referenced root-level BIN. Keep the BIN file
- * handle alive because the disc reader performs random-access sector reads. */
+static void close_psx_game_disc_file(void)
+{
+    for (size_t i = 0u; i < PSX_DISC_MAX_FILES; ++i) {
+        if (game_bin_files[i] != FILEHND_INVALID) {
+            fs_close(game_bin_files[i]);
+            game_bin_files[i] = FILEHND_INVALID;
+        }
+        game_bin_sizes[i] = 0u;
+        memset(&game_bin_sources[i], 0, sizeof(game_bin_sources[i]));
+    }
+    game_bin_count = 0u;
+    game_cue_size = 0u;
+}
+
+/* Open every FILE named by GAME.CUE and keep all handles alive while mounted. */
 static bool open_psx_game_disc(void)
 {
-    char bin_name[128];
-    char bin_path[160];
     file_t cue_file;
-    ssize_t cue_size, bin_size;
+    ssize_t cue_size;
     size_t completed = 0u;
+
+    close_psx_game_disc_file();
+    for (size_t i = 0u; i < PSX_DISC_MAX_FILES; ++i)
+        game_bin_files[i] = FILEHND_INVALID;
 
     cue_file = fs_open("/cd/GAME.CUE", O_RDONLY);
     if (cue_file == FILEHND_INVALID) {
@@ -173,55 +204,59 @@ static bool open_psx_game_disc(void)
     }
     fs_close(cue_file);
     if (completed != (size_t)cue_size ||
-        !cue_bin_filename(game_cue_text, completed, bin_name,
-                          sizeof(bin_name))) {
-        printf("DISC: invalid CUE or unsupported BIN path\n");
+        !cue_bin_filenames(game_cue_text, completed, game_bin_names,
+                           &game_bin_count)) {
+        printf("DISC: invalid CUE, unsupported BIN path or too many FILE entries\n");
+        close_psx_game_disc_file();
         return false;
     }
 
-    if (snprintf(bin_path, sizeof(bin_path), "/cd/%s", bin_name) >=
-        (int)sizeof(bin_path)) {
-        printf("DISC: BIN filename is too long\n");
-        return false;
-    }
-    game_bin_file = fs_open(bin_path, O_RDONLY);
-    if (game_bin_file == FILEHND_INVALID) {
-        printf("DISC: referenced BIN file not found: %s\n", bin_path);
-        return false;
-    }
-    bin_size = fs_total(game_bin_file);
-    if (bin_size <= 0) {
-        printf("DISC: referenced BIN file is empty or too large\n");
-        fs_close(game_bin_file);
-        game_bin_file = FILEHND_INVALID;
-        return false;
-    }
     game_cue_size = completed;
-    game_bin_size = (size_t)bin_size;
-    printf("DISC: opened %s (%lu bytes), file-backed reads enabled\n",
-           bin_path, (unsigned long)game_bin_size);
+    for (size_t i = 0u; i < game_bin_count; ++i) {
+        char bin_path[160];
+        ssize_t bin_size;
+        if (snprintf(bin_path, sizeof(bin_path), "/cd/%s",
+                     game_bin_names[i]) >= (int)sizeof(bin_path)) {
+            printf("DISC: BIN filename is too long\n");
+            close_psx_game_disc_file();
+            return false;
+        }
+        game_bin_files[i] = fs_open(bin_path, O_RDONLY);
+        if (game_bin_files[i] == FILEHND_INVALID) {
+            printf("DISC: referenced BIN file not found: %s\n", bin_path);
+            close_psx_game_disc_file();
+            return false;
+        }
+        bin_size = fs_total(game_bin_files[i]);
+        if (bin_size <= 0 || (uint64_t)bin_size > 0x7fffffffu) {
+            printf("DISC: referenced BIN file is empty or exceeds random-read limits: %s\n",
+                   bin_path);
+            close_psx_game_disc_file();
+            return false;
+        }
+        game_bin_sizes[i] = (size_t)bin_size;
+        game_bin_sources[i].name = game_bin_names[i];
+        game_bin_sources[i].source = NULL;
+        game_bin_sources[i].source_size = game_bin_sizes[i];
+        game_bin_sources[i].read_at = read_game_bin_at;
+        game_bin_sources[i].read_context = &game_bin_files[i];
+        printf("DISC: opened %s (%lu bytes)\n", bin_path,
+               (unsigned long)game_bin_sizes[i]);
+    }
+    printf("DISC: %lu BIN file(s), independent file-backed sector reads enabled\n",
+           (unsigned long)game_bin_count);
     return true;
 }
 
-static void close_psx_game_disc_file(void)
-{
-    if (game_bin_file != FILEHND_INVALID) {
-        fs_close(game_bin_file);
-        game_bin_file = FILEHND_INVALID;
-    }
-    game_cue_size = 0u;
-    game_bin_size = 0u;
-}
-
-/* With a BIOS present, mount the data track and let BIOS issue CD-ROM
- * commands. The CUE/BIN remains backed by the open GD-ROM file handle. */
+/* With a BIOS present, mount the CUE's tracks and let BIOS issue CD-ROM
+ * commands. Every BIN stays on the GD-ROM behind its own random-read handle. */
 static bool mount_psx_game_disc(void)
 {
     if (!open_psx_game_disc()) return false;
-    if (!psx_disc_mount_cue_reader(&game_disc, game_cue_text, game_cue_size,
-            game_bin_size, read_game_bin_at, &game_bin_file) ||
+    if (!psx_disc_mount_cue_files(&game_disc, game_cue_text, game_cue_size,
+            game_bin_sources, game_bin_count) ||
         !psx_cdrom_mount_disc(&psx_machine.cdrom, &game_disc)) {
-        printf("DISC: CUE/BIN mount failed; check track mode and file size\n");
+        printf("DISC: multi-file CUE/BIN mount failed; check track layout and files\n");
         psx_disc_unmount(&game_disc);
         close_psx_game_disc_file();
         return false;
@@ -230,27 +265,24 @@ static bool mount_psx_game_disc(void)
     psx_irq_set_line(&psx_machine.irq, 2u,
                      psx_cdrom_irq_output(&psx_machine.cdrom));
     psx_machine_refresh_interrupts(&psx_machine);
-    printf("DISC: mounted for BIOS CD-ROM access\n");
+    printf("DISC: multi-file media mounted for BIOS CD-ROM access\n");
     return true;
 }
 
-/* Without a BIOS, boot a homebrew PS-X EXE through SYSTEM.CNF. This gives
- * the diagnostic CDI a legally redistributable end-to-end PS1 test program. */
+/* Without a BIOS, boot a homebrew PS-X EXE through SYSTEM.CNF. */
 static bool boot_psx_program_from_disc(void)
 {
     PsxBootConfig config;
 
     psx_machine_reset(&psx_machine);
     if (!open_psx_game_disc()) return false;
-    if (!psx_machine_boot_from_cue_reader(&psx_machine,
-            game_cue_text, game_cue_size, game_bin_size,
-            read_game_bin_at, &game_bin_file, &config)) {
-        printf("DISC: direct PS-X EXE boot failed\n");
+    if (!psx_machine_boot_from_cue_files(&psx_machine,
+            game_cue_text, game_cue_size, game_bin_sources,
+            game_bin_count, &config)) {
+        printf("DISC: multi-file PS-X EXE boot failed\n");
         close_psx_game_disc_file();
         return false;
     }
-    /* A small PS-X EXE has no BIOS startup code to program GP1. Establish
-     * the same 320x240 scanout mode as the diagnostic before guest execution. */
     if (!psx_gpu_gp1_write(&psx_machine.gpu, 0x05000000u) ||
         !psx_gpu_gp1_write(&psx_machine.gpu, 0x060c0200u) ||
         !psx_gpu_gp1_write(&psx_machine.gpu, 0x07040010u) ||
