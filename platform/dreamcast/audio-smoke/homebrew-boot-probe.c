@@ -13,7 +13,6 @@ static uint8_t psx_ram[PSX_RAM_SIZE];
 static uint8_t psx_bios[PSX_BIOS_SIZE];
 static uint16_t psx_vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
 static PsxMachine machine;
-static PsxDiscImage disc;
 static file_t bin_file = FILEHND_INVALID;
 static char cue_text[4096];
 static size_t cue_size;
@@ -76,7 +75,7 @@ static bool load_disc_files(void)
         length = p - start;
         if (p >= cue_size || length == 0u || length >= sizeof(filename) ||
             memchr(cue_text + start, '/', length) ||
-            memchr(cue_text + start, '\\\\', length)) {
+            memchr(cue_text + start, '\\', length)) {
             printf("DISC ERROR: unsupported BIN path\n");
             return false;
         }
