@@ -89,6 +89,30 @@ bool psx_machine_boot_from_cue_reader(
     return true;
 }
 
+
+bool psx_machine_boot_from_bin_reader(
+    PsxMachine *machine, size_t source_size, PsxDiscReadAt read_at,
+    void *read_context, PsxBootConfig *config)
+{
+    PsxDiscImage disc;
+    PsxIso9660 iso;
+    if (!machine || !machine->memory.initialized ||
+        !machine->cdrom.initialized ||
+        !psx_disc_mount_bin_auto_reader(&disc, source_size, read_at,
+                                        read_context) ||
+        !psx_iso9660_mount_disc(&iso, &disc) ||
+        !psx_cdrom_mount_disc(&machine->cdrom, &disc))
+        return false;
+    if (!psx_machine_boot_from_iso(machine, &iso, config)) {
+        psx_cdrom_unmount(&machine->cdrom);
+        psx_irq_set_line(&machine->irq, 2u,
+                         psx_cdrom_irq_output(&machine->cdrom));
+        psx_machine_refresh_interrupts(machine);
+        return false;
+    }
+    return true;
+}
+
 bool psx_machine_init(PsxMachine *machine,
                       uint8_t *ram, size_t ram_size,
                       const uint8_t *bios, size_t bios_size,
