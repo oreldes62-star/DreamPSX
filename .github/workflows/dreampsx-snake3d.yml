@@ -1,0 +1,81 @@
+name: DreamPSX — Snake 3D sans BIOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/dreampsx-snake3d.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-snake3d-cdi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout DreamPSX
+        uses: actions/checkout@v4
+
+      - name: Télécharger les outils Dreamcast
+        run: docker pull pcercuei/dreamcast-toolchain:stable
+
+      - name: Télécharger Snake 3D (BIN + CUE)
+        env:
+          BIN_ID: "16gx1cight3m0WD40hhbfqG7GrkvcJRVT"
+          CUE_ID: "1j4i-8EnBLXqtuA1Ppirow5YmrlIdQyJh"
+        run: |
+          python3 -m pip install --user gdown
+          mkdir -p platform/dreamcast/game-frontend/disc-root
+          "$HOME/.local/bin/gdown" "https://drive.google.com/uc?id=$BIN_ID" -O platform/dreamcast/game-frontend/disc-root/Snake.bin
+          "$HOME/.local/bin/gdown" "https://drive.google.com/uc?id=$CUE_ID" -O /tmp/Snake-original.cue
+          test -s platform/dreamcast/game-frontend/disc-root/Snake.bin
+          test -s /tmp/Snake-original.cue
+          cp /tmp/Snake-original.cue platform/dreamcast/game-frontend/disc-root/GAME.CUE
+          grep -F 'FILE "Snake.bin" BINARY' platform/dreamcast/game-frontend/disc-root/GAME.CUE
+          echo "Snake.bin: $(stat -c%s platform/dreamcast/game-frontend/disc-root/Snake.bin) bytes"
+          echo "CUE multi-pistes conservé :"
+          cat platform/dreamcast/game-frontend/disc-root/GAME.CUE
+
+      - name: Construire KallistiOS pour Dreamcast
+        run: |
+          git clone https://github.com/KallistiOS/KallistiOS.git /tmp/kos
+          git -C /tmp/kos checkout 9926b70aeafc8398675caef98813f10d15d8a329
+          docker run --rm -v /tmp/kos:/workspace -w /workspace pcercuei/dreamcast-toolchain:stable sh .github/build-kos.sh dreamcast
+
+      - name: Compiler DreamPSX game frontend SH-4
+        run: |
+          docker run --rm \
+            -v /tmp/kos:/workspace \
+            -v "$GITHUB_WORKSPACE:/project" \
+            -w /project/platform/dreamcast/game-frontend \
+            pcercuei/dreamcast-toolchain:stable \
+            sh -lc '. /workspace/environ.sh && make clean && make && sh-elf-readelf -h dreampsx-game.elf'
+
+      - name: Installer mkdcdisc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build libisofs-dev pkg-config
+          git clone --depth 1 https://gitlab.com/simulant/mkdcdisc.git /tmp/mkdcdisc
+          meson setup /tmp/mkdcdisc/builddir /tmp/mkdcdisc
+          meson compile -C /tmp/mkdcdisc/builddir
+
+      - name: Générer le CDI Snake 3D sans BIOS
+        run: |
+          /tmp/mkdcdisc/builddir/mkdcdisc \
+            -e platform/dreamcast/game-frontend/dreampsx-game.elf \
+            -D platform/dreamcast/game-frontend/disc-root \
+            -n "DreamPSX Snake 3D" -N \
+            -o /tmp/DreamPSX-Snake3D-sans-BIOS.cdi
+          test -s /tmp/DreamPSX-Snake3D-sans-BIOS.cdi
+          file /tmp/DreamPSX-Snake3D-sans-BIOS.cdi
+          sha256sum /tmp/DreamPSX-Snake3D-sans-BIOS.cdi
+
+      - name: Publier le CDI non chiffré
+        uses: actions/upload-artifact@v4
+        with:
+          name: DreamPSX-Snake3D-sans-BIOS
+          path: /tmp/DreamPSX-Snake3D-sans-BIOS.cdi
+          retention-days: 7
+          if-no-files-found: error
