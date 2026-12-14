@@ -48,6 +48,11 @@ out:;
     { unsigned vz = 0; for (size_t i = 0; i < PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT; i++) vz += vram[i] != 0;
       PsxGpuDisplay d; psx_gpu_get_display(&m.gpu, &d);
       printf("vram non nulle : %u px ; affichage start=(%u,%u) desactive=%d mode=%u ; frames=%llu\n", vz, d.start_x, d.start_y, d.disabled, d.mode, (unsigned long long)d.video_frame_counter); }
+    { uint64_t h = 1469598103934665603ull; for (size_t i = 0; i < PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT; i++) h = (h ^ vram[i]) * 1099511628211ull;
+      printf("hash VRAM %016llx\n", (unsigned long long)h);
+      FILE *v = fopen("/tmp/vram.ppm", "wb"); fprintf(v, "P6\n1024 512\n255\n");
+      for (int i = 0; i < 1024 * 512; i++) { uint16_t p = vram[i]; fputc((p & 31) * 255 / 31, v); fputc(((p >> 5) & 31) * 255 / 31, v); fputc(((p >> 10) & 31) * 255 / 31, v); }
+      fclose(v); }
     fclose(o); printf("pixels non noirs : %u\n", nz);
     return 0;
 }

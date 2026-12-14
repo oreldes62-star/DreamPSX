@@ -34,7 +34,9 @@ int main(void)
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
     assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 2u));
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 2u));
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
 
     /* One DMA3 request spans two sectors (1024 32-bit words). */

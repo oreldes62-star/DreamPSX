@@ -537,7 +537,9 @@ static void test_machine_cdrom_dma3_chunking(void)
     assert(psx_bus_write8(&whole.machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
     assert(psx_bus_write8(&whole.machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
     assert(psx_bus_write8(&whole.machine.bus, PSX_CDROM_BASE_ADDR, 2u));
-    assert(psx_bus_write8(&whole.machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+    assert(psx_bus_write8(&whole.machine.bus, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_bus_write8(&whole.machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
+        assert(psx_bus_write8(&whole.machine.bus, PSX_CDROM_BASE_ADDR, 2u));
     assert(psx_bus_write8(&whole.machine.bus, PSX_CDROM_BASE_ADDR, 0u));
 
     assert(psx_bus_write8(&sliced.machine.bus, PSX_CDROM_BASE_ADDR, 0u));
@@ -547,7 +549,9 @@ static void test_machine_cdrom_dma3_chunking(void)
     assert(psx_bus_write8(&sliced.machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
     assert(psx_bus_write8(&sliced.machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
     assert(psx_bus_write8(&sliced.machine.bus, PSX_CDROM_BASE_ADDR, 2u));
-    assert(psx_bus_write8(&sliced.machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+    assert(psx_bus_write8(&sliced.machine.bus, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_bus_write8(&sliced.machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
+        assert(psx_bus_write8(&sliced.machine.bus, PSX_CDROM_BASE_ADDR, 2u));
     assert(psx_bus_write8(&sliced.machine.bus, PSX_CDROM_BASE_ADDR, 0u));
 
     assert(psx_bus_write32(&whole.machine.bus, PSX_DMA_DPCR_ADDR,

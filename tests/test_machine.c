@@ -71,12 +71,14 @@ int main(void)
                                 PSX_CDROM_BASE_ADDR + 1u, 0x06u));
         assert(machine.cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
         /* Acknowledge the immediate first-sector notification. */
-        assert(psx_cdrom_write8(&machine.cdrom,
-                                PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+        assert(psx_cdrom_write8(&machine.cdrom, PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_cdrom_write8(&machine.cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+        assert(psx_cdrom_write8(&machine.cdrom, PSX_CDROM_BASE_ADDR, 0u));
         assert(psx_cdrom_write8(&machine.cdrom,
                                 PSX_CDROM_BASE_ADDR, 2u));
-        assert(psx_cdrom_write8(&machine.cdrom,
-                                PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_cdrom_write8(&machine.cdrom, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_cdrom_write8(&machine.cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
+        assert(psx_cdrom_write8(&machine.cdrom, PSX_CDROM_BASE_ADDR, 2u));
         assert(psx_cdrom_write8(&machine.cdrom,
                                 PSX_CDROM_BASE_ADDR, 0u));
         for (size_t i = 0u; i < PSX_CDROM_SECTOR_SIZE / 4u; ++i)
@@ -107,8 +109,9 @@ int main(void)
                 PSX_COP0_CAUSE_EXCCODE_SHIFT));
         assert(machine.cpu.pc == 0x80000080u);
         /* Acknowledge CD-ROM INT1 before testing DMA3 completion IRQ. */
-        assert(psx_cdrom_write8(&machine.cdrom,
-                                PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+        assert(psx_cdrom_write8(&machine.cdrom, PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_cdrom_write8(&machine.cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+        assert(psx_cdrom_write8(&machine.cdrom, PSX_CDROM_BASE_ADDR, 0u));
         psx_irq_write_stat(&machine.irq, (uint16_t)~(1u << 2u));
         psx_irq_write_mask(&machine.irq, 0u);
         machine.cop0_status = 0u;
@@ -218,12 +221,14 @@ int main(void)
         assert(psx_cdrom_write8(&machine.cdrom,
                                 PSX_CDROM_BASE_ADDR + 1u, 0x06u));
         assert(machine.cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
-        assert(psx_cdrom_write8(&machine.cdrom,
-                                PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+        assert(psx_cdrom_write8(&machine.cdrom, PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_cdrom_write8(&machine.cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+        assert(psx_cdrom_write8(&machine.cdrom, PSX_CDROM_BASE_ADDR, 0u));
         assert(psx_cdrom_write8(&machine.cdrom,
                                 PSX_CDROM_BASE_ADDR, 2u));
-        assert(psx_cdrom_write8(&machine.cdrom,
-                                PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_cdrom_write8(&machine.cdrom, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_cdrom_write8(&machine.cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
+        assert(psx_cdrom_write8(&machine.cdrom, PSX_CDROM_BASE_ADDR, 2u));
         assert(psx_cdrom_write8(&machine.cdrom,
                                 PSX_CDROM_BASE_ADDR, 0u));
 

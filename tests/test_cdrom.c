@@ -99,8 +99,10 @@ int main(void)
     /* Program INT3 enable in bank 1, register 2. */
     select_bank(&cdrom, 1u);
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x15u));
-    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, &value));
-    assert(value == 0x15u);
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, &value));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 1u));
+    assert((value & 0x1fu) == 0x15u);
 
     /* Setloc consumes three parameter bytes in FIFO order. */
     select_bank(&cdrom, 0u);
@@ -123,7 +125,9 @@ int main(void)
     assert(value == 0u);
 
     /* Acknowledge INT3; the interrupt output must fall. */
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
     assert(!psx_cdrom_irq_output(&cdrom));
 
     /* Getstat returns the drive status and raises INT3 again. */
@@ -133,14 +137,18 @@ int main(void)
     assert(value == 0u);
 
     /* Unknown commands report an error through INT5, not fabricated data. */
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0xffu));
     assert(psx_cdrom_irq_output(&cdrom));
     select_bank(&cdrom, 1u);
     assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, &value));
     assert((value & 0x1fu) == 0x10u);
     select_bank(&cdrom, 0u);
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x10u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x10u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
 
     /* Mount an in-memory ISO, ReadN LBA 0 (00:02:00), then drain its
      * 2048-byte sector through the byte data register when DRQ is enabled. */
@@ -419,7 +427,9 @@ int main(void)
 
     assert(psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso)));
     assert(!psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso) - 1u));
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x10u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x10u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
     select_bank(&cdrom, 0u);
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
@@ -428,7 +438,9 @@ int main(void)
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
     assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
     select_bank(&cdrom, 2u);
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 2u));
     select_bank(&cdrom, 0u);
     assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, &value));
     assert(value == 0u);
@@ -444,7 +456,9 @@ int main(void)
     /* ReadN remains active: acknowledge prior reasons, then request the next
      * timed sector. The second sector has a distinct byte pattern. */
     select_bank(&cdrom, 0u);
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x05u));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x05u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
     assert(psx_cdrom_advance_sector(&cdrom));
     assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
     assert(psx_cdrom_irq_output(&cdrom));
@@ -485,7 +499,9 @@ int main(void)
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
         select_bank(&cdrom, 2u);
-        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 2u));
         assert(psx_cdrom_read_data32(&cdrom, &word));
         assert(word == 0x44332211u);
         assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE - 4u);
@@ -522,7 +538,9 @@ int main(void)
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
         select_bank(&cdrom, 2u);
-        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 2u));
         assert(psx_cdrom_read_data32(&cdrom, &word));
         assert(word == 0x88776655u);
         assert(fixture.reads == 1u);
@@ -576,7 +594,9 @@ int main(void)
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x0du));
         assert(psx_cdrom_xa_sector_matches_filter(&cdrom));
         select_bank(&cdrom, 2u);
-        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 2u));
         assert(psx_cdrom_read_data32(&cdrom, &word));
         assert(word == 0x63626160u);
         assert(cdrom.data_count ==
@@ -844,7 +864,9 @@ int main(void)
            PSX_CDROM_DOUBLE_SPEED_SECTOR_CYCLES);
 
     /* Pause acknowledges immediately but completes asynchronously. */
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x09u));
     assert(cdrom.pending_command == 0x09u);
     assert(cdrom.command_cycles_remaining ==
@@ -857,7 +879,9 @@ int main(void)
     assert((cdrom.interrupt_flags & (1u << 1u)) != 0u);
 
     /* Stop has its own measured completion interval and clears buffered data. */
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x08u));
     assert(cdrom.pending_command == 0x08u);
     assert(cdrom.command_cycles_remaining ==
@@ -868,7 +892,9 @@ int main(void)
     assert((cdrom.drive_status & 0x02u) == 0u);
 
     /* Returning to normal speed doubles the sector interval. */
-    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0x0eu));
     assert(psx_cdrom_sector_period_cycles(&cdrom) ==

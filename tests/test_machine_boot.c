@@ -78,7 +78,9 @@ int main(void) {
  assert(psx_cdrom_write8(&machine.cdrom,PSX_CDROM_BASE_ADDR+1u,0x02u));
  assert(psx_cdrom_write8(&machine.cdrom,PSX_CDROM_BASE_ADDR+1u,0x06u));
  assert(psx_cdrom_write8(&machine.cdrom,PSX_CDROM_BASE_ADDR,2u));
- assert(psx_cdrom_write8(&machine.cdrom,PSX_CDROM_BASE_ADDR+2u,0x80u));
+ assert(psx_cdrom_write8(&machine.cdrom, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_cdrom_write8(&machine.cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
+        assert(psx_cdrom_write8(&machine.cdrom, PSX_CDROM_BASE_ADDR, 2u));
  { uint32_t sector_word=0u;
    assert(psx_cdrom_read_data32(&machine.cdrom,&sector_word));
    assert(sector_word==0x78563412u);

@@ -632,6 +632,43 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
             command_complete(cdrom, 3u);
         }
         break;
+    case 0x19u: { /* Test : le BIOS lit la version du firmware du lecteur (sous-fonction 0x20). */
+        uint8_t sub = 0u;
+        if (!pop_parameter(cdrom, &sub) || sub != 0x20u) { command_error(cdrom); break; }
+        (void)push_response(cdrom, 0x94u); (void)push_response(cdrom, 0x09u);
+        (void)push_response(cdrom, 0x19u); (void)push_response(cdrom, 0xc0u);   /* SCPH-1001 : 1994-09-19, version C0 */
+        command_complete(cdrom, 3u);
+        break;
+    }
+    case 0x0bu: case 0x0cu: /* Mute / Demute (audio CD) : sans effet ici */
+        (void)push_response(cdrom, cdrom->drive_status);
+        command_complete(cdrom, 3u);
+        break;
+    case 0x0fu: /* GetParam */
+        (void)push_response(cdrom, cdrom->drive_status); (void)push_response(cdrom, cdrom->mode);
+        (void)push_response(cdrom, 0u); (void)push_response(cdrom, cdrom->xa_filter_file);
+        (void)push_response(cdrom, cdrom->xa_filter_channel);
+        command_complete(cdrom, 3u);
+        break;
+    case 0x1bu: /* ReadS : comme ReadN pour ce modele */
+        execute_command(cdrom, 0x06u);
+        break;
+    case 0x07u: case 0x15u: case 0x16u: case 0x1au: case 0x1eu:
+        /* MotorOn, SeekL, SeekP, GetID, ReadTOC : premiere reponse (INT3) tout de suite, la seconde (INT2) plus tard. */
+        if (cdrom->pending_command != 0u) { command_error(cdrom); break; }
+        if (command == 0x1au && !cdrom->disc.mounted) {          /* GetID sans disque : INT5 avec 'pas de disque' */
+            cdrom->drive_status |= 0x01u;
+            (void)push_response(cdrom, 0x08u); (void)push_response(cdrom, 0x40u);
+            for (int i = 0; i < 6; ++i) (void)push_response(cdrom, 0u);
+            command_complete(cdrom, 5u);
+            break;
+        }
+        if (command == 0x07u || command == 0x1au) cdrom->drive_status |= 0x02u;   /* moteur en marche */
+        (void)push_response(cdrom, cdrom->drive_status);
+        command_complete(cdrom, 3u);
+        cdrom->pending_command = command;
+        cdrom->command_cycles_remaining = command == 0x1au ? 50000u : 200000u;
+        break;
     default:
         command_error(cdrom);
         break;
@@ -799,7 +836,18 @@ void psx_cdrom_advance_cycles(PsxCdrom *cdrom, uint32_t cycles)
         return;
     }
 
+    if (cdrom->pending_command >= 0x15u || cdrom->pending_command == 0x07u) {
+        /* Une seconde reponse ne doit pas arriver tant que le BIOS n'a pas acquitte la premiere interruption. */
+        if ((cdrom->interrupt_flags & 0x1fu) != 0u) { cdrom->command_cycles_remaining = 1u; return; }
+    }
     cdrom->command_cycles_remaining = 0u;
+    if (cdrom->pending_command == 0x1au) {          /* GetID : disque de donnees Mode 2 licencie (region SCEA) */
+        const uint8_t id[8] = { 0x02u, 0x00u, 0x20u, 0x00u, 'S', 'C', 'E', 'A' };
+        cdrom->pending_command = 0u;
+        for (unsigned i = 0u; i < 8u; ++i) (void)push_response(cdrom, id[i]);
+        command_complete(cdrom, 2u);
+        return;
+    }
     if (cdrom->pending_command == 0x09u) {
         cdrom->read_active = false;
         cdrom->drive_status &= (uint8_t)~0x20u;
@@ -840,6 +888,12 @@ bool psx_cdrom_irq_output(const PsxCdrom *cdrom)
            (cdrom->interrupt_flags & cdrom->interrupt_enable & 0x1fu) != 0u;
 }
 
+/* Registres du lecteur de CD, comme sur la console (0x1f801800..3, selon l'index du registre 0) :
+ *  lecture  1801 : file de reponses (tous index)     1802 : file de donnees (tous index)
+ *           1803 : index 0/2 -> masque d'IRQ, index 1/3 -> drapeaux d'IRQ
+ *  ecriture 1801 : index 0 -> commande
+ *           1802 : index 0 -> parametre, index 1 -> masque d'IRQ
+ *           1803 : index 0 -> requete (bit 7 = donnees), index 1 -> acquittement (bit 6 : vider les parametres) */
 bool psx_cdrom_read8(PsxCdrom *cdrom, uint32_t address, uint8_t *value)
 {
     unsigned reg;
@@ -852,7 +906,7 @@ bool psx_cdrom_read8(PsxCdrom *cdrom, uint32_t address, uint8_t *value)
         *value = cdrom_status(cdrom);
         return true;
     case 1u:
-        if (cdrom->index == 0u && cdrom->response_count != 0u) {
+        if (cdrom->response_count != 0u) {
             *value = cdrom->responses[cdrom->response_head];
             cdrom->response_head = (uint8_t)(
                 (cdrom->response_head + 1u) % PSX_CDROM_FIFO_CAPACITY);
@@ -862,25 +916,20 @@ bool psx_cdrom_read8(PsxCdrom *cdrom, uint32_t address, uint8_t *value)
         }
         return true;
     case 2u:
-        if (cdrom->index == 1u) {
-            *value = cdrom->interrupt_enable;
-        } else if (cdrom->index == 0u) {
-            if ((cdrom->request & 0x80u) != 0u &&
-                cdrom->data_count != 0u) {
-                *value = cdrom->sector_data[cdrom->data_index++];
-                --cdrom->data_count;
-                if (cdrom->data_count == 0u)
-                    cdrom->drive_status &= (uint8_t)~0x20u;
-            } else {
-                *value = 0u;
-            }
+        if ((cdrom->request & 0x80u) != 0u && cdrom->data_count != 0u) {
+            *value = cdrom->sector_data[cdrom->data_index++];
+            --cdrom->data_count;
+            if (cdrom->data_count == 0u)
+                cdrom->drive_status &= (uint8_t)~0x20u;
         } else {
             *value = 0u;
         }
         return true;
     case 3u:
-        *value = cdrom->index == 1u
-            ? (uint8_t)(cdrom->interrupt_flags | 0xe0u) : 0u;
+        if ((cdrom->index & 1u) == 0u)
+            *value = (uint8_t)(cdrom->interrupt_enable | 0xe0u);
+        else
+            *value = (uint8_t)(cdrom->interrupt_flags | 0xe0u);
         return true;
     default:
         return false;
@@ -913,12 +962,12 @@ bool psx_cdrom_write8(PsxCdrom *cdrom, uint32_t address, uint8_t value)
             ++cdrom->parameter_count;
         } else if (cdrom->index == 1u) {
             cdrom->interrupt_enable = (uint8_t)(value & 0x1fu);
-        } else if (cdrom->index == 2u) {
-            cdrom->request = value;
         }
         return true;
     case 3u:
         if (cdrom->index == 0u) {
+            cdrom->request = value;
+        } else if (cdrom->index == 1u) {
             cdrom->interrupt_flags &= (uint8_t)~(value & 0x1fu);
             if ((value & 0x40u) != 0u) {
                 cdrom->parameter_head = 0u;

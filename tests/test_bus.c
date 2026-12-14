@@ -705,7 +705,9 @@ int main(void)
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
         assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 2u));
-        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 2u));
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
 
         /* Arm DMA3 via MMIO. The CHCR write triggers arbitration and copy. */
@@ -863,7 +865,9 @@ int main(void)
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
         assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 2u));
-        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 2u));
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
 
         assert(psx_bus_advance_dma_cycles(&bus, 512u));
@@ -908,7 +912,9 @@ int main(void)
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
         assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 2u));
-        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 2u));
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
 
         assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
@@ -1033,7 +1039,9 @@ int main(void)
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
         assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 2u));
-        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 2u));
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
 
         /* Start with 33 words available for a 64-word transfer. The first
@@ -1154,7 +1162,9 @@ int main(void)
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
         assert(cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 2u));
-        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 2u));
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
         assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
                                dma.dpcr | (1u << 15u)));
@@ -2161,7 +2171,9 @@ int main(void)
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 2u));
-        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 2u));
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
         assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
                                dma.dpcr | (1u << 15u)));
@@ -2208,7 +2220,9 @@ int main(void)
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 2u));
-        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
+        assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 2u));
         assert(psx_bus_write8(&bus, PSX_CDROM_BASE_ADDR, 0u));
         assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
                                dma.dpcr | (1u << 15u)));

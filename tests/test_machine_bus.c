@@ -99,7 +99,9 @@ int main(void)
     assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
     assert((machine.irq.source_level & (1u << 2u)) != 0u);
     assert((psx_irq_read_stat(&machine.irq) & (1u << 2u)) != 0u);
-    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
     assert((machine.irq.source_level & (1u << 2u)) == 0u);
     assert((psx_irq_read_stat(&machine.irq) & (1u << 2u)) != 0u);
     assert(psx_bus_write16(&machine.bus, PSX_IRQ_STAT_ADDR,
@@ -125,13 +127,17 @@ int main(void)
     assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
     assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
     assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 2u));
-    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 2u));
     assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
     for (cdrom_i = 0u; cdrom_i < PSX_CDROM_SECTOR_SIZE; ++cdrom_i)
         assert(psx_bus_read8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u,
                              (uint8_t *)&half));
     assert(machine.cdrom.data_count == 0u);
-    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x05u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x05u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
     assert((machine.irq.source_level & (1u << 2u)) == 0u);
     assert(psx_machine_cdrom_advance_sector(&machine));
     assert(machine.cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
@@ -139,13 +145,17 @@ int main(void)
     assert(psx_bus_read8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u,
                          (uint8_t *)&word));
     assert((word & 0xffu) == 0x40u);
-    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x01u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x01u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
     for (cdrom_i = 1u; cdrom_i < PSX_CDROM_SECTOR_SIZE; ++cdrom_i)
         assert(psx_bus_read8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u,
                              (uint8_t *)&half));
     assert(!psx_machine_cdrom_advance_sector(&machine));
     assert((machine.irq.source_level & (1u << 2u)) != 0u);
-    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x10u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x10u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
     assert((machine.irq.source_level & (1u << 2u)) == 0u);
 
     /* Re-read sector zero through DMA3. CD-ROM DMA is a forced SyncMode-0
@@ -163,7 +173,9 @@ int main(void)
     assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x02u));
     assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 1u, 0x06u));
     assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 2u));
-    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x80u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x80u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 2u));
     assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
     assert(machine.cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
     assert(psx_bus_write32(&machine.bus, PSX_DMA_DPCR_ADDR,
@@ -231,7 +243,9 @@ int main(void)
 
     /* Pause's second response is timed by the machine clock and reaches IRQ2. */
     assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
-    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
     assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 1u));
     assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 2u, 0x17u));
     assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
@@ -245,7 +259,9 @@ int main(void)
     assert(machine.cdrom.pending_command == 0u);
     assert((machine.cdrom.interrupt_flags & (1u << 1u)) != 0u);
     assert((machine.irq.source_level & (1u << 2u)) != 0u);
-    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x06u));
+    assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 1u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR + 3u, 0x06u));
+        assert(psx_bus_write8(&machine.bus, PSX_CDROM_BASE_ADDR, 0u));
     assert((machine.irq.source_level & (1u << 2u)) == 0u);
 
     /* GPU registers share the machine bus and update its VRAM state. */
