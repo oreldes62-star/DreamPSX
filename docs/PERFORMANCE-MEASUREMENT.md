@@ -16,3 +16,15 @@ le comportement, mais environ 50 fois trop lourd pour la Dreamcast (SH-4 a 200 a
 Pistes (ordre conseille) : (1) separer le chemin rapide de l'interpreteur (periph avances par lots, pas a chaque instruction),
 (2) tables de pages pour la memoire, (3) recompilateur dynamique MIPS -> SH-4, (4) GPU sur le PowerVR.
 Les mesures sont reproductibles : `cmake --build build --target bench_cpu && ./build/bench_cpu 20000000`.
+
+## Mode rapide (psx_fast_run) — mesure
+
+Boucle de 11 instructions MIPS, x86, Release :
+- coeur precis (psx_machine_step) : 8,2 M instr/s
+- mode rapide (psx_fast_run)      : 58,7 M instr/s  (x7)
+
+Equivalence : tests/test_fast_cpu.c compare l'etat (registres, HI/LO, PC, RAM) apres 3000 instructions aleatoires,
+400 fois, entre les deux coeurs : identique. Ce test a revele que le coeur precis ignorait ADD et SUB
+(instructions R3000A reelles), maintenant ajoutees avec exception Overflow.
+Limite : mesure sur PC. Sur SH4 (200 MHz) le gain relatif est attendu comparable mais la vitesse absolue
+reste a mesurer ; le besoin est ~34 M instr/s.

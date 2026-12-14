@@ -30,6 +30,7 @@ add_library(dreampsx_core STATIC
     src/media/boot_config.c
     src/media/psx_exe.c
     src/machine/machine.c
+    src/fast/fast_cpu.c
     src/system/timers.c
 )
 
@@ -65,6 +66,7 @@ set(DREAMPSX_TESTS
     test_cop0_irq
     test_cpu_context
     test_cpu_execution
+    test_fast_cpu
     test_cpu_integer
     test_irq
     test_irq_cop0_integration

@@ -1,3 +1,4 @@
+#include "dreampsx/fast_cpu.h"
 #include "dreampsx/machine.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,6 +27,13 @@ int main(int argc,char**argv){
     psx_cpu_write_gpr(&m.cpu,2,0x10000); psx_cpu_write_gpr(&m.cpu,3,0x10000);
     m.cpu.pc = 0x400; m.cpu.next_pc = 0x404; m.cpu.delay_slot_pending = false;
     clock_t t0 = clock();
+    if (argc > 2 && argv[2][0] == 'f') {      /* mode rapide */
+        uint32_t done = 0;
+        if (!psx_fast_run_ex(&m, 0x7fffffffu, (uint32_t)n, &done)) { printf("echec\n"); return 1; }
+        double s2 = (double)(clock()-t0)/CLOCKS_PER_SEC;
+        printf("rapide : %u instr en %.3f s = %.1f M instr/s (pc=%08x)\n", done, s2, done/s2/1e6, m.cpu.pc);
+        return 0;
+    }
     for (unsigned long i=0;i<n;i++) if(!psx_machine_step(&m)) { printf("stop at %lu pc=%08x\n", i, m.cpu.pc); return 1; }
     double s = (double)(clock()-t0)/CLOCKS_PER_SEC;
     printf("%lu pas en %.3f s = %.1f M instr/s (pc=%08x)\n", n, s, n/s/1e6, m.cpu.pc);

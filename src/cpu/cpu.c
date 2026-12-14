@@ -498,6 +498,18 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
             cpu->hilo_pending = true;
             cpu->hilo_busy_cycles = 35u;
             break;
+        case 0x20u: /* ADD : depassement signe -> exception Overflow */
+            result = a + b;
+            if (((~(a ^ b)) & (a ^ result) & 0x80000000u) != 0u)
+                return PSX_CPU_STEP_OVERFLOW;
+            write_result = true;
+            break;
+        case 0x22u: /* SUB */
+            result = a - b;
+            if ((((a ^ b)) & (a ^ result) & 0x80000000u) != 0u)
+                return PSX_CPU_STEP_OVERFLOW;
+            write_result = true;
+            break;
         case 0x21u: result = a + b; write_result = true; break;
         case 0x23u: result = a - b; write_result = true; break;
         case 0x24u: result = a & b; write_result = true; break;
