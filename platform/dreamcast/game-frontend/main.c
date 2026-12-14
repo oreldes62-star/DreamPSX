@@ -13,7 +13,7 @@
 #define AUDIO_PREFILL_FRAMES PSX_AUDIO_BUFFER_CAPACITY_FRAMES
 
 static uint8_t ram[PSX_RAM_SIZE] __attribute__((aligned(32)));
-static uint8_t bios[PSX_BIOS_SIZE];
+static uint8_t bios[PSX_BIOS_SIZE] __attribute__((aligned(32)));
 static uint16_t vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
 static PsxMachine machine;
 static PsxDiscImage disc;
