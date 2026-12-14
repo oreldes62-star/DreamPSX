@@ -1151,87 +1151,17 @@ int main(void)
            ((uint32_t)PSX_EXCEPTION_BUS_DATA <<
             PSX_COP0_CAUSE_EXCCODE_SHIFT));
 
-    /* R3000A trap instructions raise exception code 13 only when true. */
+    /* The R3000A has no conditional trap instructions (TEQ/TGEI... are MIPS II): they are reserved. */
     assert(psx_memory_write32(&machine.memory, 0x350u,
-                              (8u << 21) | (9u << 16) | 0x34u)); /* TEQ t0,t1 */
+                              (8u << 21) | (9u << 16) | 0x34u)); /* TEQ t0,t1 : reserved on R3000A */
+    psx_cpu_write_gpr(&machine.cpu, 8u, 0x55u);
+    psx_cpu_write_gpr(&machine.cpu, 9u, 0x55u);
     machine.cpu.pc = 0x350u;
     machine.cpu.next_pc = 0x354u;
     machine.cpu.delay_slot_pending = false;
-    machine.cpu.load_delay_pending = false;
-    psx_cpu_write_gpr(&machine.cpu, 8u, 0x12345678u);
-    psx_cpu_write_gpr(&machine.cpu, 9u, 0x12345678u);
-    machine.cop0_status = 0u;
     assert(psx_machine_step(&machine));
     assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) ==
-           ((uint32_t)PSX_EXCEPTION_TRAP << PSX_COP0_CAUSE_EXCCODE_SHIFT));
-    assert(machine.cop0_epc == 0x350u);
-
-    /* A false TNEI condition does not trap and advances normally. */
-    assert(psx_memory_write32(&machine.memory, 0x354u,
-                              (0x01u << 26) | (8u << 21) | (14u << 16) | 7u));
-    machine.cpu.pc = 0x354u;
-    machine.cpu.next_pc = 0x358u;
-    machine.cpu.delay_slot_pending = false;
-    machine.cop0_status = 0u;
-    psx_cpu_write_gpr(&machine.cpu, 8u, 7u);
-    assert(psx_machine_step(&machine));
-    assert(machine.cpu.pc == 0x358u);
-
-    /* Signed TLTI compares against the sign-extended immediate. */
-    assert(psx_memory_write32(&machine.memory, 0x358u,
-                              (0x01u << 26) | (8u << 21) | (10u << 16) | 0xffffu));
-    machine.cpu.pc = 0x358u;
-    machine.cpu.next_pc = 0x35cu;
-    machine.cpu.delay_slot_pending = false;
-    machine.cop0_status = 0u;
-    psx_cpu_write_gpr(&machine.cpu, 8u, 0xfffffffeu); /* -2 */
-    assert(psx_machine_step(&machine));
-    assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) ==
-           ((uint32_t)PSX_EXCEPTION_TRAP << PSX_COP0_CAUSE_EXCCODE_SHIFT));
-    assert(machine.cop0_epc == 0x358u);
-
-    /* A true conditional trap in a branch delay slot must report the
-     * branch address in EPC and set Cause.BD.
-     */
-    assert(psx_memory_write32(&machine.memory, 0x360u, 0x10000001u)); /* BEQ zero,zero,+1 */
-    assert(psx_memory_write32(&machine.memory, 0x364u,
-                              (8u << 21) | (9u << 16) | 0x34u)); /* TEQ t0,t1 */
-    machine.cpu.pc = 0x360u;
-    machine.cpu.next_pc = 0x364u;
-    machine.cpu.delay_slot_pending = false;
-    machine.cpu.load_delay_pending = false;
-    machine.cop0_status = 0u;
-    psx_cpu_write_gpr(&machine.cpu, 8u, 0x55u);
-    psx_cpu_write_gpr(&machine.cpu, 9u, 0x55u);
-    assert(psx_machine_step(&machine)); /* branch */
-    assert(machine.cpu.delay_slot_pending);
-    assert(psx_machine_step(&machine)); /* trap in delay slot */
-    assert(machine.cop0_epc == 0x360u);
-    assert((machine.cop0_cause & PSX_COP0_CAUSE_BD) != 0u);
-    assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) ==
-           ((uint32_t)PSX_EXCEPTION_TRAP << PSX_COP0_CAUSE_EXCCODE_SHIFT));
-
-    /* A false trap in a delay slot retires normally and preserves the
-     * already-selected branch target without manufacturing another slot.
-     */
-    assert(psx_memory_write32(&machine.memory, 0x368u, 0x10000001u)); /* BEQ zero,zero,+1 */
-    assert(psx_memory_write32(&machine.memory, 0x36cu,
-                              (8u << 21) | (9u << 16) | 0x34u)); /* TEQ t0,t1 */
-    machine.cpu.pc = 0x368u;
-    machine.cpu.next_pc = 0x36cu;
-    machine.cpu.delay_slot_pending = false;
-    machine.cpu.load_delay_pending = false;
-    machine.cop0_status = 0u;
-    machine.cop0_cause = 0u; /* Do not inherit the previous trap's ExcCode. */
-    psx_cpu_write_gpr(&machine.cpu, 8u, 0x55u);
-    psx_cpu_write_gpr(&machine.cpu, 9u, 0xaau);
-    assert(psx_machine_step(&machine));
-    assert(machine.cpu.delay_slot_pending);
-    assert(psx_machine_step(&machine));
-    assert(machine.cpu.pc == 0x370u);
-    assert(!machine.cpu.delay_slot_pending);
-    assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) !=
-           ((uint32_t)PSX_EXCEPTION_TRAP << PSX_COP0_CAUSE_EXCCODE_SHIFT));
+           ((uint32_t)PSX_EXCEPTION_RESERVED_INSTRUCTION << PSX_COP0_CAUSE_EXCCODE_SHIFT));
 
     /* End-to-end SPU voice -> machine clock -> stereo PCM queue. */
     {

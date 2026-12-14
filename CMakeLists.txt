@@ -109,6 +109,7 @@ set(DREAMPSX_TESTS
 foreach(test_name IN LISTS DREAMPSX_TESTS)
     add_executable(${test_name} tests/${test_name}.c)
     target_link_libraries(${test_name} PRIVATE dreampsx_core)
+    target_compile_options(${test_name} PRIVATE -UNDEBUG)   # les tests utilisent assert() : jamais desactive, meme en Release
     add_test(NAME ${test_name} COMMAND ${test_name})
 endforeach()
 

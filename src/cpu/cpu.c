@@ -446,12 +446,6 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
         case 0x08u: control_transfer = true; branch = true; branch_target = a; break; /* JR */
         case 0x0cu: return PSX_CPU_STEP_SYSCALL;
         case 0x0du: return PSX_CPU_STEP_BREAKPOINT;
-        case 0x30u: if (signed_less(a, b) == 0u) return PSX_CPU_STEP_TRAP; break;
-        case 0x31u: if (a >= b) return PSX_CPU_STEP_TRAP; break;
-        case 0x32u: if (signed_less(a, b) != 0u) return PSX_CPU_STEP_TRAP; break;
-        case 0x33u: if (a < b) return PSX_CPU_STEP_TRAP; break;
-        case 0x34u: if (a == b) return PSX_CPU_STEP_TRAP; break;
-        case 0x36u: if (a != b) return PSX_CPU_STEP_TRAP; break;
         case 0x09u: /* JALR */
             result = old_pc + 8u;
             write_result = true;
@@ -600,22 +594,16 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
     case 0x01u: { /* REGIMM: branches and conditional traps */
         bool negative = (a & 0x80000000u) != 0u;
         bool take_branch = false;
-        bool is_branch = true;
         uint32_t immediate = sign_extend_16(imm);
+        /* R3000A REGIMM: BLTZ/BGEZ and the linking forms only. TGEI/TEQI-style conditional traps do not exist
+         * on this CPU (they were added with MIPS II), so those encodings stay reserved. */
         switch (rt) {
-        case 0u:  take_branch = negative; break; /* BLTZ */
+        case 0u:  take_branch = negative; break;  /* BLTZ */
         case 1u:  take_branch = !negative; break; /* BGEZ */
-        case 8u:  is_branch = false; if (signed_less(a, immediate) == 0u) return PSX_CPU_STEP_TRAP; break; /* TGEI */
-        case 9u:  is_branch = false; if (a >= immediate) return PSX_CPU_STEP_TRAP; break; /* TGEIU */
-        case 10u: is_branch = false; if (signed_less(a, immediate) != 0u) return PSX_CPU_STEP_TRAP; break; /* TLTI */
-        case 11u: is_branch = false; if (a < immediate) return PSX_CPU_STEP_TRAP; break; /* TLTIU */
-        case 12u: is_branch = false; if (a == immediate) return PSX_CPU_STEP_TRAP; break; /* TEQI */
-        case 14u: is_branch = false; if (a != immediate) return PSX_CPU_STEP_TRAP; break; /* TNEI */
-        case 16u: take_branch = negative; break; /* BLTZAL */
+        case 16u: take_branch = negative; break;  /* BLTZAL */
         case 17u: take_branch = !negative; break; /* BGEZAL */
         default: return PSX_CPU_STEP_RESERVED_INSTRUCTION;
         }
-        if (!is_branch) break;
         control_transfer = true;
         if (take_branch) {
             branch = true;
