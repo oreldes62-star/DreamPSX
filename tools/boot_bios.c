@@ -41,10 +41,13 @@ int main(int argc, char **argv)
 out:;
     double dt = (double)(clock() - t0) / CLOCKS_PER_SEC;
     printf("%s : %.2f s PS1 en %.2f s reels (x%.2f temps reel), pc=%08x\n", fast ? "rapide" : "lent", done / 33868800.0, dt, done / 33868800.0 / dt, m.cpu.pc);
-    psx_gpu_scanout_rgb565(&m.gpu, 320, 240, img, 320);
-    FILE *o = fopen("/tmp/boot.ppm", "wb"); fprintf(o, "P6\n320 240\n255\n");
+    PsxGpuDisplayModeInfo mi; unsigned W = 320, H = 240;
+    if (psx_gpu_get_display_mode_info(&m.gpu, &mi) && mi.width && mi.height) { W = mi.width > 640 ? 640 : mi.width; H = mi.height > 480 ? 480 : mi.height; }
+    printf("mode d'affichage : %ux%u%s\n", W, H, mi.interlaced ? " entrelace" : "");
+    psx_gpu_scanout_rgb565(&m.gpu, W, H, img, W);
+    FILE *o = fopen("/tmp/boot.ppm", "wb"); fprintf(o, "P6\n%u %u\n255\n", W, H);
     unsigned nz = 0;
-    for (int i = 0; i < 320 * 240; i++) { uint16_t p = img[i]; nz += p != 0; fputc(((p >> 11) & 31) * 255 / 31, o); fputc(((p >> 5) & 63) * 255 / 63, o); fputc((p & 31) * 255 / 31, o); }
+    for (unsigned i = 0; i < W * H; i++) { uint16_t p = img[i]; nz += p != 0; fputc(((p >> 11) & 31) * 255 / 31, o); fputc(((p >> 5) & 63) * 255 / 63, o); fputc((p & 31) * 255 / 31, o); }
     { unsigned vz = 0; for (size_t i = 0; i < PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT; i++) vz += vram[i] != 0;
       PsxGpuDisplay d; psx_gpu_get_display(&m.gpu, &d);
       printf("vram non nulle : %u px ; affichage start=(%u,%u) desactive=%d mode=%u ; frames=%llu\n", vz, d.start_x, d.start_y, d.disabled, d.mode, (unsigned long long)d.video_frame_counter); }
