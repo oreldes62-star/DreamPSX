@@ -165,3 +165,5 @@ endif()
 # Banc d'essai de vitesse du coeur (pas un test) : ./bench_cpu [nombre_de_pas]
 add_executable(bench_cpu tools/bench_cpu.c)
 target_link_libraries(bench_cpu PRIVATE dreampsx_core)
+add_executable(boot_bios tools/boot_bios.c)
+target_link_libraries(boot_bios PRIVATE dreampsx_core)

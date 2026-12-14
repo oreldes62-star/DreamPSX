@@ -66,6 +66,42 @@ static uint32_t physical_address(uint32_t address)
     return address;
 }
 
+/* Registres de controle memoire (delais d'expansion, RAM_SIZE) et controle du cache : le BIOS les ecrit au tout debut
+ * du demarrage. Pas de comportement simule, ils gardent simplement leur valeur. */
+static bool bus_ctrl_slot(uint32_t address, unsigned *index)
+{
+    if (address >= 0x1f801000u && address <= 0x1f801023u) { *index = (address - 0x1f801000u) >> 2; return true; }
+    if (address >= 0x1f801060u && address <= 0x1f801063u) { *index = 9u; return true; }
+    if (address >= 0xfffe0130u && address <= 0xfffe0133u) { *index = 10u; return true; }
+    return false;
+}
+static bool bus_ctrl_read(const PsxBus *bus, uint32_t address, unsigned size, uint32_t *value)
+{
+    unsigned i;
+    /* Expansion 1 (0x1f000000..0x1f7fffff, port parallele) : pas de cartouche -> bus ouvert. */
+    if (address >= 0x1f000000u && address < 0x1f800000u) { *value = 0xffffffffu >> (32u - size * 8u); return true; }
+    /* Expansion 2 (0x1f802000..): POST/debug UART du BIOS. Aucun peripherique : lectures a 0xff, ecritures ignorees. */
+    if (address >= 0x1f802000u && address < 0x1f802100u) { *value = 0xffffffffu >> (32u - size * 8u); return true; }
+    if (!bus_ctrl_slot(address, &i)) return false;
+    *value = (bus->ctrl_regs[i] >> ((address & 3u) * 8u)) & (size == 4u ? 0xffffffffu : (1u << (size * 8u)) - 1u);
+    return true;
+}
+static bool bus_ctrl_write(PsxBus *bus, uint32_t address, unsigned size, uint32_t value)
+{
+    unsigned i;
+    (void)size;
+    if (address >= 0x1f802000u && address < 0x1f802100u) return true;
+    if (address >= 0x1f000000u && address < 0x1f800000u) return true;
+    if (!bus_ctrl_slot(address, &i)) return false;
+    if (size == 4u) bus->ctrl_regs[i] = value;
+    else {
+        unsigned sh = (address & 3u) * 8u;
+        uint32_t mask = ((1u << (size * 8u)) - 1u) << sh;
+        bus->ctrl_regs[i] = (bus->ctrl_regs[i] & ~mask) | ((value << sh) & mask);
+    }
+    return true;
+}
+
 bool psx_bus_init(PsxBus *bus, PsxMemory *memory, PsxIrqController *irq,
                   PsxGpu *gpu, PsxTimers *timers)
 {
@@ -178,6 +214,7 @@ bool psx_bus_read8(const PsxBus *bus, uint32_t address, uint8_t *value)
 {
     if (!bus || !bus->initialized || !value) return false;
     address = physical_address(address);
+    { uint32_t cv; if (bus_ctrl_read(bus, address, 1u, &cv)) { *value = (uint8_t)cv; return true; } }
     if (bus->sio && psx_sio0_read8(bus->sio, address, value)) return true;
     if (bus->cdrom && psx_cdrom_read8(bus->cdrom, address, value)) return true;
     if (bus->spu && psx_spu_read8(bus->spu, address, value)) return true;
@@ -189,6 +226,7 @@ bool psx_bus_read16(const PsxBus *bus, uint32_t address, uint16_t *value)
 {
     if (!bus || !bus->initialized || !value) return false;
     address = physical_address(address);
+    { uint32_t cv; if (bus_ctrl_read(bus, address, 2u, &cv)) { *value = (uint16_t)cv; return true; } }
     if (bus->sio && psx_sio0_read16(bus->sio, address, value)) return true;
     if (bus->spu && psx_spu_read16(bus->spu, address, value)) {
         bus_spu_raise_irq_if_needed((PsxBus *)bus);
@@ -203,6 +241,7 @@ bool psx_bus_read32(const PsxBus *bus, uint32_t address, uint32_t *value)
 {
     if (!bus || !bus->initialized || !value) return false;
     address = physical_address(address);
+    { uint32_t cv; if (bus_ctrl_read(bus, address, 4u, &cv)) { *value = (uint32_t)cv; return true; } }
     /* Reserve the complete DMA register window before peripheral dispatch:
      * an absent controller or an unmapped DMA register must never alias RAM
      * or be claimed by another MMIO decoder. */
@@ -237,6 +276,7 @@ bool psx_bus_write8(PsxBus *bus, uint32_t address, uint8_t value)
 {
     if (!bus || !bus->initialized) return false;
     address = physical_address(address);
+    if (bus_ctrl_write(bus, address, 1u, (uint32_t)value)) return true;
     if (bus->sio && psx_sio0_write8(bus->sio, address, value)) {
         bus_sio_raise_irq_if_needed(bus);
         return true;
@@ -258,6 +298,7 @@ bool psx_bus_write16(PsxBus *bus, uint32_t address, uint16_t value)
 {
     if (!bus || !bus->initialized) return false;
     address = physical_address(address);
+    if (bus_ctrl_write(bus, address, 2u, (uint32_t)value)) return true;
     if (bus->sio && psx_sio0_write16(bus->sio, address, value)) {
         bus_sio_raise_irq_if_needed(bus);
         return true;
@@ -898,6 +939,7 @@ bool psx_bus_write32(PsxBus *bus, uint32_t address, uint32_t value)
 {
     if (!bus || !bus->initialized) return false;
     address = physical_address(address);
+    if (bus_ctrl_write(bus, address, 4u, (uint32_t)value)) return true;
     if (bus->sio && psx_sio0_write32(bus->sio, address, value)) {
         bus_sio_raise_irq_if_needed(bus);
         return true;

@@ -577,6 +577,8 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
             case 13u: cp_value = *cop0_cause; break;
             case 14u: cp_value = *cop0_epc; break;
             case 15u: cp_value = 0x00000002u; break; /* R3000A PRId */
+            case 3u: case 5u: case 6u: case 7u: case 9u: case 11u:
+                cp_value = 0u; break; /* registres de debogage (BPC, BDA, DCIC...) : non emules, lisent 0 */
             default: return PSX_CPU_STEP_RESERVED_INSTRUCTION;
             }
             result = cp_value;
@@ -593,6 +595,8 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
                               (b & 0x00000300u);
                 break;
             case 14u: *cop0_epc = b; break;
+            case 3u: case 5u: case 6u: case 7u: case 9u: case 11u:
+                break; /* registres de debogage : ecritures ignorees (le BIOS les remet a zero au demarrage) */
             default: return PSX_CPU_STEP_RESERVED_INSTRUCTION; /* BadVAddr and PRId are read-only. */
             }
         } else if (cop_rs == 16u && (instruction & 0x7ffu) == 0x10u) { /* RFE */
@@ -726,11 +730,13 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
         break;
     case 0x28u: /* SB */
         address = a + sign_extend_16(imm);
+        if (cop0_status && (*cop0_status & 0x00010000u)) break; /* cache de donnees isole (SR.IsC) : l'ecriture va au cache, pas en RAM */
         if (!psx_bus_write8(bus, address, (uint8_t)b)) { cpu->fault_address = address; return PSX_CPU_STEP_DATA_BUS_ERROR; }
         break;
     case 0x29u: /* SH */
         address = a + sign_extend_16(imm);
         if ((address & 1u) != 0u) { cpu->fault_address = address; return PSX_CPU_STEP_ADDRESS_ERROR_STORE; }
+        if (cop0_status && (*cop0_status & 0x00010000u)) break; /* cache de donnees isole (SR.IsC) : l'ecriture va au cache, pas en RAM */
         if (!psx_bus_write16(bus, address, (uint16_t)b)) { cpu->fault_address = address; return PSX_CPU_STEP_DATA_BUS_ERROR; }
         break;
     case 0x2au: /* SWL — Store Word Left, little-endian */
@@ -738,6 +744,7 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
         unsigned offset, first_lane, last_lane, lane;
         address = a + sign_extend_16(imm);
         offset = address & 3u;
+        if (cop0_status && (*cop0_status & 0x00010000u)) break; /* cache de donnees isole (SR.IsC) : l'ecriture va au cache, pas en RAM */
         if (op == 0x2au) {
             first_lane = 0u;
             last_lane = offset;
@@ -768,6 +775,7 @@ PsxCpuStepResult psx_cpu_step_result_with_cop0_gte(PsxCpu *cpu, PsxBus *bus,
     case 0x2bu: /* SW */
         address = a + sign_extend_16(imm);
         if ((address & 3u) != 0u) { cpu->fault_address = address; return PSX_CPU_STEP_ADDRESS_ERROR_STORE; }
+        if (cop0_status && (*cop0_status & 0x00010000u)) break; /* cache de donnees isole (SR.IsC) : l'ecriture va au cache, pas en RAM */
         if (!psx_bus_cpu_write32(bus, address, b)) { cpu->fault_address = address; return (address & 0x1fffffffu) == 0x1f801810u && psx_gpu_gp0_pending(bus->gpu) >= PSX_GPU_GP0_FIFO_CAPACITY ? PSX_CPU_STEP_BUS_WAIT : PSX_CPU_STEP_DATA_BUS_ERROR; }
         break;
     default:

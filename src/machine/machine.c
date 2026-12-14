@@ -175,7 +175,7 @@ void psx_machine_reset(PsxMachine *machine)
     machine->spu_audio_cycle_phase = 0u;
     psx_xa_resampler_reset(&machine->xa_resampler);
     machine->elapsed_system_cycles = 0u;
-    machine->cop0_status = 0u;
+    machine->cop0_status = 0x00400000u; /* BEV=1 : exceptions vers le BIOS apres reset */
     machine->cop0_cause = 0u;
     machine->cop0_epc = 0u;
     machine->cop0_badvaddr = 0u;

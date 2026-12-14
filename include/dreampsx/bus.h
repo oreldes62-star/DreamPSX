@@ -42,6 +42,7 @@ typedef struct {
     bool cdrom_dma_completion_pending;
     bool cdrom_dma_suspended;
     bool initialized;
+    uint32_t ctrl_regs[11]; /* memoire/cache : voir bus_ctrl_slot */
 } PsxBus;
 
 bool psx_bus_init(PsxBus *bus, PsxMemory *memory, PsxIrqController *irq,

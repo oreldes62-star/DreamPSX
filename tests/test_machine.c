@@ -483,7 +483,7 @@ int main(void)
     /* Reset establishes a clean IRQ/COP0 state. */
     assert(psx_irq_read_stat(&machine.irq) == 0u);
     assert(psx_irq_read_mask(&machine.irq) == 0u);
-    assert(machine.cop0_status == 0u);
+    assert(machine.cop0_status == 0x00400000u); /* BEV=1 apres reset */
     assert(machine.cop0_cause == 0u);
     {
         uint32_t gte_value = 1u;
@@ -803,10 +803,10 @@ int main(void)
     machine.cpu.pc = 0x140u;
     machine.cpu.next_pc = 0x144u;
     machine.cpu.delay_slot_pending = false;
-    psx_cpu_write_gpr(&machine.cpu, 9u, 0x1f000000u);
+    psx_cpu_write_gpr(&machine.cpu, 9u, 0x1f900000u);
     machine.cop0_status = 0u;
     assert(psx_machine_step(&machine));
-    assert(machine.cop0_badvaddr == 0x1f000000u);
+    assert(machine.cop0_badvaddr == 0x1f900000u);
     assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) ==
            ((uint32_t)PSX_EXCEPTION_BUS_DATA << PSX_COP0_CAUSE_EXCCODE_SHIFT));
 
@@ -896,7 +896,7 @@ int main(void)
     psx_cpu_write_gpr(&machine.cpu, 8u, 0x11111111u);
     psx_cpu_write_gpr(&machine.cpu, 9u, 0x304u);
     psx_cpu_write_gpr(&machine.cpu, 10u, 0x22222222u);
-    psx_cpu_write_gpr(&machine.cpu, 11u, 0x1f000000u);
+    psx_cpu_write_gpr(&machine.cpu, 11u, 0x1f900000u);
     machine.cpu.pc = 0x1b0u;
     machine.cpu.next_pc = 0x1b4u;
     machine.cpu.delay_slot_pending = false;
@@ -910,7 +910,7 @@ int main(void)
     assert(psx_cpu_read_gpr(&machine.cpu, 10u) == 0x22222222u);
     assert(!machine.cpu.load_delay_pending);
     assert(machine.cop0_epc == 0x1b4u);
-    assert(machine.cop0_badvaddr == 0x1f000000u);
+    assert(machine.cop0_badvaddr == 0x1f900000u);
     assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) ==
            ((uint32_t)PSX_EXCEPTION_BUS_DATA <<
             PSX_COP0_CAUSE_EXCCODE_SHIFT));
@@ -1143,10 +1143,10 @@ int main(void)
     machine.cpu.pc = 0x34cu;
     machine.cpu.next_pc = 0x350u;
     machine.cpu.delay_slot_pending = false;
-    psx_cpu_write_gpr(&machine.cpu, 9u, 0x1f000000u);
+    psx_cpu_write_gpr(&machine.cpu, 9u, 0x1f900000u);
     machine.cop0_status = 0u;
     assert(psx_machine_step(&machine));
-    assert(machine.cop0_badvaddr == 0x1f000000u);
+    assert(machine.cop0_badvaddr == 0x1f900000u);
     assert((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) ==
            ((uint32_t)PSX_EXCEPTION_BUS_DATA <<
             PSX_COP0_CAUSE_EXCCODE_SHIFT));

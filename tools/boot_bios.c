@@ -1,0 +1,41 @@
+/* Demarre un BIOS PS1 sur PC (sans disque) et sauvegarde l'image obtenue. Usage : boot_bios bios.bin [secondes_ps1] [f|s] */
+#include "dreampsx/fast_cpu.h"
+#include "dreampsx/machine.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+int main(int argc, char **argv)
+{
+    static PsxMachine m; static uint16_t vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
+    static uint16_t img[640 * 480];
+    uint8_t *ram = aligned_alloc(32, PSX_RAM_SIZE), *bios = aligned_alloc(32, PSX_BIOS_SIZE);
+    memset(ram, 0, PSX_RAM_SIZE);
+    FILE *f = fopen(argc > 1 ? argv[1] : "bios.bin", "rb");
+    if (!f || fread(bios, 1, PSX_BIOS_SIZE, f) != PSX_BIOS_SIZE) { puts("bios illisible"); return 1; }
+    fclose(f);
+    double secs = argc > 2 ? atof(argv[2]) : 2.0;
+    int fast = !(argc > 3 && argv[3][0] == 's');
+    if (!psx_machine_init(&m, ram, PSX_RAM_SIZE, bios, PSX_BIOS_SIZE, vram, PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT)) return 2;
+    psx_machine_reset(&m);
+    uint64_t total = (uint64_t)(secs * 33868800.0), done = 0; clock_t t0 = clock();
+    while (done < total) {
+        uint64_t before = m.elapsed_system_cycles;
+        if (fast) { if (!psx_fast_run(&m, 338688u)) { printf("arret fast pc=%08x\n", m.cpu.pc); break; } }
+        else { while (m.elapsed_system_cycles < before + 338688u) if (!psx_machine_step(&m)) { printf("arret lent pc=%08x\n", m.cpu.pc); goto out; } }
+        done += m.elapsed_system_cycles - before;
+        if (getenv("TRACE") && (done / 338688u) % 100u == 0u) printf("t=%.2fs pc=%08x sr=%08x cause=%08x i_stat?\n", done / 33868800.0, m.cpu.pc, m.cop0_status, m.cop0_cause);
+    }
+out:;
+    double dt = (double)(clock() - t0) / CLOCKS_PER_SEC;
+    printf("%s : %.2f s PS1 en %.2f s reels (x%.2f temps reel), pc=%08x\n", fast ? "rapide" : "lent", done / 33868800.0, dt, done / 33868800.0 / dt, m.cpu.pc);
+    psx_gpu_scanout_rgb565(&m.gpu, 320, 240, img, 320);
+    FILE *o = fopen("/tmp/boot.ppm", "wb"); fprintf(o, "P6\n320 240\n255\n");
+    unsigned nz = 0;
+    for (int i = 0; i < 320 * 240; i++) { uint16_t p = img[i]; nz += p != 0; fputc(((p >> 11) & 31) * 255 / 31, o); fputc(((p >> 5) & 63) * 255 / 63, o); fputc((p & 31) * 255 / 31, o); }
+    { unsigned vz = 0; for (size_t i = 0; i < PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT; i++) vz += vram[i] != 0;
+      PsxGpuDisplay d; psx_gpu_get_display(&m.gpu, &d);
+      printf("vram non nulle : %u px ; affichage start=(%u,%u) desactive=%d mode=%u ; frames=%llu\n", vz, d.start_x, d.start_y, d.disabled, d.mode, (unsigned long long)d.video_frame_counter); }
+    fclose(o); printf("pixels non noirs : %u\n", nz);
+    return 0;
+}

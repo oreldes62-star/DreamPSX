@@ -528,7 +528,7 @@ int main(void)
 
     /* LWC2/SWC2 unmapped accesses become COP0 data-bus exceptions. */
     machine.cop0_status = 0x40000000u; /* CU2 enabled */
-    psx_cpu_write_gpr(&machine.cpu, 12u, 0x1f000000u);
+    psx_cpu_write_gpr(&machine.cpu, 12u, 0x1f900000u);
     assert(psx_bus_write32(&machine.bus, 0x200u,
                            (0x32u << 26) | (12u << 21))); /* LWC2 D0,0(t4) */
     machine.cpu.pc = 0x200u;
@@ -537,13 +537,13 @@ int main(void)
     machine.cpu.load_delay_pending = false;
     assert(psx_machine_step(&machine));
     assert(machine.cop0_epc == 0x200u);
-    assert(machine.cop0_badvaddr == 0x1f000000u);
+    assert(machine.cop0_badvaddr == 0x1f900000u);
     assert(((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) >>
             PSX_COP0_CAUSE_EXCCODE_SHIFT) == PSX_EXCEPTION_BUS_DATA);
 
     machine.cop0_status = 0x40000000u;
     machine.cop0_cause = 0u;
-    psx_cpu_write_gpr(&machine.cpu, 12u, 0x1f000000u);
+    psx_cpu_write_gpr(&machine.cpu, 12u, 0x1f900000u);
     assert(psx_bus_write32(&machine.bus, 0x204u,
                            (0x3au << 26) | (12u << 21))); /* SWC2 D0,0(t4) */
     machine.cpu.pc = 0x204u;
@@ -552,14 +552,14 @@ int main(void)
     machine.cpu.load_delay_pending = false;
     assert(psx_machine_step(&machine));
     assert(machine.cop0_epc == 0x204u);
-    assert(machine.cop0_badvaddr == 0x1f000000u);
+    assert(machine.cop0_badvaddr == 0x1f900000u);
     assert(((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) >>
             PSX_COP0_CAUSE_EXCCODE_SHIFT) == PSX_EXCEPTION_BUS_DATA);
 
     /* GTE bus faults in a branch delay slot set Cause.BD and branch EPC. */
     machine.cop0_status = 0x40000000u; /* CU2 enabled */
     machine.cop0_cause = 0u;
-    psx_cpu_write_gpr(&machine.cpu, 12u, 0x1f000000u);
+    psx_cpu_write_gpr(&machine.cpu, 12u, 0x1f900000u);
     assert(psx_bus_write32(&machine.bus, 0x220u, 0x10000001u)); /* BEQ zero,zero,+1 */
     assert(psx_bus_write32(&machine.bus, 0x224u,
                            (0x32u << 26) | (12u << 21))); /* LWC2 delay slot */
@@ -572,13 +572,13 @@ int main(void)
     assert(psx_machine_step(&machine));
     assert(machine.cop0_epc == 0x220u);
     assert((machine.cop0_cause & PSX_COP0_CAUSE_BD) != 0u);
-    assert(machine.cop0_badvaddr == 0x1f000000u);
+    assert(machine.cop0_badvaddr == 0x1f900000u);
     assert(((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) >>
             PSX_COP0_CAUSE_EXCCODE_SHIFT) == PSX_EXCEPTION_BUS_DATA);
 
     machine.cop0_status = 0x40000000u;
     machine.cop0_cause = 0u;
-    psx_cpu_write_gpr(&machine.cpu, 12u, 0x1f000000u);
+    psx_cpu_write_gpr(&machine.cpu, 12u, 0x1f900000u);
     assert(psx_bus_write32(&machine.bus, 0x228u, 0x10000001u)); /* BEQ zero,zero,+1 */
     assert(psx_bus_write32(&machine.bus, 0x22cu,
                            (0x3au << 26) | (12u << 21))); /* SWC2 delay slot */
@@ -591,7 +591,7 @@ int main(void)
     assert(psx_machine_step(&machine));
     assert(machine.cop0_epc == 0x228u);
     assert((machine.cop0_cause & PSX_COP0_CAUSE_BD) != 0u);
-    assert(machine.cop0_badvaddr == 0x1f000000u);
+    assert(machine.cop0_badvaddr == 0x1f900000u);
     assert(((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) >>
             PSX_COP0_CAUSE_EXCCODE_SHIFT) == PSX_EXCEPTION_BUS_DATA);
 
@@ -600,7 +600,7 @@ int main(void)
     machine.cop0_cause = 0u;
     psx_cpu_write_gpr(&machine.cpu, 8u, 7u);
     psx_cpu_write_gpr(&machine.cpu, 9u, 7u);
-    psx_cpu_write_gpr(&machine.cpu, 12u, 0x1f000000u);
+    psx_cpu_write_gpr(&machine.cpu, 12u, 0x1f900000u);
     assert(psx_bus_write32(&machine.bus, 0x230u,
                            (0x05u << 26) | (8u << 21) | (9u << 16) | 1u)); /* BNE equal: not taken */
     assert(psx_bus_write32(&machine.bus, 0x234u,
@@ -615,7 +615,7 @@ int main(void)
     assert(psx_machine_step(&machine));
     assert(machine.cop0_epc == 0x230u);
     assert((machine.cop0_cause & PSX_COP0_CAUSE_BD) != 0u);
-    assert(machine.cop0_badvaddr == 0x1f000000u);
+    assert(machine.cop0_badvaddr == 0x1f900000u);
     assert(((machine.cop0_cause & PSX_COP0_CAUSE_EXCCODE) >>
             PSX_COP0_CAUSE_EXCCODE_SHIFT) == PSX_EXCEPTION_BUS_DATA);
 
