@@ -609,6 +609,14 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
         psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(dma));
     }
 
+    /* Le canal 6 (OTC) est toujours pret : s'il a ete arme (CHCR=0x11000002) sans que l'arbitrage s'execute a ce moment
+     * (ecriture CPU differee, DPCR active ensuite...), on le relance ici plutot que de laisser le BIOS attendre sans fin. */
+    if (!bus->cdrom_dma_in_progress && dma->active_mask == 0u &&
+        (psx_dma_pending_mask(dma) & (1u << 6u)) != 0u && psx_dma_channel_enabled(dma, 6u)) {
+        if (!bus_try_dma(bus)) return false;
+        psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(dma));
+    }
+
     /* DMA3 retains channel ownership while each bounded CD-ROM FIFO window
      * consumes its modeled bus interval. A large clock advance may cross
      * several windows; process every elapsed boundary deterministically. */

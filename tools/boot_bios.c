@@ -5,6 +5,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+static FILE *g_bin;
+static bool rd(void *ctx, size_t off, void *dst, size_t len)
+{ (void)ctx; return fseek(g_bin, (long)off, SEEK_SET) == 0 && fread(dst, 1, len, g_bin) == len; }
+static PsxDiscImage disc;
 int main(int argc, char **argv)
 {
     static PsxMachine m; static uint16_t vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
@@ -18,6 +22,14 @@ int main(int argc, char **argv)
     int fast = !(argc > 3 && argv[3][0] == 's');
     if (!psx_machine_init(&m, ram, PSX_RAM_SIZE, bios, PSX_BIOS_SIZE, vram, PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT)) return 2;
     psx_machine_reset(&m);
+    if (argc > 4) {                       /* disque : fichier .cue + .bin au meme endroit */
+        char cue[8192]; FILE *c = fopen(argv[4], "rb"); size_t n = c ? fread(cue, 1, sizeof cue - 1, c) : 0; if (c) fclose(c); cue[n] = 0;
+        char binpath[1024]; strncpy(binpath, argv[4], sizeof binpath - 8); char *sl = strrchr(binpath, '/'); strcpy(sl ? sl + 1 : binpath, argc > 5 ? argv[5] : "Snake.bin");
+        g_bin = fopen(binpath, "rb"); if (!g_bin) { puts("bin introuvable"); return 3; }
+        fseek(g_bin, 0, SEEK_END); size_t sz = (size_t)ftell(g_bin);
+        if (!psx_disc_mount_cue_reader(&disc, cue, n, sz, rd, NULL) || !psx_cdrom_mount_disc(&m.cdrom, &disc)) { puts("montage disque echoue"); return 4; }
+        psx_irq_set_line(&m.irq, 2u, psx_cdrom_irq_output(&m.cdrom)); psx_machine_refresh_interrupts(&m);
+    }
     uint64_t total = (uint64_t)(secs * 33868800.0), done = 0; clock_t t0 = clock();
     while (done < total) {
         uint64_t before = m.elapsed_system_cycles;
