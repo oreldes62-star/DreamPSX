@@ -24,6 +24,7 @@ CORE_SOURCES = \
     ../../../src/media/boot_config.c \
     ../../../src/media/psx_exe.c \
     ../../../src/machine/machine.c \
+    ../../../src/fast/fast_cpu.c \
     ../../../src/system/timers.c \
     ../../../src/platform/dreamcast/kos_audio_backend.c
 

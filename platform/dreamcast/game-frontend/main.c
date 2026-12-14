@@ -100,19 +100,66 @@ static bool load_bios(void)
     return done == sizeof(bios);
 }
 
+/* Sortie video par le PowerVR : l'image affichee par le GPU PS1 est copiee dans une texture RGB565, puis dessinee
+ * comme un quad plein ecran. Le PVR fait la mise a l'echelle (filtre bilineaire) : plus de blit logiciel 320x240. */
+#define PVR_TEX_W 1024u
+#define PVR_TEX_H 512u
+static uint16_t stage[PVR_TEX_W * PVR_TEX_H] __attribute__((aligned(32)));
+static pvr_ptr_t pvr_tex;
+
+static bool pvr_present_init(void)
+{
+    pvr_init_defaults();
+    pvr_set_bg_color(0.0f, 0.0f, 0.0f);
+    pvr_tex = pvr_mem_malloc(PVR_TEX_W * PVR_TEX_H * 2u);
+    return pvr_tex != NULL;
+}
+
 static bool present_frame(void)
 {
-    if (!vram_s) return false;
-    if (!psx_gpu_scanout_rgb565(&machine.gpu, 320, 240, vram_s, 320))
-        return false;
-    vid_waitvbl();
+    PsxGpuDisplayModeInfo mi;
+    unsigned w = 320u, h = 240u;
+    if (psx_gpu_get_display_mode_info(&machine.gpu, &mi) && mi.width && mi.height) {
+        w = mi.width; h = mi.height;
+    }
+    if (w > 640u) w = 640u;
+    if (h > 480u) h = 480u;
+    const unsigned tw = w <= 512u ? 512u : 1024u;
+    const unsigned th = h <= 256u ? 256u : 512u;
+    if (!psx_gpu_scanout_rgb565(&machine.gpu, w, h, stage, tw)) return false;
+
+    pvr_wait_ready();
+    pvr_txr_load(stage, pvr_tex, tw * h * 2u);
+    pvr_scene_begin();
+    pvr_list_begin(PVR_LIST_OP_POLY);
+
+    pvr_poly_cxt_t cxt;
+    pvr_poly_hdr_t hdr;
+    pvr_vertex_t v;
+    pvr_poly_cxt_txr(&cxt, PVR_LIST_OP_POLY, PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED,
+                     (int)tw, (int)th, pvr_tex, PVR_FILTER_BILINEAR);
+    pvr_poly_compile(&hdr, &cxt);
+    pvr_prim(&hdr, sizeof(hdr));
+    const float u1 = (float)w / (float)tw, v1 = (float)h / (float)th;
+    memset(&v, 0, sizeof v);
+    v.argb = 0xffffffffu;
+    v.z = 1.0f;
+    v.flags = PVR_CMD_VERTEX;
+    v.x = 0.0f;   v.y = 0.0f;   v.u = 0.0f; v.v = 0.0f; pvr_prim(&v, sizeof(v));
+    v.x = 640.0f; v.y = 0.0f;   v.u = u1;   v.v = 0.0f; pvr_prim(&v, sizeof(v));
+    v.x = 0.0f;   v.y = 480.0f; v.u = 0.0f; v.v = v1;   pvr_prim(&v, sizeof(v));
+    v.flags = PVR_CMD_VERTEX_EOL;
+    v.x = 640.0f; v.y = 480.0f; v.u = u1;   v.v = v1;   pvr_prim(&v, sizeof(v));
+
+    pvr_list_finish();
+    pvr_scene_finish();
     return true;
 }
 
 int main(int argc, char **argv)
 {
     (void)argc; (void)argv;
-    vid_set_mode(DM_320x240, PM_RGB565);
+    if (!pvr_present_init()) return 9;
 
     if (!load_bios()) return 10;
     if (!psx_machine_init(&machine, ram, sizeof(ram), bios, sizeof(bios),
