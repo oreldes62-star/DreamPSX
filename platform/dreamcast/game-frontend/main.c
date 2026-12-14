@@ -1,3 +1,4 @@
+#include "dreampsx/fast_cpu.h"
 #include <kos.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -11,7 +12,7 @@
 #define TICK_CYCLES 338688u
 #define AUDIO_PREFILL_FRAMES PSX_AUDIO_BUFFER_CAPACITY_FRAMES
 
-static uint8_t ram[PSX_RAM_SIZE];
+static uint8_t ram[PSX_RAM_SIZE] __attribute__((aligned(32)));
 static uint8_t bios[PSX_BIOS_SIZE];
 static uint16_t vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
 static PsxMachine machine;
@@ -136,12 +137,10 @@ int main(int argc, char **argv)
     if (!psx_kos_audio_backend_start(&audio_backend, &audio_stream)) return 16;
 
     for (;;) {
-        uint64_t target = machine.elapsed_system_cycles + TICK_CYCLES;
-        while (machine.elapsed_system_cycles < target) {
-            if (!psx_machine_step(&machine)) {
-                psx_kos_audio_backend_stop(&audio_backend);
-                return 17;
-            }
+        /* mode rapide : instructions simples en ligne, cas rares via le coeur precis */
+        if (!psx_fast_run(&machine, (uint32_t)TICK_CYCLES)) {
+            psx_kos_audio_backend_stop(&audio_backend);
+            return 17;
         }
         if (!present_frame() || !psx_kos_audio_backend_poll(&audio_backend)) {
             psx_kos_audio_backend_stop(&audio_backend);
