@@ -159,3 +159,7 @@ get_property(DREAMPSX_REGISTERED_TESTS DIRECTORY PROPERTY TESTS)
 if(DREAMPSX_REGISTERED_TESTS)
     set_tests_properties(${DREAMPSX_REGISTERED_TESTS} PROPERTIES TIMEOUT 120)
 endif()
+
+# Banc d'essai de vitesse du coeur (pas un test) : ./bench_cpu [nombre_de_pas]
+add_executable(bench_cpu tools/bench_cpu.c)
+target_link_libraries(bench_cpu PRIVATE dreampsx_core)
