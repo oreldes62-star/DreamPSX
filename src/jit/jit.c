@@ -54,16 +54,21 @@ typedef uint32_t (*JitFn)(uint32_t *, uint8_t *, JitCtx *);
 
 typedef struct { uint32_t pc; JitFn fn; uint16_t cycles; uint8_t ninsn; uint8_t state; uint8_t ldreg, ldslot; uint8_t entld; } Entry;   /* state 1 = bloc, 2 = aucun */
 
+/* Disposition memoire : les donnees ecrites en permanence (ctx, compteurs) sont isolees sur leurs propres pages de 4 Kio,
+ * jamais voisines du tampon de code. Sous Flycast (et tout emulateur qui detecte le code auto-modifiable par page), une ecriture
+ * sur une page contenant du code deja traduit declenche une invalidation tres couteuse. */
 static struct {
+    JitCtx ctx;
+    PsxJitStats st;
+    char pad0[4096];
     bool ready;
     PsxMachine *m;
     uint16_t *code;
     size_t cap_hw, used_hw;
     Entry tbl[TBL_SIZE];
     uint8_t map[MAP_SIZE];
-    JitCtx ctx;
-    PsxJitStats st;
-} J;
+    char pad1[4096];
+} J __attribute__((aligned(4096)));
 
 /* ------------------------------------------------------------------------------------------------ */
 /* Encodage SH4                                                                                        */

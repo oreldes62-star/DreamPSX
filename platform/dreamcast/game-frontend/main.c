@@ -355,7 +355,10 @@ int main(int argc, char **argv)
         remaining -= frames;
     }
     {
-        static uint32_t jit_buf[(1024 * 1024) / 4];
+        static uint32_t jit_pad_a[4096 / 4] __attribute__((aligned(4096), used));
+        static uint32_t jit_buf[(1024 * 1024) / 4] __attribute__((aligned(4096)));
+        static uint32_t jit_pad_b[4096 / 4] __attribute__((aligned(4096), used));
+        (void)jit_pad_a; (void)jit_pad_b;
         stage_msg(psx_jit_init(&machine, jit_buf, sizeof(jit_buf)) ? "   JIT SH4 actif" : "   JIT indisponible");
 #ifdef DREAMPSX_BENCH
         run_bench(jit_buf + (sizeof(jit_buf) / 4) - 8);
