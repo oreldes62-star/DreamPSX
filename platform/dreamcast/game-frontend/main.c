@@ -9,6 +9,7 @@
 #include "dreampsx/dreamcast_audio_stream.h"
 #include "dreampsx/kos_audio_backend.h"
 #include "dreampsx/machine.h"
+static char g_prof2[64] = "", g_prof3[64] = "";
 
 #define TICK_CYCLES 338688u
 #define AUDIO_PREFILL_FRAMES PSX_AUDIO_BUFFER_CAPACITY_FRAMES
@@ -169,6 +170,8 @@ static bool present_frame(void)
         }
         bfont_set_foreground_color(0xffffffffu);
         bfont_draw_str(vram_s + 8u * 640u + 8u, 640u, 1, txt);
+        bfont_draw_str(vram_s + 8u * 640u + 8u + 30u * 640u, 640u, 1, g_prof2);
+        bfont_draw_str(vram_s + 8u * 640u + 8u + 60u * 640u, 640u, 1, g_prof3);
     }
     vid_waitvbl();
     return true;
@@ -305,20 +308,39 @@ int main(int argc, char **argv)
     /* premiere image avant toute emulation : prouve que le PowerVR fonctionne (barre verte demi-largeur) */
     present_frame();
 
+    uint64_t pc_cpu = 0, pc_vid = 0, pc_aud = 0, pc_t0 = timer_us_gettime64();
+    unsigned pc_n = 0;
+    PsxJitStats st0; psx_jit_get_stats(&st0);
     for (;;) {
         poll_pad();
+        uint64_t ta = timer_us_gettime64();
         /* mode rapide : instructions simples en ligne, cas rares via le coeur precis */
         if (!psx_jit_run(&machine, (uint32_t)TICK_CYCLES)) {
             psx_kos_audio_backend_stop(&audio_backend);
             fail_screen(17, "emulation CPU");
         }
+        uint64_t tb = timer_us_gettime64();
         if (!present_frame()) {
             psx_kos_audio_backend_stop(&audio_backend);
             fail_screen(18, "affichage");
         }
+        uint64_t tc = timer_us_gettime64();
         if (!psx_kos_audio_backend_poll(&audio_backend)) {
             psx_kos_audio_backend_stop(&audio_backend);
             fail_screen(19, "audio (poll)");
+        }
+        uint64_t td = timer_us_gettime64();
+        pc_cpu += tb - ta; pc_vid += tc - tb; pc_aud += td - tc;
+        if (++pc_n >= 20u) {
+            const uint64_t tot = td - pc_t0 ? td - pc_t0 : 1u;
+            PsxJitStats st; psx_jit_get_stats(&st);
+            snprintf(g_prof2, sizeof g_prof2, "cpu %u%% vid %u%% aud %u%%",
+                     (unsigned)(pc_cpu * 100u / tot), (unsigned)(pc_vid * 100u / tot), (unsigned)(pc_aud * 100u / tot));
+            snprintf(g_prof3, sizeof g_prof3, "ins/blocs %uk lents %uk bloc-runs %uk",
+                     (st.insns_in_blocks - st0.insns_in_blocks) / 1000u,
+                     (st.fallback_steps - st0.fallback_steps) / 1000u,
+                     (st.block_runs - st0.block_runs) / 1000u);
+            st0 = st; pc_cpu = pc_vid = pc_aud = 0; pc_n = 0; pc_t0 = td;
         }
         thd_sleep(10);
     }
