@@ -229,6 +229,22 @@ bool psx_machine_timer_advance_clock(PsxMachine *machine, unsigned timer,
  * Timer2's divide-by-eight clock is modeled with a persistent remainder so
  * splitting the same interval across calls cannot change the result.
  */
+/* Sur SH4 (pas de diviseur 64 bits materiel) chaque division uint64 coute des centaines de cycles : on reste en 32 bits
+ * des que les valeurs le permettent (cas courant : tranches de quelques dizaines de cycles). Resultat identique. */
+static inline void acc_divmod(uint32_t phase, uint32_t step, uint32_t mul, uint32_t d,
+                              uint32_t *q, uint32_t *r)
+{
+    if (step <= 16384u && mul <= 65535u) {
+        const uint32_t a = phase + step * mul;
+        *q = a / d;
+        *r = a % d;
+    } else {
+        const uint64_t a = (uint64_t)phase + (uint64_t)step * (uint64_t)mul;
+        *q = (uint32_t)(a / d);
+        *r = (uint32_t)(a % d);
+    }
+}
+
 bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
 {
     if (!machine) return false;
@@ -315,12 +331,13 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
                     return false;
                 machine->gpu_hblank_fired = true;
             } else {
-                const uint64_t required_numerator =
-                    (uint64_t)hblank_clock * line_period -
+                /* hblank_clock < 2^16 : tout tient en 32 bits (pas de division 64 bits sur SH4) */
+                const uint32_t required_numerator =
+                    (uint32_t)hblank_clock * line_period -
                     machine->gpu_clock_phase;
-                uint32_t until_hblank = (uint32_t)(
+                uint32_t until_hblank =
                     (required_numerator + gpu_clocks_per_line - 1u) /
-                    gpu_clocks_per_line);
+                    gpu_clocks_per_line;
                 if (until_hblank == 0u) until_hblank = 1u;
                 if (step > until_hblank) step = until_hblank;
             }
@@ -395,13 +412,10 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
          * slices, then divided by the active horizontal-resolution divisor
          * to produce Timer 0 dot-clock ticks. */
         {
-            const uint64_t gpu_accumulated =
-                (uint64_t)machine->gpu_clock_phase +
-                (uint64_t)step * (uint64_t)gpu_clocks_per_line;
-            const uint32_t gpu_ticks =
-                (uint32_t)(gpu_accumulated / line_period);
-            machine->gpu_clock_phase =
-                (uint32_t)(gpu_accumulated % line_period);
+            uint32_t gpu_ticks, gpu_phase_new;
+            acc_divmod(machine->gpu_clock_phase, step, (uint32_t)gpu_clocks_per_line, (uint32_t)line_period,
+                       &gpu_ticks, &gpu_phase_new);
+            machine->gpu_clock_phase = gpu_phase_new;
 
             /* Deferred raster work advances in PS1 master-clock units.
              * The fill side effect is committed only when its estimated
@@ -431,12 +445,9 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
                                      psx_gpu_irq_output(&machine->gpu));
                 }
             }
-            const uint64_t dot_accumulated =
-                (uint64_t)machine->gpu_dot_divider_phase + gpu_ticks;
-            const uint32_t dot_ticks =
-                (uint32_t)(dot_accumulated / dot_divisor);
-            machine->gpu_dot_divider_phase =
-                (uint8_t)(dot_accumulated % dot_divisor);
+            uint32_t dot_ticks, dot_phase_new;
+            acc_divmod(machine->gpu_dot_divider_phase, gpu_ticks, 1u, (uint32_t)dot_divisor, &dot_ticks, &dot_phase_new);
+            machine->gpu_dot_divider_phase = (uint8_t)dot_phase_new;
             machine->gpu_line_clock_count += gpu_ticks;
             if (!machine->gpu_hblank_fired &&
                 machine->gpu_line_clock_count >= hblank_clock) {
@@ -469,8 +480,8 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
 
         const uint64_t accumulated =
             (uint64_t)machine->timer2_div8_phase + (uint64_t)step;
-        const uint32_t divided_ticks = (uint32_t)(accumulated / 8u);
-        machine->timer2_div8_phase = (uint8_t)(accumulated % 8u);
+        const uint32_t divided_ticks = (uint32_t)(accumulated >> 3);
+        machine->timer2_div8_phase = (uint8_t)(accumulated & 7u);
         if (divided_ticks != 0u &&
             !psx_machine_timer_advance_clock(machine, 2u,
                                              PSX_TIMER_CLOCK_SYSTEM_DIV8,
@@ -515,10 +526,10 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
      * fractional phase across calls so instruction-sized chunks do not drift.
      */
     {
-        const uint64_t audio_cycles =
-            (uint64_t)machine->spu_audio_cycle_phase + (uint64_t)cycles;
-        const size_t due_frames = (size_t)(audio_cycles / 768u);
-        machine->spu_audio_cycle_phase = (uint32_t)(audio_cycles % 768u);
+        uint32_t audio_q, audio_r;
+        acc_divmod(machine->spu_audio_cycle_phase, cycles, 1u, 768u, &audio_q, &audio_r);
+        const size_t due_frames = (size_t)audio_q;
+        machine->spu_audio_cycle_phase = audio_r;
         if (due_frames != 0u) {
             size_t queued = 0u;
             if (!psx_machine_render_audio(machine, due_frames, &queued))
