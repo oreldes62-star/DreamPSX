@@ -39,18 +39,33 @@ static void fail_screen(int code, const char *m)
     for (;;) thd_sleep(1000);
 }
 
+/* Lecture via un tampon intermediaire volontairement NON aligne sur 32 octets : KallistiOS lit un tampon aligne par DMA GD-ROM,
+ * ce qui plante (exception SH4) dans Flycast. Le chemin PIO est celui qui a fonctionne pour GBDC. */
+static uint8_t g_bounce_raw[32768u + 64u] __attribute__((aligned(32)));
+#define BOUNCE (g_bounce_raw + 4)
+#define BOUNCE_SIZE 32768u
+
+static bool safe_read(file_t f, uint8_t *dst, size_t length)
+{
+    size_t done = 0;
+    while (done < length) {
+        size_t want = length - done;
+        if (want > BOUNCE_SIZE) want = BOUNCE_SIZE;
+        ssize_t n = fs_read(f, BOUNCE, want);
+        if (n <= 0) return false;
+        memcpy(dst + done, BOUNCE, (size_t)n);
+        done += (size_t)n;
+    }
+    return true;
+}
+
 static bool read_at(void *context, size_t offset, void *dst, size_t length)
 {
     file_t f = *(file_t *)context;
-    size_t done = 0;
     if (f == FILEHND_INVALID || offset > 0x7fffffffu ||
         length > 0x7fffffffu - offset ||
         fs_seek(f, (off_t)offset, SEEK_SET) != (off_t)offset) return false;
-    while (done < length) {
-        ssize_t n = fs_read(f, (uint8_t *)dst + done, length - done);
-        if (n <= 0) return false;
-        done += (size_t)n;
-    }
+    if (!safe_read(f, (uint8_t *)dst, length)) return false;
     return true;
 }
 
@@ -61,12 +76,7 @@ static bool open_disc(void)
     if (f == FILEHND_INVALID) return false;
     ssize_t n = fs_total(f);
     if (n <= 0 || (size_t)n >= sizeof(cue_text)) { fs_close(f); return false; }
-    size_t done = 0;
-    while (done < (size_t)n) {
-        ssize_t got = fs_read(f, cue_text + done, (size_t)n - done);
-        if (got <= 0) break;
-        done += (size_t)got;
-    }
+    size_t done = safe_read(f, (uint8_t *)cue_text, (size_t)n) ? (size_t)n : 0u;
     fs_close(f);
     if (done != (size_t)n) return false;
     cue_size = done;
@@ -105,12 +115,7 @@ static bool load_bios(void)
     file_t f = fs_open("/cd/PSXBIOS.BIN", O_RDONLY);
     if (f == FILEHND_INVALID) return false;
     if (fs_total(f) != (ssize_t)sizeof(bios)) { fs_close(f); return false; }
-    size_t done = 0;
-    while (done < sizeof(bios)) {
-        ssize_t n = fs_read(f, bios + done, sizeof(bios) - done);
-        if (n <= 0) break;
-        done += (size_t)n;
-    }
+    size_t done = safe_read(f, bios, sizeof(bios)) ? sizeof(bios) : 0u;
     fs_close(f);
     return done == sizeof(bios);
 }
@@ -206,6 +211,7 @@ int main(int argc, char **argv)
 
     stage_msg("1. lecture /cd/PSXBIOS.BIN");
     if (!load_bios()) fail_screen(10, "PSXBIOS.BIN introuvable ou taille != 512 Ko");
+    stage_msg("   BIOS lu");
     stage_msg("2. init machine");
     if (!psx_machine_init(&machine, ram, sizeof(ram), bios, sizeof(bios),
                           vram, PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT))
