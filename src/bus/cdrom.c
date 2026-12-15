@@ -347,6 +347,7 @@ static bool load_current_sector(PsxCdrom *cdrom)
 
     cdrom->drive_status &= (uint8_t)~0x01u;
     cdrom->drive_status |= 0x22u;
+    if (cdrom->command_latency_cycles != 0u) { cdrom->int1_due = true; return true; }
     command_complete(cdrom, 1u);
     return true;
 }
@@ -533,6 +534,10 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         cdrom->command_cycles_remaining = 0u;
         (void)push_response(cdrom, cdrom->drive_status);
         command_complete(cdrom, 3u);
+        if (cdrom->command_latency_cycles != 0u) { /* seconde reponse (INT2) comme sur la console */
+            cdrom->pending_command = 0x0au;
+            cdrom->command_cycles_remaining = 40000u;
+        }
         break;
     case 0x0du: /* Setfilter: XA file and channel selection. */
         {
@@ -835,8 +840,31 @@ uint32_t psx_cdrom_sector_period_cycles(const PsxCdrom *cdrom)
         : PSX_CDROM_NORMAL_SPEED_SECTOR_CYCLES;
 }
 
+void psx_cdrom_set_command_latency(PsxCdrom *cdrom, uint32_t cycles)
+{
+    if (cdrom) cdrom->command_latency_cycles = cycles;
+}
+
 void psx_cdrom_advance_cycles(PsxCdrom *cdrom, uint32_t cycles)
 {
+    if (cdrom && cdrom->initialized && cdrom->int1_due && !cdrom->delayed_command_active &&
+        cdrom->pending_command == 0u && (cdrom->interrupt_flags & 0x1fu) == 0u) {
+        cdrom->int1_due = false;
+        (void)push_response(cdrom, cdrom->drive_status);
+        command_complete(cdrom, 1u);
+    }
+    if (cdrom && cdrom->initialized && cdrom->delayed_command_active) {
+        if (cycles < cdrom->delayed_command_cycles) {
+            cdrom->delayed_command_cycles -= cycles;
+            return;
+        }
+        cycles -= cdrom->delayed_command_cycles;
+        cdrom->delayed_command_active = false;
+        cdrom->delayed_command_cycles = 0u;
+        execute_command(cdrom, cdrom->delayed_command);
+        if (cdrom->pending_command != 0u && cycles != 0u) { /* le delai de la 2e reponse court a partir de maintenant */ }
+        return;
+    }
     if (!cdrom || !cdrom->initialized ||
         cdrom->pending_command == 0u)
         return;
@@ -845,7 +873,7 @@ void psx_cdrom_advance_cycles(PsxCdrom *cdrom, uint32_t cycles)
         return;
     }
 
-    if (cdrom->pending_command >= 0x15u || cdrom->pending_command == 0x07u) {
+    if (cdrom->pending_command >= 0x15u || cdrom->pending_command == 0x07u || cdrom->pending_command == 0x0au) {
         /* Une seconde reponse ne doit pas arriver tant que le BIOS n'a pas acquitte la premiere interruption. */
         if ((cdrom->interrupt_flags & 0x1fu) != 0u) { cdrom->command_cycles_remaining = 1u; return; }
     }
@@ -957,7 +985,15 @@ bool psx_cdrom_write8(PsxCdrom *cdrom, uint32_t address, uint8_t value)
         cdrom->index = (uint8_t)(value & 3u);
         return true;
     case 1u:
-        if (cdrom->index == 0u) execute_command(cdrom, value);
+        if (cdrom->index == 0u) {
+            if (cdrom->command_latency_cycles == 0u) {
+                execute_command(cdrom, value);
+            } else {
+                cdrom->delayed_command = value;
+                cdrom->delayed_command_cycles = cdrom->command_latency_cycles;
+                cdrom->delayed_command_active = true;
+            }
+        }
         return true;
     case 2u:
         if (cdrom->index == 0u) {

@@ -55,6 +55,12 @@ typedef struct {
     uint8_t mode;
     uint8_t pending_command;
     uint32_t command_cycles_remaining;
+    /* Latence materielle : la premiere reponse (INT3) arrive N cycles apres l'ecriture de la commande (0 = immediate). */
+    uint32_t command_latency_cycles;
+    uint32_t delayed_command_cycles;
+    uint8_t delayed_command;
+    bool delayed_command_active;
+    bool int1_due; /* INT1 (secteur pret) en attente : elle ne doit arriver qu'apres l'acquittement de l'INT3 precedente */
     PsxDiscImage disc;
     PsxDiscXaSubheader xa_subheader;
     bool xa_subheader_valid;
@@ -104,6 +110,9 @@ bool psx_cdrom_advance_sector(PsxCdrom *cdrom);
 bool psx_cdrom_read_data32(PsxCdrom *cdrom, uint32_t *value);
 /* Advance asynchronous command completion using PS1 system cycles. */
 void psx_cdrom_advance_cycles(PsxCdrom *cdrom, uint32_t cycles);
+/* Active la latence de reponse des commandes (environ 50000 cycles sur la console). Necessaire pour les BIOS reels :
+ * ils notent qu'une commande est en cours APRES l'avoir ecrite, donc une reponse instantanee est perdue. */
+void psx_cdrom_set_command_latency(PsxCdrom *cdrom, uint32_t cycles);
 uint32_t psx_cdrom_sector_period_cycles(const PsxCdrom *cdrom);
 void psx_cdrom_reset(PsxCdrom *cdrom);
 bool psx_cdrom_read8(PsxCdrom *cdrom, uint32_t address, uint8_t *value);

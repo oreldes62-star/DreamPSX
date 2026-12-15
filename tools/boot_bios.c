@@ -22,6 +22,7 @@ int main(int argc, char **argv)
     int fast = !(argc > 3 && argv[3][0] == 's');
     if (!psx_machine_init(&m, ram, PSX_RAM_SIZE, bios, PSX_BIOS_SIZE, vram, PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT)) return 2;
     psx_machine_reset(&m);
+    psx_cdrom_set_command_latency(&m.cdrom, 50000u);
     if (argc > 4) {                       /* disque : fichier .cue + .bin au meme endroit */
         char cue[8192]; FILE *c = fopen(argv[4], "rb"); size_t n = c ? fread(cue, 1, sizeof cue - 1, c) : 0; if (c) fclose(c); cue[n] = 0;
         char binpath[1024]; strncpy(binpath, argv[4], sizeof binpath - 8); char *sl = strrchr(binpath, '/'); strcpy(sl ? sl + 1 : binpath, argc > 5 ? argv[5] : "Snake.bin");
@@ -40,6 +41,12 @@ int main(int argc, char **argv)
     }
 out:;
     { FILE *rf = fopen("/tmp/ram.bin", "wb"); fwrite(ram, 1, PSX_RAM_SIZE, rf); fclose(rf); { uint32_t st = 0; psx_gpu_read_status(&m.gpu, &st); printf("GPUSTAT=%08x fill=%d copy=%d rect=%d tri=%d gtri=%d ttri=%d pend=%u pexp=%u tmode=%d cmd=%08x\n", st, m.gpu.gp0_fill_busy, m.gpu.gp0_copy_busy, m.gpu.gp0_rectangle_busy, m.gpu.gp0_triangle_busy, m.gpu.gp0_gouraud_triangle_busy, m.gpu.gp0_textured_triangle_busy, (unsigned)psx_gpu_gp0_pending(&m.gpu), (unsigned)m.gpu.parameter_expected, (int)m.gpu.transfer_mode, m.gpu.command); } printf("sp=%08x ra=%08x\n", m.cpu.gpr[29], m.cpu.gpr[31]); for (int c = 0; c < 7; c++) printf("dma%d chcr=%08x madr=%08x bcr=%08x\n", c, m.dma.channel[c].chcr, m.dma.channel[c].madr, m.dma.channel[c].bcr); }
+    if (getenv("HIST")) {                    /* ou le BIOS passe-t-il son temps ? (400 000 instructions) */
+        static unsigned cnt[1u << 20];
+        for (unsigned i = 0; i < 400000u; i++) { if (m.cpu.pc == 0xb0u && i % 997u == 0u) printf("B0 t1=%02x a0=%08x ra=%08x\n", m.cpu.gpr[9], m.cpu.gpr[4], m.cpu.gpr[31]); cnt[(m.cpu.pc >> 2) & 0xfffffu]++; if (!psx_machine_step(&m)) break; }
+        for (int k = 0; k < 8; k++) { unsigned b = 0, bi = 0; for (unsigned j = 0; j < (1u << 20); j++) if (cnt[j] > b) { b = cnt[j]; bi = j; } if (!b) break; printf("pc %08x x%u\n", bi * 4, b); cnt[bi] = 0; }
+        printf("sp=%08x\n", m.cpu.gpr[29]);
+    }
     double dt = (double)(clock() - t0) / CLOCKS_PER_SEC;
     printf("%s : %.2f s PS1 en %.2f s reels (x%.2f temps reel), pc=%08x\n", fast ? "rapide" : "lent", done / 33868800.0, dt, done / 33868800.0 / dt, m.cpu.pc);
     PsxGpuDisplayModeInfo mi; unsigned W = 320, H = 240;
