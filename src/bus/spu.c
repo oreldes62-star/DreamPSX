@@ -63,6 +63,7 @@ void psx_spu_reset(PsxSpu *spu)
     spu->noise_timer = 0;
     spu->noise_level = 1u;
     spu->reverb_sample_phase = false;
+    spu->reverb_silent_count = 0u;
     memset(spu->reverb_input_history_left, 0,
            sizeof(spu->reverb_input_history_left));
     memset(spu->reverb_input_history_right, 0,
@@ -792,17 +793,23 @@ static int16_t reverb_fir_push(
     int16_t history[PSX_SPU_REVERB_FIR_TAPS], uint8_t write_index,
     int16_t sample, unsigned gain)
 {
-    int64_t accumulator = 0;
-    uint8_t read_index = write_index;
+    /* Filtre demi-bande : seules les prises paires et la prise centrale (19) sont non nulles.
+     * Somme max |coef| * 32768 < 2^31 : accumulation 32 bits sans risque (pas de division 64 bits sur SH4). */
+    int32_t accumulator = 0;
+    int idx = (int)write_index;
 
     history[write_index] = sample;
-    for (unsigned tap = 0u; tap < PSX_SPU_REVERB_FIR_TAPS; ++tap) {
-        accumulator += (int64_t)history[read_index] *
-                       reverb_fir_coefficients[tap];
-        read_index = (uint8_t)(read_index == 0u ?
-            PSX_SPU_REVERB_FIR_TAPS - 1u : read_index - 1u);
+    for (unsigned tap = 0u; tap < PSX_SPU_REVERB_FIR_TAPS; tap += 2u) {
+        accumulator += (int32_t)history[idx] * reverb_fir_coefficients[tap];
+        idx -= 2;
+        if (idx < 0) idx += PSX_SPU_REVERB_FIR_TAPS;
     }
-    accumulator = (accumulator * (int64_t)gain) / 0x8000;
+    {
+        int c = (int)write_index - 19;
+        if (c < 0) c += PSX_SPU_REVERB_FIR_TAPS;
+        accumulator += (int32_t)history[c] * 16384;
+    }
+    accumulator = gain == 2u ? accumulator / 0x4000 : accumulator / 0x8000;
     if (accumulator > INT16_MAX) return INT16_MAX;
     if (accumulator < INT16_MIN) return INT16_MIN;
     return (int16_t)accumulator;
@@ -892,13 +899,21 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
         uint16_t envelope;
         int32_t volume_left;
         int32_t volume_right;
-        int64_t enveloped;
+        int32_t enveloped;
 
         voice->output_sample = 0;
-        (void)psx_spu_volume_sweep_tick(voice->volume_left,
-                                        &voice->volume_sweep_left);
-        (void)psx_spu_volume_sweep_tick(voice->volume_right,
-                                        &voice->volume_sweep_right);
+        if ((voice->volume_left & 0x8000u) == 0u) {
+            voice->volume_sweep_left.level = (int16_t)(voice->volume_left << 1u);
+            voice->volume_sweep_left.counter = 0u;
+        } else {
+            (void)psx_spu_volume_sweep_tick(voice->volume_left, &voice->volume_sweep_left);
+        }
+        if ((voice->volume_right & 0x8000u) == 0u) {
+            voice->volume_sweep_right.level = (int16_t)(voice->volume_right << 1u);
+            voice->volume_sweep_right.counter = 0u;
+        } else {
+            (void)psx_spu_volume_sweep_tick(voice->volume_right, &voice->volume_sweep_right);
+        }
         if ((spu->active_voices & (1u << i)) == 0u)
             continue;
         if (!psx_spu_voice_envelope_tick(spu, i, &envelope))
@@ -914,7 +929,7 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
 
         volume_left = voice->volume_sweep_left.level;
         volume_right = voice->volume_sweep_right.level;
-        enveloped = ((int64_t)sample * envelope) / PSX_SPU_ENVELOPE_MAX;
+        enveloped = ((int32_t)sample * (int32_t)envelope) / (int32_t)PSX_SPU_ENVELOPE_MAX;
         voice->output_sample = clamp_audio_sample(enveloped);
         {
             const int32_t voice_left = (int32_t)((enveloped * volume_left) / 32768);
@@ -932,6 +947,16 @@ bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right)
         produced = true;
     }
 
+    if (reverb_input_left == 0 && reverb_input_right == 0) {
+        if (spu->reverb_silent_count < 0xffffu) spu->reverb_silent_count++;
+    } else {
+        spu->reverb_silent_count = 0u;
+    }
+    /* Reverb inactive depuis ~1 s (queue de reverb epuisee) : on saute tout le bloc, tres couteux. */
+    if (spu->reverb_silent_count >= 44100u) {
+        wet_left = 0; wet_right = 0;
+        filtered_wet_left = 0; filtered_wet_right = 0;
+    } else
     /* Both directions use the documented 39-tap half-band FIR. The input
      * is low-pass filtered at 44.1 kHz then decimated to 22.05 kHz. */
     {

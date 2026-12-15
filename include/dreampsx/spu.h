@@ -139,6 +139,7 @@ typedef struct {
     int32_t noise_timer;
     uint16_t noise_level;
     bool reverb_sample_phase;
+    uint32_t reverb_silent_count;   /* echantillons consecutifs sans entree de reverb */
     bool irq_event_pending;
     int16_t reverb_input_history_left[PSX_SPU_REVERB_FIR_TAPS];
     int16_t reverb_input_history_right[PSX_SPU_REVERB_FIR_TAPS];

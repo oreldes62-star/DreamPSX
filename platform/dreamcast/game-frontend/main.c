@@ -263,6 +263,7 @@ static void poll_pad(void)
 
 
 /* Micro-mesures sur la vraie machine (ou Flycast) : donnent le cout de chaque brique. */
+#ifdef DREAMPSX_BENCH
 static void run_bench(uint32_t *tiny)
 {
     char b[96];
@@ -316,6 +317,7 @@ static void run_bench(uint32_t *tiny)
     stage_msg("-- fin des mesures --");
     thd_sleep(15000);
 }
+#endif
 
 int main(int argc, char **argv)
 {
@@ -355,7 +357,9 @@ int main(int argc, char **argv)
     {
         static uint32_t jit_buf[(1024 * 1024) / 4];
         stage_msg(psx_jit_init(&machine, jit_buf, sizeof(jit_buf)) ? "   JIT SH4 actif" : "   JIT indisponible");
+#ifdef DREAMPSX_BENCH
         run_bench(jit_buf + (sizeof(jit_buf) / 4) - 8);
+#endif
     }
     stage_msg("5. demarrage audio KOS (AICA)");
     if (!psx_kos_audio_backend_start(&audio_backend, &audio_stream)) fail_screen(16, "demarrage audio");

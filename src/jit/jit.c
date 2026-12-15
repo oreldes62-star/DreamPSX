@@ -624,6 +624,7 @@ bool psx_jit_init(PsxMachine *m, void *code_buffer, size_t code_size)
 {
     if (!m || !code_buffer || code_size < 65536u || ((uintptr_t)code_buffer & 3u)) return false;
     memset(&J, 0, sizeof J);
+    m->fast_timing = true;
     J.m = m;
     J.code = (uint16_t *)code_buffer;
     J.cap_hw = code_size / 2u;

@@ -30,7 +30,7 @@ CORE_SOURCES = \
     ../../../src/platform/dreamcast/kos_audio_backend.c
 
 CORE_OBJECTS = $(CORE_SOURCES:.c=.o)
-CFLAGS += -I../../../include -DDREAMPSX_KOS -DJIT_BATCH_CYCLES=128
+CFLAGS += -I../../../include -DDREAMPSX_KOS -DJIT_BATCH_CYCLES=512
 
 all: libdreampsx_game_core.a $(TARGET)
 

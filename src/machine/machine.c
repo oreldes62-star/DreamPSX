@@ -177,6 +177,7 @@ void psx_machine_reset(PsxMachine *machine)
     machine->elapsed_system_cycles = 0u;
     machine->deferred_cycles = 0u;
     machine->defer_advance = false;
+    machine->fast_timing = false;
     machine->cop0_status = 0x00400000u; /* BEV=1 : exceptions vers le BIOS apres reset */
     machine->cop0_cause = 0u;
     machine->cop0_epc = 0u;
@@ -353,8 +354,8 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
         if ((psx_gpu_gp0_pending(&machine->gpu) != 0u ||
              ((machine->dma.channel[2].chcr & (1u << 24u)) != 0u &&
               ((machine->dma.channel[2].chcr >> 9u) & 3u) == 1u)) &&
-            step > 1u)
-            step = 1u;
+            step > (machine->fast_timing ? 16u : 1u))
+            step = machine->fast_timing ? 16u : 1u;
 
         /* Stop exactly at request-mode DMA re-assertion boundaries. If a
          * caller's large slice crosses the retry deadline, bus arbitration
