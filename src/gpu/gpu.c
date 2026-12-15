@@ -400,6 +400,50 @@ static bool triangle_row_span(int64_t e0, int64_t e1, int64_t e2,
     return *k0 <= *k1;
 }
 
+
+/* Interpolation par division incrementale exacte : quotient et reste de W/area, mis a jour par addition d'un pas.
+ * Equivalent a clamp(trunc(W/area), 0, 255) (floor et trunc ne different que pour W/area dans ]-1,0[, ecrase a 0).
+ * Evite une division 64 bits par pixel et par canal (tres couteuse sur SH4). */
+typedef struct { int32_t q, r, dq, dr, d; } Stp;
+
+static int64_t gpu_floor_div(int64_t a, int64_t b)
+{
+    int64_t q = a / b;
+    if ((a % b) != 0 && a < 0) q--;
+    return q;
+}
+
+static void stp_init(Stp *s, int64_t w, int64_t dw, int64_t area)
+{
+    int64_t d = area, q, dq;
+    if (d < 0) { d = -d; w = -w; dw = -dw; }
+    q = gpu_floor_div(w, d);
+    dq = gpu_floor_div(dw, d);
+    s->q = (int32_t)q;  s->r = (int32_t)(w - q * d);
+    s->dq = (int32_t)dq; s->dr = (int32_t)(dw - dq * d);
+    s->d = (int32_t)d;
+}
+
+static inline void stp_next(Stp *s)
+{
+    s->q += s->dq;
+    s->r += s->dr;
+    if (s->r >= s->d) { s->r -= s->d; s->q++; }
+}
+
+static inline unsigned stp_val(const Stp *s)
+{
+    return s->q < 0 ? 0u : (s->q > 255 ? 255u : (unsigned)s->q);
+}
+
+static void stp_init_ch(Stp *s, unsigned c0, unsigned c1, unsigned c2,
+                        int64_t e0, int64_t e1, int64_t e2,
+                        int64_t sx0, int64_t sx1, int64_t sx2, int64_t area)
+{
+    stp_init(s, (int64_t)c0 * e1 + (int64_t)c1 * e2 + (int64_t)c2 * e0,
+             (int64_t)c0 * sx1 + (int64_t)c1 * sx2 + (int64_t)c2 * sx0, area);
+}
+
 static unsigned interpolate_color_channel(unsigned c0, unsigned c1,
                                                    unsigned c2, int64_t e0,
                                                    int64_t e1, int64_t e2,
@@ -476,24 +520,14 @@ static void execute_gouraud_triangle(PsxGpu *gpu)
                     triangle_edge_is_top_left(x2, y2, x0, y0, area > 0),
                     end_x - start_x, &kx0, &kx1)) { kx0 = 1; kx1 = 0; }
             e0 += step_x0 * kx0; e1 += step_x1 * kx0; e2 += step_x2 * kx0;
+            Stp s_r, s_g, s_b;
+            stp_init_ch(&s_r, color0 & 0xffu, color1 & 0xffu, color2 & 0xffu, e0, e1, e2, step_x0, step_x1, step_x2, area);
+            stp_init_ch(&s_g, (color0 >> 8u) & 0xffu, (color1 >> 8u) & 0xffu, (color2 >> 8u) & 0xffu, e0, e1, e2, step_x0, step_x1, step_x2, area);
+            stp_init_ch(&s_b, (color0 >> 16u) & 0xffu, (color1 >> 16u) & 0xffu, (color2 >> 16u) & 0xffu, e0, e1, e2, step_x0, step_x1, step_x2, area);
             for (int x = start_x + kx0; x <= start_x + kx1; ++x) {
-            const bool inside =
-                triangle_edge_inside(e0, x0, y0, x1, y1,
-                                     reverse, area > 0) &&
-                triangle_edge_inside(e1, x1, y1, x2, y2,
-                                     reverse, area > 0) &&
-                triangle_edge_inside(e2, x2, y2, x0, y0,
-                                     reverse, area > 0);
+            const bool inside = true;   /* la plage de la ligne garantit deja l'appartenance */
             if (inside) {
-                const unsigned red = interpolate_color_channel(
-                    color0 & 0xffu, color1 & 0xffu, color2 & 0xffu,
-                    e0, e1, e2, area);
-                const unsigned green = interpolate_color_channel(
-                    (color0 >> 8u) & 0xffu, (color1 >> 8u) & 0xffu,
-                    (color2 >> 8u) & 0xffu, e0, e1, e2, area);
-                const unsigned blue = interpolate_color_channel(
-                    (color0 >> 16u) & 0xffu, (color1 >> 16u) & 0xffu,
-                    (color2 >> 16u) & 0xffu, e0, e1, e2, area);
+                const unsigned red = stp_val(&s_r), green = stp_val(&s_g), blue = stp_val(&s_b);
                 const uint32_t color = red | (green << 8u) | (blue << 16u);
                 const uint16_t output = rgb24_to_rgb15_dithered(
                     color, (unsigned)x, (unsigned)y,
@@ -501,6 +535,7 @@ static void execute_gouraud_triangle(PsxGpu *gpu)
                 write_draw_pixel(gpu, (unsigned)x, (unsigned)y, output,
                                  (gpu->command & (1u << 25u)) != 0u);
             }
+            stp_next(&s_r); stp_next(&s_g); stp_next(&s_b);
             e0 += step_x0;
             e1 += step_x1;
             e2 += step_x2;
@@ -763,19 +798,20 @@ static void execute_textured_triangle(PsxGpu *gpu, bool modulate,
                     triangle_edge_is_top_left(x2, y2, x0, y0, area > 0),
                     end_x - start_x, &kx0, &kx1)) { kx0 = 1; kx1 = 0; }
             e0 += step_x0 * kx0; e1 += step_x1 * kx0; e2 += step_x2 * kx0;
+            Stp s_u, s_v, s_r, s_g, s_b;
+            const bool shade_ = modulate && gouraud;
+            stp_init_ch(&s_u, uv0 & 0xffu, uv1 & 0xffu, uv2 & 0xffu, e0, e1, e2, step_x0, step_x1, step_x2, area);
+            stp_init_ch(&s_v, (uv0 >> 8u) & 0xffu, (uv1 >> 8u) & 0xffu, (uv2 >> 8u) & 0xffu, e0, e1, e2, step_x0, step_x1, step_x2, area);
+            if (shade_) {
+                stp_init_ch(&s_r, gpu->command & 0xffu, color1 & 0xffu, color2 & 0xffu, e0, e1, e2, step_x0, step_x1, step_x2, area);
+                stp_init_ch(&s_g, (gpu->command >> 8u) & 0xffu, (color1 >> 8u) & 0xffu, (color2 >> 8u) & 0xffu, e0, e1, e2, step_x0, step_x1, step_x2, area);
+                stp_init_ch(&s_b, (gpu->command >> 16u) & 0xffu, (color1 >> 16u) & 0xffu, (color2 >> 16u) & 0xffu, e0, e1, e2, step_x0, step_x1, step_x2, area);
+            }
             for (int x = start_x + kx0; x <= start_x + kx1; ++x) {
-            const bool inside =
-                triangle_edge_inside(e0, x0, y0, x1, y1,
-                                     reverse, area > 0) &&
-                triangle_edge_inside(e1, x1, y1, x2, y2,
-                                     reverse, area > 0) &&
-                triangle_edge_inside(e2, x2, y2, x0, y0,
-                                     reverse, area > 0);
+            const bool inside = true;   /* la plage de la ligne garantit deja l'appartenance */
             if (inside) {
-                const unsigned u = interpolate_uv(uv0, uv1, uv2,
-                                                   e0, e1, e2, area, 0u);
-                const unsigned v = interpolate_uv(uv0, uv1, uv2,
-                                                   e0, e1, e2, area, 8u);
+                const unsigned u = stp_val(&s_u);
+                const unsigned v = stp_val(&s_v);
                 const unsigned window_u = apply_texture_window(
                     u, gpu->texture_window_mask_x,
                     gpu->texture_window_offset_x);
@@ -787,25 +823,9 @@ static void execute_textured_triangle(PsxGpu *gpu, bool modulate,
                 if (texel != 0u) {
                     uint16_t output = texel;
                     if (modulate) {
-                        const unsigned vertex_red = gouraud ?
-                            interpolate_color_channel(
-                                gpu->command & 0xffu, color1 & 0xffu,
-                                color2 & 0xffu, e0, e1, e2, area) :
-                            (gpu->command & 0xffu);
-                        const unsigned vertex_green = gouraud ?
-                            interpolate_color_channel(
-                                (gpu->command >> 8u) & 0xffu,
-                                (color1 >> 8u) & 0xffu,
-                                (color2 >> 8u) & 0xffu,
-                                e0, e1, e2, area) :
-                            ((gpu->command >> 8u) & 0xffu);
-                        const unsigned vertex_blue = gouraud ?
-                            interpolate_color_channel(
-                                (gpu->command >> 16u) & 0xffu,
-                                (color1 >> 16u) & 0xffu,
-                                (color2 >> 16u) & 0xffu,
-                                e0, e1, e2, area) :
-                            ((gpu->command >> 16u) & 0xffu);
+                        const unsigned vertex_red = gouraud ? stp_val(&s_r) : (gpu->command & 0xffu);
+                        const unsigned vertex_green = gouraud ? stp_val(&s_g) : ((gpu->command >> 8u) & 0xffu);
+                        const unsigned vertex_blue = gouraud ? stp_val(&s_b) : ((gpu->command >> 16u) & 0xffu);
                         const int dither = (gpu->draw_mode & (1u << 9u)) != 0u ?
                             gpu_dither_offset((unsigned)x, (unsigned)y) : 0;
                         const unsigned r = modulate_texture_channel(
@@ -823,6 +843,8 @@ static void execute_textured_triangle(PsxGpu *gpu, bool modulate,
                         (tpage >> 5u) & 3u);
                 }
             }
+                stp_next(&s_u); stp_next(&s_v);
+                if (shade_) { stp_next(&s_r); stp_next(&s_g); stp_next(&s_b); }
                 e0 += step_x0;
                 e1 += step_x1;
                 e2 += step_x2;
@@ -970,13 +992,7 @@ static void execute_flat_triangle(PsxGpu *gpu)
             for (int x = start_x + kx0; x <= start_x + kx1; ++x) {
             const bool reverse = area > 0;
             const bool positive_area = area > 0;
-            const bool inside =
-                triangle_edge_inside(e0, x0, y0, x1, y1,
-                                     reverse, positive_area) &&
-                triangle_edge_inside(e1, x1, y1, x2, y2,
-                                     reverse, positive_area) &&
-                triangle_edge_inside(e2, x2, y2, x0, y0,
-                                     reverse, positive_area);
+            const bool inside = true;   /* la plage de la ligne garantit deja l'appartenance */
             if (inside)
                 write_draw_pixel_mode(gpu, (unsigned)x, (unsigned)y,
                                       color, false,
@@ -1330,6 +1346,17 @@ static void execute_vram_copy(PsxGpu *gpu)
         const unsigned destination_row =
             (destination_y + row_index) % PSX_GPU_VRAM_HEIGHT;
 
+        if (!gpu->check_mask_bit && !gpu->force_mask_bit &&
+            source_x + width <= PSX_GPU_VRAM_WIDTH &&
+            destination_x + width <= PSX_GPU_VRAM_WIDTH) {
+            /* chemin rapide : copie de ligne sans masque ni repli */
+            memmove(&gpu->vram[destination_row * PSX_GPU_VRAM_WIDTH + destination_x],
+                    &gpu->vram[source_row * PSX_GPU_VRAM_WIDTH + source_x],
+                    (size_t)width * sizeof(uint16_t));
+            if (row_step != 0u) ++row_index;
+            else if (row_count + 1u < height) --row_index;
+            continue;
+        }
         for (unsigned column = 0u; column < width; ++column) {
             const unsigned source_column =
                 (source_x + column) % PSX_GPU_VRAM_WIDTH;
