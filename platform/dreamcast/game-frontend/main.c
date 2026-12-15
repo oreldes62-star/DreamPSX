@@ -230,8 +230,10 @@ int main(int argc, char **argv)
     stage_msg("4. audio");
     if (!psx_dreamcast_audio_stream_init(&audio_stream, &machine.audio_output))
         fail_screen(14, "init audio");
+    stage_msg("   pre-remplissage audio");
     size_t remaining = AUDIO_PREFILL_FRAMES;
     while (remaining) {
+        dbgio_printf("   reste %u\n", (unsigned)remaining);
         size_t frames = remaining > 441u ? 441u : remaining;
         if (!psx_machine_advance_system_cycles(&machine, (uint32_t)(frames * 768u)))
             fail_screen(15, "pre-remplissage audio");
