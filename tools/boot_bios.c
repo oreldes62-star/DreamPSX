@@ -39,6 +39,7 @@ int main(int argc, char **argv)
         if (getenv("TRACE") && (done / 338688u) % 100u == 0u) printf("t=%.2fs pc=%08x sr=%08x cause=%08x i_stat?\n", done / 33868800.0, m.cpu.pc, m.cop0_status, m.cop0_cause);
     }
 out:;
+    { FILE *rf = fopen("/tmp/ram.bin", "wb"); fwrite(ram, 1, PSX_RAM_SIZE, rf); fclose(rf); { uint32_t st = 0; psx_gpu_read_status(&m.gpu, &st); printf("GPUSTAT=%08x fill=%d copy=%d rect=%d tri=%d gtri=%d ttri=%d pend=%u pexp=%u tmode=%d cmd=%08x\n", st, m.gpu.gp0_fill_busy, m.gpu.gp0_copy_busy, m.gpu.gp0_rectangle_busy, m.gpu.gp0_triangle_busy, m.gpu.gp0_gouraud_triangle_busy, m.gpu.gp0_textured_triangle_busy, (unsigned)psx_gpu_gp0_pending(&m.gpu), (unsigned)m.gpu.parameter_expected, (int)m.gpu.transfer_mode, m.gpu.command); } printf("sp=%08x ra=%08x\n", m.cpu.gpr[29], m.cpu.gpr[31]); for (int c = 0; c < 7; c++) printf("dma%d chcr=%08x madr=%08x bcr=%08x\n", c, m.dma.channel[c].chcr, m.dma.channel[c].madr, m.dma.channel[c].bcr); }
     double dt = (double)(clock() - t0) / CLOCKS_PER_SEC;
     printf("%s : %.2f s PS1 en %.2f s reels (x%.2f temps reel), pc=%08x\n", fast ? "rapide" : "lent", done / 33868800.0, dt, done / 33868800.0 / dt, m.cpu.pc);
     PsxGpuDisplayModeInfo mi; unsigned W = 320, H = 240;
