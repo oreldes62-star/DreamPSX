@@ -150,7 +150,7 @@ static bool present_frame(void)
     if (!psx_gpu_scanout_rgb565(&machine.gpu, w, h, stage, tw)) return false;
     /* Temoin d'activite : barre en haut de l'ecran qui avance a chaque image emulee (visible meme si le GPU PS1 n'affiche rien). */
     {
-        static unsigned beat;
+        static unsigned beat = 640u;
         unsigned len = (beat++ / 4u) % w;
         for (unsigned y = 0; y < 3u && y < h; y++)
             for (unsigned x = 0; x < len; x++) stage[y * tw + x] = 0x07e0u;
@@ -237,19 +237,21 @@ int main(int argc, char **argv)
     stage_msg("4. audio");
     if (!psx_dreamcast_audio_stream_init(&audio_stream, &machine.audio_output))
         fail_screen(14, "init audio");
-    stage_msg("   pre-remplissage audio");
     size_t remaining = AUDIO_PREFILL_FRAMES;
     while (remaining) {
-        dbgio_printf("   reste %u\n", (unsigned)remaining);
         size_t frames = remaining > 441u ? 441u : remaining;
         if (!psx_machine_advance_system_cycles(&machine, (uint32_t)(frames * 768u)))
             fail_screen(15, "pre-remplissage audio");
         remaining -= frames;
     }
-    stage_msg("5. demarrage audio");
+    stage_msg("5. demarrage audio KOS (AICA)");
     if (!psx_kos_audio_backend_start(&audio_backend, &audio_stream)) fail_screen(16, "demarrage audio");
-    stage_msg("6. PowerVR");
+    stage_msg("   audio KOS ok");
+    stage_msg("6. PowerVR (ecran noir + barre verte attendue)");
+    thd_sleep(3000);
     if (!pvr_present_init()) fail_screen(9, "PowerVR / memoire texture");
+    /* premiere image avant toute emulation : prouve que le PowerVR fonctionne (barre verte demi-largeur) */
+    present_frame();
 
     for (;;) {
         poll_pad();
