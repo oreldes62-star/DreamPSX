@@ -604,6 +604,7 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
                 command_error(cdrom);
                 break;
             }
+            cdrom->mode = new_mode;
             if (((old_mode ^ new_mode) & 0x48u) != 0u)
                 reset_xa_audio(cdrom);
         }
@@ -1055,6 +1056,7 @@ bool psx_cdrom_write8(PsxCdrom *cdrom, uint32_t address, uint8_t value)
             cdrom->request = value;
             if ((value & 0x80u) == 0u && cdrom->data_index != 0u && cdrom->data_count != 0u) { /* BFRD=0 : le tampon de donnees entame est vide */
                 cdrom->data_count = 0u; cdrom->drive_status &= (uint8_t)~0x20u;
+            }
         } else if (cdrom->index == 1u) {
             {
                 const uint8_t cur = cd_irq_number(cdrom->interrupt_flags);
