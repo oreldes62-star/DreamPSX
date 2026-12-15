@@ -119,14 +119,14 @@ int main(void)
     /* Read interrupt flags and the response through their proper banks. */
     select_bank(&cdrom, 1u);
     assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, &value));
-    assert((value & 0x1fu) == 0x04u);
+    assert((value & 0x1fu) == 0x03u);
     select_bank(&cdrom, 0u);
     assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, &value));
     assert(value == 0u);
 
     /* Acknowledge INT3; the interrupt output must fall. */
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 1u));
-        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x07u));
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
     assert(!psx_cdrom_irq_output(&cdrom));
 
@@ -138,16 +138,16 @@ int main(void)
 
     /* Unknown commands report an error through INT5, not fabricated data. */
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 1u));
-        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x04u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x07u));
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 1u, 0xffu));
     assert(psx_cdrom_irq_output(&cdrom));
     select_bank(&cdrom, 1u);
     assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, &value));
-    assert((value & 0x1fu) == 0x10u);
+    assert((value & 0x1fu) == 0x05u);
     select_bank(&cdrom, 0u);
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 1u));
-        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x10u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
 
     /* Mount an in-memory ISO, ReadN LBA 0 (00:02:00), then drain its
@@ -428,7 +428,7 @@ int main(void)
     assert(psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso)));
     assert(!psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso) - 1u));
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 1u));
-        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x10u));
+        assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
         assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR, 0u));
     select_bank(&cdrom, 0u);
     assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
@@ -472,7 +472,13 @@ int main(void)
     assert(!cdrom.read_active);
     select_bank(&cdrom, 1u);
     assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, &value));
-    assert((value & 0x10u) != 0u); /* INT5 reports end-of-image error. */
+    assert((value & 7u) == 1u); /* INT1 (secteur) pas encore acquitte : il passe avant */
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, &value));
+    assert((value & 7u) == 3u); /* puis INT3 (reponse de la commande) */
+    assert(psx_cdrom_write8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, 0x1fu));
+    assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR + 3u, &value));
+    assert((value & 7u) == 5u);
 
     /* A raw MODE1/2352 CUE track now feeds the same ReadN FIFO. */
     {
@@ -1012,7 +1018,7 @@ int main(void)
         assert(psx_cdrom_init(&loc_cdrom));
         select_bank(&loc_cdrom, 1u);
         assert(psx_cdrom_write8(&loc_cdrom,
-                               PSX_CDROM_BASE_ADDR + 2u, 0x04u));
+                               PSX_CDROM_BASE_ADDR + 2u, 0x1fu));
         select_bank(&loc_cdrom, 0u);
         assert(psx_cdrom_mount_cue(&loc_cdrom, loc_cue,
                                    sizeof(loc_cue) - 1u,

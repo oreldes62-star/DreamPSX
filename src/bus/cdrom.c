@@ -62,6 +62,15 @@ static void command_complete(PsxCdrom *cdrom, uint8_t interrupt)
         cdrom->interrupt_flags |= (uint8_t)(1u << (interrupt - 1u));
 }
 
+/* En interne les interruptions sont un masque de bits (INT n -> bit n-1) ; le registre materiel, lui, contient le
+ * NUMERO de l'interruption en cours (INT3 se lit 3). On convertit aux bornes. */
+static uint8_t cd_irq_number(uint8_t mask)
+{
+    for (uint8_t n = 1u; n <= 5u; ++n)
+        if ((mask & (1u << (n - 1u))) != 0u) return n;
+    return 0u;
+}
+
 static bool bcd_valid(uint8_t value, unsigned maximum)
 {
     const unsigned high = (unsigned)(value >> 4u);
@@ -885,7 +894,7 @@ bool psx_cdrom_read_data32(PsxCdrom *cdrom, uint32_t *value)
 bool psx_cdrom_irq_output(const PsxCdrom *cdrom)
 {
     return cdrom && cdrom->initialized &&
-           (cdrom->interrupt_flags & cdrom->interrupt_enable & 0x1fu) != 0u;
+           (cd_irq_number(cdrom->interrupt_flags) & cdrom->interrupt_enable & 0x1fu) != 0u;
 }
 
 /* Registres du lecteur de CD, comme sur la console (0x1f801800..3, selon l'index du registre 0) :
@@ -929,7 +938,7 @@ bool psx_cdrom_read8(PsxCdrom *cdrom, uint32_t address, uint8_t *value)
         if ((cdrom->index & 1u) == 0u)
             *value = (uint8_t)(cdrom->interrupt_enable | 0xe0u);
         else
-            *value = (uint8_t)(cdrom->interrupt_flags | 0xe0u);
+            *value = (uint8_t)(cd_irq_number(cdrom->interrupt_flags) | 0xe0u);
         return true;
     default:
         return false;
@@ -968,7 +977,11 @@ bool psx_cdrom_write8(PsxCdrom *cdrom, uint32_t address, uint8_t value)
         if (cdrom->index == 0u) {
             cdrom->request = value;
         } else if (cdrom->index == 1u) {
-            cdrom->interrupt_flags &= (uint8_t)~(value & 0x1fu);
+            {
+                const uint8_t cur = cd_irq_number(cdrom->interrupt_flags);
+                if (cur != 0u && (value & cur) == cur)
+                    cdrom->interrupt_flags &= (uint8_t)~(1u << (cur - 1u));
+            }
             if ((value & 0x40u) != 0u) {
                 cdrom->parameter_head = 0u;
                 cdrom->parameter_count = 0u;
