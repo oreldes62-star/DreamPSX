@@ -146,6 +146,7 @@ typedef struct {
     PsxGpuDisplay display;
     uint32_t display_mode_generation;
     bool initialized;
+    struct PsxGpuHw *hw;   /* rendu materiel (NULL = rasterisation logicielle) */
 } PsxGpu;
 
 bool psx_gpu_init(PsxGpu *gpu, uint16_t *vram, size_t vram_pixels);

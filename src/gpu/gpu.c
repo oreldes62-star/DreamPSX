@@ -1,4 +1,5 @@
 #include "dreampsx/gpu.h"
+#include "dreampsx/gpu_hw.h"
 
 #include <string.h>
 
@@ -138,6 +139,7 @@ uint64_t psx_gpu_estimate_vram_copy_cycles_x100(unsigned encoded_width,
 static void execute_fill_rectangle(PsxGpu *gpu, uint32_t command,
                                     uint32_t xy, uint32_t wh)
 {
+    if (gpu->hw) psx_gpu_hw_fill(gpu, command, xy, wh);
     const unsigned x = (xy & 0x3ffu) & ~15u;
     const unsigned y = (xy >> 16u) & 0x1ffu;
     const unsigned width = ((wh & 0x3ffu) + 15u) & ~15u;
@@ -208,6 +210,7 @@ uint64_t psx_gpu_estimate_flat_rectangle_cycles_x100(
 static void execute_rectangle(PsxGpu *gpu, unsigned width,
                               unsigned height)
 {
+    if (gpu->hw) { psx_gpu_hw_rect(gpu, width, height); return; }
     const uint32_t xy = gpu->parameters[0];
     const int x = sign_extend_11(xy) + gpu->draw_offset_x;
     const int y = sign_extend_11(xy >> 16u) + gpu->draw_offset_y;
@@ -460,6 +463,7 @@ static unsigned interpolate_color_channel(unsigned c0, unsigned c1,
 
 static void execute_gouraud_triangle(PsxGpu *gpu)
 {
+    if (gpu->hw) { psx_gpu_hw_gouraud_tri(gpu); return; }
     const uint32_t color0 = gpu->command;
     const uint32_t xy0 = gpu->parameters[0];
     const uint32_t color1 = gpu->parameters[1];
@@ -721,6 +725,7 @@ static void write_line_pixel(PsxGpu *gpu, int x, int y, uint32_t color)
 static void execute_textured_triangle(PsxGpu *gpu, bool modulate,
                                       bool semi_transparent, bool gouraud)
 {
+    if (gpu->hw) { psx_gpu_hw_textured_tri(gpu, modulate, semi_transparent, gouraud); return; }
     const uint32_t xy0 = gpu->parameters[0];
     const uint32_t uv0 = gpu->parameters[1];
     const uint32_t xy1 = gpu->parameters[gouraud ? 3u : 2u];
@@ -860,6 +865,7 @@ static void execute_textured_rectangle(PsxGpu *gpu, unsigned width,
                                          unsigned height, bool modulate,
                                          bool semi_transparent)
 {
+    if (gpu->hw) { psx_gpu_hw_textured_rect(gpu, width, height, modulate, semi_transparent); return; }
     const uint32_t xy = gpu->parameters[0];
     const uint32_t uv = gpu->parameters[1];
     const unsigned clut = uv >> 16u;
@@ -932,6 +938,7 @@ static void execute_variable_textured_rectangle(PsxGpu *gpu, bool modulate,
 
 static void execute_flat_triangle(PsxGpu *gpu)
 {
+    if (gpu->hw) { psx_gpu_hw_flat_tri(gpu); return; }
     const uint32_t xy0 = gpu->parameters[0];
     const uint32_t xy1 = gpu->parameters[1];
     const uint32_t xy2 = gpu->parameters[2];
@@ -1285,6 +1292,7 @@ static void begin_image_transfer(PsxGpu *gpu, PsxGpuTransferMode mode)
     gpu->transfer_pixel_index = 0u;
     gpu->transfer_pixel_count =
         (size_t)gpu->transfer_width * gpu->transfer_height;
+    if (gpu->hw && mode == PSX_GPU_TRANSFER_CPU_TO_VRAM) psx_gpu_hw_vram_dirty(gpu, gpu->transfer_x, gpu->transfer_y, gpu->transfer_width, gpu->transfer_height);
     gpu->transfer_mode = mode;
 }
 
@@ -1326,6 +1334,7 @@ static void execute_vram_copy(PsxGpu *gpu)
                                             PSX_GPU_VRAM_HEIGHT);
     uint16_t row[PSX_GPU_VRAM_WIDTH];
     unsigned row_step = 1u;
+    if (gpu->hw) psx_gpu_hw_vram_dirty(gpu, destination_x, destination_y, width, height);
     unsigned row_index = 0u;
 
     /* Preserve source rows when the destination begins inside the source
@@ -1801,6 +1810,7 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
     case 0xe3u: /* Drawing area top-left. */
         gpu->draw_area_left = value & 0x3ffu;
         gpu->draw_area_top = (value >> 10u) & 0x1ffu;
+        if (gpu->hw) psx_gpu_hw_area_changed(gpu);
         break;
     case 0xe4u: /* Drawing area bottom-right. */
         gpu->draw_area_right = value & 0x3ffu;
@@ -2067,8 +2077,12 @@ bool psx_gpu_gp1_write(PsxGpu *gpu, uint32_t value)
         else gpu->status &= ~(1u << 23u);
         break;
     case 0x05u: /* GP1(05h): display VRAM start. */
-        gpu->display.start_x = value & 0x3feu;
-        gpu->display.start_y = (value >> 10u) & 0x1ffu;
+        {
+            const unsigned old_sx_ = gpu->display.start_x, old_sy_ = gpu->display.start_y;
+            gpu->display.start_x = value & 0x3feu;
+            gpu->display.start_y = (value >> 10u) & 0x1ffu;
+            if (gpu->hw) psx_gpu_hw_display_changed(gpu, old_sx_, old_sy_);
+        }
         break;
     case 0x06u: /* GP1(06h): horizontal display range. */
         gpu->display.horizontal_start = value & 0xfffu;

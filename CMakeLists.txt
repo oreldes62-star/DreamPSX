@@ -24,6 +24,7 @@ add_library(dreampsx_core STATIC
     src/cpu/cpu.c
     src/gte/gte.c
     src/gpu/gpu.c
+    src/gpu/gpu_hw.c
     src/media/iso9660.c
     src/media/disc_image.c
     src/media/xa_adpcm.c

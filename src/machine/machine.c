@@ -1,4 +1,5 @@
 #include "dreampsx/machine.h"
+#include "dreampsx/gpu_hw.h"
 #include "dreampsx/cop0_irq.h"
 #include "dreampsx/cop0.h"
 
@@ -602,6 +603,7 @@ bool psx_machine_video_advance_scanline(PsxMachine *machine,
         return false;
     machine->gpu_hblank_fired = false;
 
+    if (machine->gpu.hw) psx_gpu_hw_scanline(&machine->gpu, state->vblank);
     psx_irq_set_line(&machine->irq, 0u, state->vblank);
     psx_machine_refresh_interrupts(machine);
     return true;
