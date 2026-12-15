@@ -10,7 +10,7 @@
 #define PSX_CDROM_BASE_ADDR 0x1f801800u
 #define PSX_CDROM_FIFO_CAPACITY 16u
 #define PSX_CDROM_SECTOR_SIZE 2048u
-#define PSX_CDROM_MAX_SECTOR_SIZE PSX_DISC_SECTOR_FORM2_DATA_SIZE
+#define PSX_CDROM_MAX_SECTOR_SIZE 2340u
 #define PSX_CDROM_XA_PCM_QUEUE_FRAMES 8192u
 #define PSX_CDROM_XA_PCM_SEGMENTS 16u
 #define PSX_CDROM_SYSTEM_CLOCK_HZ 33868800u
@@ -60,6 +60,7 @@ typedef struct {
     uint32_t delayed_command_cycles;
     uint8_t delayed_command;
     bool delayed_command_active;
+    uint32_t int1_delay;
     bool int1_due; /* INT1 (secteur pret) en attente : elle ne doit arriver qu'apres l'acquittement de l'INT3 precedente */
     PsxDiscImage disc;
     PsxDiscXaSubheader xa_subheader;

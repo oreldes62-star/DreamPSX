@@ -302,6 +302,19 @@ static bool load_current_sector(PsxCdrom *cdrom)
             command_complete(cdrom, 1u);
             return true;
         }
+        if ((cdrom->mode & 0x20u) != 0u && !cdrom->cdda_play_active &&
+            (track_mode == PSX_DISC_MODE2_2352 || track_mode == PSX_DISC_MODE1_2352)) {
+            /* Mode 0x20 : le secteur entier (2340 octets, apres la synchro) : en-tete, sous-en-tete, donnees... */
+            uint8_t raw[2352u];
+            if (psx_disc_read_raw_sector(&cdrom->disc, offset, raw)) {
+                memcpy(cdrom->sector_data, raw + 12u, 2340u);
+                cdrom->data_count = 2340u;
+                cdrom->xa_subheader_valid = false;
+                cdrom->current_disc_lba = offset;
+                cdrom->current_disc_lba_valid = true;
+                goto sector_loaded;
+            }
+        }
         if (track_mode == PSX_DISC_MODE2_2352 &&
             psx_disc_read_sector_form2_ex(&cdrom->disc, offset,
                                           cdrom->sector_data,
@@ -325,6 +338,7 @@ static bool load_current_sector(PsxCdrom *cdrom)
                PSX_CDROM_SECTOR_SIZE);
         cdrom->data_count = PSX_CDROM_SECTOR_SIZE;
     }
+sector_loaded:
     cdrom->sector_info_valid = true;
     cdrom->data_index = 0u;
 
@@ -347,7 +361,7 @@ static bool load_current_sector(PsxCdrom *cdrom)
 
     cdrom->drive_status &= (uint8_t)~0x01u;
     cdrom->drive_status |= 0x22u;
-    if (cdrom->command_latency_cycles != 0u) { cdrom->int1_due = true; return true; }
+    if (cdrom->command_latency_cycles != 0u) { cdrom->int1_due = true; cdrom->int1_delay = 30000u; return true; }
     command_complete(cdrom, 1u);
     return true;
 }
@@ -519,8 +533,33 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
         command_complete(cdrom, 3u);
         break;
     }
+    case 0x13u: /* GetTN : premiere et derniere piste */
+        if (!cdrom->disc.mounted) { command_error(cdrom); break; }
+        (void)push_response(cdrom, cdrom->drive_status);
+        (void)push_response(cdrom, 0x01u);
+        (void)push_response(cdrom, (uint8_t)(((cdrom->disc.track_count / 10u) << 4u) | (cdrom->disc.track_count % 10u)));
+        command_complete(cdrom, 3u);
+        break;
+    case 0x14u: { /* GetTD : debut d'une piste (mm:ss) ; piste 0 = fin du disque */
+        uint8_t tr = cdrom->parameter_count ? cdrom->parameters[cdrom->parameter_head] : 0u;
+        size_t lba = 0u;
+        tr = (uint8_t)((tr >> 4u) * 10u + (tr & 15u));
+        if (!cdrom->disc.mounted || tr > cdrom->disc.track_count ||
+            (tr != 0u && !psx_disc_get_track_start_lba(&cdrom->disc, tr, &lba))) { command_error(cdrom); break; }
+        if (tr == 0u) {
+            size_t last = 0u;
+            (void)psx_disc_get_track_start_lba(&cdrom->disc, cdrom->disc.track_count, &last);
+            lba = last + 4500u;
+        }
+        lba += 150u;
+        { unsigned mm = (unsigned)(lba / 4500u), ss = (unsigned)((lba / 75u) % 60u);
+          (void)push_response(cdrom, cdrom->drive_status);
+          (void)push_response(cdrom, (uint8_t)(((mm / 10u) << 4u) | (mm % 10u)));
+          (void)push_response(cdrom, (uint8_t)(((ss / 10u) << 4u) | (ss % 10u))); }
+        command_complete(cdrom, 3u);
+        break; }
     case 0x0au: /* Init */
-        cdrom->drive_status = 0u;
+        cdrom->drive_status = cdrom->disc.mounted || cdrom->iso_data ? 0x02u : 0u;
         cdrom->request = 0u;
         cdrom->data_index = 0u;
         cdrom->data_count = 0u;
@@ -565,7 +604,6 @@ static void execute_command(PsxCdrom *cdrom, uint8_t command)
                 command_error(cdrom);
                 break;
             }
-            cdrom->mode = new_mode;
             if (((old_mode ^ new_mode) & 0x48u) != 0u)
                 reset_xa_audio(cdrom);
         }
@@ -847,8 +885,11 @@ void psx_cdrom_set_command_latency(PsxCdrom *cdrom, uint32_t cycles)
 
 void psx_cdrom_advance_cycles(PsxCdrom *cdrom, uint32_t cycles)
 {
+    if (cdrom && cdrom->int1_due && !cdrom->read_active) cdrom->int1_due = false;
     if (cdrom && cdrom->initialized && cdrom->int1_due && !cdrom->delayed_command_active &&
         cdrom->pending_command == 0u && (cdrom->interrupt_flags & 0x1fu) == 0u) {
+        if (cdrom->int1_delay > cycles) { cdrom->int1_delay -= cycles; return; }
+        cdrom->int1_delay = 0u;
         cdrom->int1_due = false;
         (void)push_response(cdrom, cdrom->drive_status);
         command_complete(cdrom, 1u);
@@ -1012,6 +1053,8 @@ bool psx_cdrom_write8(PsxCdrom *cdrom, uint32_t address, uint8_t value)
     case 3u:
         if (cdrom->index == 0u) {
             cdrom->request = value;
+            if ((value & 0x80u) == 0u && cdrom->data_index != 0u && cdrom->data_count != 0u) { /* BFRD=0 : le tampon de donnees entame est vide */
+                cdrom->data_count = 0u; cdrom->drive_status &= (uint8_t)~0x20u;
         } else if (cdrom->index == 1u) {
             {
                 const uint8_t cur = cd_irq_number(cdrom->interrupt_flags);

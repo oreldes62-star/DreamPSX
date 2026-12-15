@@ -89,6 +89,9 @@ bool psx_disc_get_track_mode(const PsxDiscImage *disc, size_t lba,
                              PsxDiscTrackMode *mode);
 bool psx_disc_get_track_start_lba(const PsxDiscImage *disc,
                                   uint8_t track_number, size_t *lba);
+/* Lit le secteur brut de 2352 octets (images 2352 uniquement), quel que soit le type de piste. */
+bool psx_disc_read_raw_sector(const PsxDiscImage *disc, size_t lba,
+                              uint8_t destination[2352u]);
 /* Reads one raw 2352-byte sector only when LBA belongs to an AUDIO track. */
 bool psx_disc_read_audio_sector(const PsxDiscImage *disc, size_t lba,
                                 uint8_t destination[2352u]);

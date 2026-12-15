@@ -46,6 +46,7 @@ out:;
         for (unsigned i = 0; i < 400000u; i++) { if (m.cpu.pc == 0xb0u && i % 997u == 0u) printf("B0 t1=%02x a0=%08x ra=%08x\n", m.cpu.gpr[9], m.cpu.gpr[4], m.cpu.gpr[31]); cnt[(m.cpu.pc >> 2) & 0xfffffu]++; if (!psx_machine_step(&m)) break; }
         for (int k = 0; k < 8; k++) { unsigned b = 0, bi = 0; for (unsigned j = 0; j < (1u << 20); j++) if (cnt[j] > b) { b = cnt[j]; bi = j; } if (!b) break; printf("pc %08x x%u\n", bi * 4, b); cnt[bi] = 0; }
         printf("sp=%08x\n", m.cpu.gpr[29]);
+        if (getenv("SAMPLE")) { for (int k = 0; k < 40; k++) { for (unsigned i = 0; i < 300000u; i++) if (!psx_machine_step(&m)) break; printf("S pc=%08x ra=%08x\n", m.cpu.pc, m.cpu.gpr[31]); } }
     }
     double dt = (double)(clock() - t0) / CLOCKS_PER_SEC;
     printf("%s : %.2f s PS1 en %.2f s reels (x%.2f temps reel), pc=%08x\n", fast ? "rapide" : "lent", done / 33868800.0, dt, done / 33868800.0 / dt, m.cpu.pc);
