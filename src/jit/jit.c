@@ -49,7 +49,7 @@ typedef uint32_t (*JitFn)(uint32_t *, uint8_t *, JitCtx *);
 #ifndef JIT_BATCH_CYCLES
 #define JIT_BATCH_CYCLES PSX_FAST_BATCH_CYCLES
 #endif
-#define TBL_SIZE 2048u
+#define TBL_SIZE 16384u
 #define MAP_SIZE (PSX_RAM_SIZE >> 8)
 
 typedef struct { uint32_t pc; JitFn fn; uint16_t cycles; uint8_t ninsn; uint8_t state; uint8_t ldreg, ldslot; uint8_t entld; } Entry;   /* state 1 = bloc, 2 = aucun */
