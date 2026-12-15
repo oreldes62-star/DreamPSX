@@ -24,6 +24,21 @@ static size_t bin_size;
 static char cue_text[4096];
 static size_t cue_size;
 
+/* Diagnostic : messages d'etape a l'ecran (framebuffer) avant l'initialisation du PowerVR. */
+static bool g_pvr_on;
+
+static void stage_msg(const char *m)
+{
+    dbgio_printf("%s\n", m);
+}
+
+static void fail_screen(int code, const char *m)
+{
+    if (g_pvr_on) { pvr_shutdown(); vid_set_mode(DM_640x480, PM_RGB565); dbgio_dev_select("fb"); g_pvr_on = false; }
+    dbgio_printf("\nERREUR %d : %s\n", code, m);
+    for (;;) thd_sleep(1000);
+}
+
 static bool read_at(void *context, size_t offset, void *dst, size_t length)
 {
     file_t f = *(file_t *)context;
@@ -110,6 +125,7 @@ static pvr_ptr_t pvr_tex;
 static bool pvr_present_init(void)
 {
     pvr_init_defaults();
+    g_pvr_on = true;
     pvr_set_bg_color(0.0f, 0.0f, 0.0f);
     pvr_tex = pvr_mem_malloc(PVR_TEX_W * PVR_TEX_H * 2u);
     return pvr_tex != NULL;
@@ -184,43 +200,52 @@ static void poll_pad(void)
 int main(int argc, char **argv)
 {
     (void)argc; (void)argv;
-    if (!pvr_present_init()) return 9;
+    vid_set_mode(DM_640x480, PM_RGB565);
+    dbgio_dev_select("fb");
+    stage_msg("DreamPSX : demarrage");
 
-    if (!load_bios()) return 10;
+    stage_msg("1. lecture /cd/PSXBIOS.BIN");
+    if (!load_bios()) fail_screen(10, "PSXBIOS.BIN introuvable ou taille != 512 Ko");
+    stage_msg("2. init machine");
     if (!psx_machine_init(&machine, ram, sizeof(ram), bios, sizeof(bios),
                           vram, PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT))
-        return 11;
+        fail_screen(11, "psx_machine_init");
     psx_machine_reset(&machine);
     /* Latences materielles realistes, indispensables aux vrais BIOS/jeux (voir tools/boot_bios) */
     psx_cdrom_set_command_latency(&machine.cdrom, 50000u);
     psx_sio0_set_ack_delay(&machine.sio, 300u);
 
-    if (!open_disc()) return 12;
-    if (!psx_cdrom_mount_disc(&machine.cdrom, &disc)) return 13;
+    stage_msg("3. ouverture GAME.CUE / BIN");
+    if (!open_disc()) fail_screen(12, "GAME.CUE ou fichier BIN introuvable / invalide");
+    if (!psx_cdrom_mount_disc(&machine.cdrom, &disc)) fail_screen(13, "montage du disque");
     psx_irq_set_line(&machine.irq, 2u, psx_cdrom_irq_output(&machine.cdrom));
     psx_machine_refresh_interrupts(&machine);
 
+    stage_msg("4. audio");
     if (!psx_dreamcast_audio_stream_init(&audio_stream, &machine.audio_output))
-        return 14;
+        fail_screen(14, "init audio");
     size_t remaining = AUDIO_PREFILL_FRAMES;
     while (remaining) {
         size_t frames = remaining > 441u ? 441u : remaining;
         if (!psx_machine_advance_system_cycles(&machine, (uint32_t)(frames * 768u)))
-            return 15;
+            fail_screen(15, "pre-remplissage audio");
         remaining -= frames;
     }
-    if (!psx_kos_audio_backend_start(&audio_backend, &audio_stream)) return 16;
+    stage_msg("5. demarrage audio");
+    if (!psx_kos_audio_backend_start(&audio_backend, &audio_stream)) fail_screen(16, "demarrage audio");
+    stage_msg("6. PowerVR");
+    if (!pvr_present_init()) fail_screen(9, "PowerVR / memoire texture");
 
     for (;;) {
         poll_pad();
         /* mode rapide : instructions simples en ligne, cas rares via le coeur precis */
         if (!psx_fast_run(&machine, (uint32_t)TICK_CYCLES)) {
             psx_kos_audio_backend_stop(&audio_backend);
-            return 17;
+            fail_screen(17, "emulation CPU");
         }
         if (!present_frame() || !psx_kos_audio_backend_poll(&audio_backend)) {
             psx_kos_audio_backend_stop(&audio_backend);
-            return 18;
+            fail_screen(18, "affichage / audio");
         }
         thd_sleep(10);
     }

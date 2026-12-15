@@ -64,15 +64,17 @@ static void fast_load_state(Fast *f)
 }
 
 /* Une instruction (ou une prise d'interruption) par le coeur precis. */
-static bool fast_slow_step(Fast *f)
+static bool fast_slow_step_ex(Fast *f, bool sync_before)
 {
-    if (!fast_flush_cycles(f)) return false;
+    if (sync_before && !fast_flush_cycles(f)) return false;
     fast_store_state(f);
     if (!psx_machine_step(f->m)) return false;
     fast_load_state(f);
     f->insns++;
     return true;
 }
+
+static bool fast_slow_step(Fast *f) { return fast_slow_step_ex(f, true); }
 
 /* Le coeur precis garde des etats de timing (ecritures en file, lecture en cours, HI/LO occupe) que le mode rapide
  * ignore : on les laisse se vider avant d'entrer. */
@@ -134,6 +136,7 @@ bool psx_fast_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, 
     const uint64_t target = m->elapsed_system_cycles + cycles;
     uint32_t since_flush = 0u;
     const bool bounded = max_instructions != 0xffffffffu;
+    uint32_t cur_op = 0xffu;               /* code operation de l'instruction courante (pour decider de la synchronisation) */
 
     while (m->elapsed_system_cycles + f->pending_cycles < target && (!bounded || f->insns < max_instructions)) {
         /* --- frontiere de lot : avancer les peripheriques, puis prendre une interruption eventuelle --- */
@@ -157,8 +160,10 @@ bool psx_fast_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, 
 
         /* --- recuperation de l'instruction --- */
         const uint8_t *ip;
+        cur_op = 0xffu;
         if (f->pc & 3u || !(ip = fast_ptr(f, f->pc, false))) goto slow;
         const uint32_t ins = ld32(ip);
+        cur_op = ins >> 26;
         const uint32_t op = ins >> 26, rs = (ins >> 21) & 31u, rt = (ins >> 16) & 31u, rd = (ins >> 11) & 31u;
         const uint32_t sh = (ins >> 6) & 31u, fn = ins & 63u;
         const uint32_t a = gpr[rs], b = gpr[rt];
@@ -279,7 +284,34 @@ bool psx_fast_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, 
             else { static const uint32_t keep[4] = { 0u, 0x000000ffu, 0x0000ffffu, 0x00ffffffu };
                 v = (w & keep[n]) | (b << (8u * n)); }
             st32(p, v); break; }
-        default: goto slow;                                       /* COP0, COP2, LWC2/SWC2, reserve */
+        /* --- GTE (COP2) : transferts, commandes, LWC2/SWC2. Meme modele de latence que le coeur precis. --- */
+        case 0x12: case 0x32: case 0x3a: {
+            PsxGte *g = &m->gte;
+            if (!(m->cop0_status & 0x40000000u)) goto slow;                     /* coprocesseur inutilisable -> exception */
+            if (g->busy_cycles) { cost += g->busy_cycles; psx_gte_advance_cycles(g, g->busy_cycles); }  /* blocage tant que le GTE travaille */
+            if (op == 0x12u) {
+                uint32_t v;
+                if (rs & 0x10u) { if (!psx_gte_issue(g, ins)) goto slow; }
+                else if (ins & 0x7ffu) goto slow;
+                else switch (rs) {
+                case 0: if (!psx_gte_read_data(g, (uint8_t)rd, &v)) goto slow; new_ld_reg = rt; new_ld_val = v; break;      /* MFC2 */
+                case 2: if (!psx_gte_read_control(g, (uint8_t)rd, &v)) goto slow; new_ld_reg = rt; new_ld_val = v; break;   /* CFC2 */
+                case 4: if (!psx_gte_write_data(g, (uint8_t)rd, b)) goto slow; break;                                        /* MTC2 */
+                case 6: if (!psx_gte_write_control(g, (uint8_t)rd, b)) goto slow; break;                                     /* CTC2 */
+                default: goto slow;
+                }
+            } else if (op == 0x32u) {                                                                                       /* LWC2 */
+                uint32_t ad = a + SIMM16(ins); if (ad & 3u) goto slow;
+                const uint8_t *p = fast_ptr(f, ad, false); if (!p) goto slow;
+                if (!psx_gte_write_data(g, (uint8_t)rt, ld32(p))) goto slow;
+            } else {                                                                                                         /* SWC2 */
+                uint32_t ad = a + SIMM16(ins), v; if (ad & 3u) goto slow;
+                uint8_t *p = fast_ptr(f, ad, true); if (!p) goto slow;
+                if (!psx_gte_read_data(g, (uint8_t)rt, &v)) goto slow;
+                st32(p, v);
+            }
+            break; }
+        default: goto slow;                                       /* COP0, reserve */
         }
 
         /* --- fin d'instruction : un chargement precedent devient visible, sauf s'il a ete ecrase --- */
@@ -290,12 +322,14 @@ bool psx_fast_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, 
         if (is_branch) f->bpc = f->pc;
         f->pc = f->npc; f->npc = nnpc; f->in_delay = is_branch;
         f->pending_cycles += cost; since_flush += cost;
+        if (m->gte.busy_cycles) psx_gte_advance_cycles(&m->gte, cost);
         f->insns++;
         continue;
 
 slow:
-        if (!fast_slow_step(f)) return false;
-        since_flush = PSX_FAST_BATCH_CYCLES;       /* le coeur precis a pu changer SR, masques d'IRQ... : on re-synchronise */
+        /* COP0 (MFC0/MTC0/RFE...) ne touche aucun peripherique : pas besoin de les faire avancer avant. */
+        if (!fast_slow_step_ex(f, cur_op != 0x10u)) return false;
+        since_flush += 4u;                         /* les interruptions sont reverifiees a la prochaine frontiere de lot (<= 64 cycles) */
     }
 
     if (!fast_flush_cycles(f)) return false;

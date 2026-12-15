@@ -159,7 +159,21 @@ bool psx_timers_advance_clock(PsxTimers *timers, unsigned index,
         !timer_sync_allows_ticks(timer))
         return true;
 
-    while (ticks-- != 0u) {
+    while (ticks != 0u) {
+        /* Saut en bloc : tant qu'on n'atteint ni la cible ni le debordement, les ticks ne font qu'incrementer le compteur. */
+        {
+            uint32_t to_target = (uint32_t)(uint16_t)(timer->target - timer->counter);
+            uint32_t to_wrap = 0x10000u - (uint32_t)timer->counter;
+            uint32_t quiet = to_target == 0u ? to_wrap : (to_target < to_wrap ? to_target : to_wrap);
+            quiet -= 1u;                              /* le tick qui provoque l'evenement est traite normalement */
+            if (quiet > ticks) quiet = ticks;
+            if (quiet != 0u) {
+                timer->counter = (uint16_t)(timer->counter + quiet);
+                ticks -= quiet;
+                if (ticks == 0u) break;
+            }
+        }
+        ticks--;
         const uint16_t previous = timer->counter;
         timer->counter = (uint16_t)(previous + 1u);
         bool target = false;
