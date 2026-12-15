@@ -261,6 +261,62 @@ static void poll_pad(void)
     psx_sio0_set_buttons(&machine.sio, b);
 }
 
+
+/* Micro-mesures sur la vraie machine (ou Flycast) : donnent le cout de chaque brique. */
+static void run_bench(uint32_t *tiny)
+{
+    char b[96];
+    uint64_t t;
+    static volatile uint32_t sink;
+    static uint32_t mb[1u << 19];
+    uint32_t x = 1u;
+    unsigned i;
+
+    stage_msg("-- mesures (patiente ~20 s) --");
+    t = timer_ms_gettime64();
+    for (i = 0; i < 20000000u; i++) x = x * 3u + i;
+    sink = x;
+    snprintf(b, sizeof b, "A boucle 20M ops : %u ms", (unsigned)(timer_ms_gettime64() - t)); stage_msg(b);
+
+    t = timer_ms_gettime64();
+    for (i = 0; i < 4000000u; i++) mb[(i * 37u) & ((1u << 19) - 1u)] = i;
+    snprintf(b, sizeof b, "B 4M ecritures 2 Mo : %u ms", (unsigned)(timer_ms_gettime64() - t)); stage_msg(b);
+
+    ((uint16_t *)tiny)[0] = 0x000bu; ((uint16_t *)tiny)[1] = 0x0009u;   /* rts ; nop */
+    dcache_flush_range((uintptr_t)tiny, 16); icache_flush_range((uintptr_t)tiny, 16);
+    {
+        void (*volatile fn)(void) = (void (*)(void))tiny;
+        t = timer_ms_gettime64();
+        for (i = 0; i < 1000000u; i++) fn();
+        snprintf(b, sizeof b, "C 1M appels bloc vide : %u ms", (unsigned)(timer_ms_gettime64() - t)); stage_msg(b);
+    }
+
+    t = timer_ms_gettime64();
+    for (i = 0; i < 20000u; i++) sink += (uint32_t)timer_us_gettime64();
+    snprintf(b, sizeof b, "D 20k lectures timer : %u ms", (unsigned)(timer_ms_gettime64() - t)); stage_msg(b);
+
+    t = timer_ms_gettime64();
+    for (i = 0; i < 20000u; i++) psx_machine_advance_system_cycles(&machine, 128u);
+    snprintf(b, sizeof b, "E 20k mises a jour periph (128 cyc) : %u ms", (unsigned)(timer_ms_gettime64() - t)); stage_msg(b);
+
+    t = timer_ms_gettime64();
+    for (i = 0; i < 20000u; i++) psx_machine_step(&machine);
+    snprintf(b, sizeof b, "F 20k pas coeur precis : %u ms", (unsigned)(timer_ms_gettime64() - t)); stage_msg(b);
+
+    t = timer_ms_gettime64();
+    psx_fast_run(&machine, 676376u);
+    snprintf(b, sizeof b, "G interpreteur rapide 20 ms PS1 : %u ms", (unsigned)(timer_ms_gettime64() - t)); stage_msg(b);
+
+    t = timer_ms_gettime64();
+    psx_jit_run(&machine, 676376u);
+    snprintf(b, sizeof b, "H dynarec 20 ms PS1 : %u ms", (unsigned)(timer_ms_gettime64() - t)); stage_msg(b);
+    t = timer_ms_gettime64();
+    psx_jit_run(&machine, 676376u);
+    snprintf(b, sizeof b, "I dynarec 20 ms PS1 (2e) : %u ms", (unsigned)(timer_ms_gettime64() - t)); stage_msg(b);
+    stage_msg("-- fin des mesures --");
+    thd_sleep(15000);
+}
+
 int main(int argc, char **argv)
 {
     (void)argc; (void)argv;
@@ -299,6 +355,7 @@ int main(int argc, char **argv)
     {
         static uint32_t jit_buf[(1024 * 1024) / 4];
         stage_msg(psx_jit_init(&machine, jit_buf, sizeof(jit_buf)) ? "   JIT SH4 actif" : "   JIT indisponible");
+        run_bench(jit_buf + (sizeof(jit_buf) / 4) - 8);
     }
     stage_msg("5. demarrage audio KOS (AICA)");
     if (!psx_kos_audio_backend_start(&audio_backend, &audio_stream)) fail_screen(16, "demarrage audio");

@@ -16,7 +16,7 @@ void psx_jit_get_stats(PsxJitStats *o) { if (o) memset(o, 0, sizeof *o); }
 #ifdef DREAMPSX_KOS
 #include <arch/cache.h>
 #include <arch/timer.h>
-#define JNOW() ((uint32_t)timer_us_gettime64())
+#define JNOW() 0u
 #else
 #define JNOW() 0u
 #endif
