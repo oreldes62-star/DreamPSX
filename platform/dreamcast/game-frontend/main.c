@@ -9,7 +9,7 @@
 #include "dreampsx/dreamcast_audio_stream.h"
 #include "dreampsx/kos_audio_backend.h"
 #include "dreampsx/machine.h"
-static char g_prof2[64] = "", g_prof3[64] = "";
+static char g_prof2[64] = "", g_prof3[64] = "", g_prof4[80] = "";
 
 #define TICK_CYCLES 338688u
 #define AUDIO_PREFILL_FRAMES PSX_AUDIO_BUFFER_CAPACITY_FRAMES
@@ -172,6 +172,7 @@ static bool present_frame(void)
         bfont_draw_str(vram_s + 8u * 640u + 8u, 640u, 1, txt);
         bfont_draw_str(vram_s + 8u * 640u + 8u + 30u * 640u, 640u, 1, g_prof2);
         bfont_draw_str(vram_s + 8u * 640u + 8u + 60u * 640u, 640u, 1, g_prof3);
+        bfont_draw_str(vram_s + 8u * 640u + 8u + 90u * 640u, 640u, 1, g_prof4);
     }
     vid_waitvbl();
     return true;
@@ -309,7 +310,7 @@ int main(int argc, char **argv)
     present_frame();
 
     uint64_t pc_cpu = 0, pc_vid = 0, pc_aud = 0, pc_t0 = timer_us_gettime64();
-    unsigned pc_n = 0;
+    unsigned pc_n = 0, pc_tick = 0;
     PsxJitStats st0; psx_jit_get_stats(&st0);
     for (;;) {
         poll_pad();
@@ -320,7 +321,7 @@ int main(int argc, char **argv)
             fail_screen(17, "emulation CPU");
         }
         uint64_t tb = timer_us_gettime64();
-        if (!present_frame()) {
+        if ((++pc_tick & 3u) == 0u && !present_frame()) {
             psx_kos_audio_backend_stop(&audio_backend);
             fail_screen(18, "affichage");
         }
@@ -336,10 +337,11 @@ int main(int argc, char **argv)
             PsxJitStats st; psx_jit_get_stats(&st);
             snprintf(g_prof2, sizeof g_prof2, "cpu %u%% vid %u%% aud %u%%",
                      (unsigned)(pc_cpu * 100u / tot), (unsigned)(pc_vid * 100u / tot), (unsigned)(pc_aud * 100u / tot));
-            snprintf(g_prof3, sizeof g_prof3, "ins/blocs %uk lents %uk bloc-runs %uk",
-                     (st.insns_in_blocks - st0.insns_in_blocks) / 1000u,
-                     (st.fallback_steps - st0.fallback_steps) / 1000u,
-                     (st.block_runs - st0.block_runs) / 1000u);
+            snprintf(g_prof3, sizeof g_prof3, "ins %uk lents %uk runs %uk", (st.insns_in_blocks - st0.insns_in_blocks) / 1000u,
+                     (st.fallback_steps - st0.fallback_steps) / 1000u, (st.block_runs - st0.block_runs) / 1000u);
+            snprintf(g_prof4, sizeof g_prof4, "per %ums pas %ums comp %ums bl+%u fl+%u",
+                     (st.us_adv - st0.us_adv) / 1000u, (st.us_step - st0.us_step) / 1000u, (st.us_compile - st0.us_compile) / 1000u,
+                     st.blocks_compiled - st0.blocks_compiled, st.flushes - st0.flushes);
             st0 = st; pc_cpu = pc_vid = pc_aud = 0; pc_n = 0; pc_t0 = td;
         }
         thd_sleep(10);

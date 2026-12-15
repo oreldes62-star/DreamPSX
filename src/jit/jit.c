@@ -15,6 +15,10 @@ void psx_jit_get_stats(PsxJitStats *o) { if (o) memset(o, 0, sizeof *o); }
 
 #ifdef DREAMPSX_KOS
 #include <arch/cache.h>
+#include <arch/timer.h>
+#define JNOW() ((uint32_t)timer_us_gettime64())
+#else
+#define JNOW() 0u
 #endif
 
 /* ============================================================================================================
@@ -651,7 +655,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
     bool force_step = false;
     if (instructions_done) *instructions_done = 0u;
 
-#define FLUSH() do { uint32_t c_ = pending; pending = 0u; if (c_ && !psx_machine_advance_system_cycles(m, c_)) return false; } while (0)
+#define FLUSH() do { uint32_t c_ = pending; pending = 0u; if (c_) { const uint32_t t_ = JNOW(); if (!psx_machine_advance_system_cycles(m, c_)) return false; J.st.us_adv += JNOW() - t_; } } while (0)
 
     while (m->elapsed_system_cycles + pending < target && (!bounded || insns < max_instructions)) {
         if (m->memory.code_dirty) flush_cache();
@@ -669,9 +673,11 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
         if (!jit_is_clean(m)) {
             /* transaction memoire / DMA en cours : pas precis, mais le temps est regroupe quand c'est possible */
             if (m->dma.chopping_in_progress) { FLUSH(); if (!psx_machine_step(m)) return false; insns++; continue; }
+            const uint32_t t1_ = JNOW();
             m->defer_advance = true;
             const bool ok_ = psx_machine_step(m);
             m->defer_advance = false;
+            J.st.us_step += JNOW() - t1_;
             { const uint32_t d_ = m->deferred_cycles; m->deferred_cycles = 0u; pending += d_; since_flush += d_ ? d_ : 1u; }
             if (!ok_) return false;
             insns++;
@@ -691,8 +697,10 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
                 if (J.cap_hw - J.used_hw < 600u) { flush_cache(); ent = &J.tbl[((pc >> 2) ^ (entry_ld << 6)) & (TBL_SIZE - 1u)]; }
                 ent->pc = pc;
                 ent->entld = (uint8_t)entry_ld;
+                const uint32_t t3_ = JNOW();
                 if (compile(m, pc, ent, entry_ld)) { ent->state = 1u; J.st.blocks_compiled++; }
                 else ent->state = 2u;
+                J.st.us_compile += JNOW() - t3_;
             }
             if (ent->state != 1u) step_only = true;
         }
@@ -703,12 +711,14 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
               J_hist[k]++; if (c->load_delay_pending) J_hist[128]++; if (c->delay_slot_pending) J_hist[129]++; if (force_step) J_hist[130]++; if (ent->state == 2u) J_hist[131]++; } }
 #endif
             uint32_t d = 0u;
+            const uint32_t t2_ = JNOW();
             m->defer_advance = true;
 #ifdef JIT_DEBUG_DUMP
             { extern int printf(const char *, ...); printf("STEP pc=%08x ld=%u reg=%u val=%08x\n", pc, c->load_delay_pending, c->load_delay_register, c->load_delay_value); }
 #endif
             const bool ok2_ = psx_fast_run_ex(m, 0x7fffffffu, 1u, &d);
             m->defer_advance = false;
+            J.st.us_step += JNOW() - t2_;
             { const uint32_t d_ = m->deferred_cycles; m->deferred_cycles = 0u; pending += d_; since_flush += d_; }
             if (!ok2_) return false;
 #ifdef JIT_DEBUG_DUMP
