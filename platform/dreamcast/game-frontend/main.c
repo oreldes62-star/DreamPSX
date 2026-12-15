@@ -1,6 +1,9 @@
 #include "dreampsx/fast_cpu.h"
 #include "dreampsx/jit.h"
 #include <kos.h>
+#ifdef DREAMPSX_HWGPU
+#include "hw_pvr.h"
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -131,7 +134,27 @@ static uint16_t stage[PVR_TEX_W * PVR_TEX_H] __attribute__((aligned(32)));
 static pvr_ptr_t pvr_tex;
 #endif
 
-#ifndef DREAMPSX_PVR
+#if defined(DREAMPSX_HWGPU)
+/* Rendu 3D par le PowerVR (voir hw_pvr.c). */
+static bool pvr_present_init(void)
+{
+    g_pvr_on = true;
+    return hwpvr_init(&machine);
+}
+
+static bool present_frame(void)
+{
+    static uint64_t t0; static unsigned n; static char txt[40] = "vitesse: ...";
+    if (!t0) t0 = timer_ms_gettime64();
+    if (++n >= 20u) {
+        const uint64_t t1 = timer_ms_gettime64();
+        const unsigned ms = (unsigned)(t1 - t0);
+        snprintf(txt, sizeof txt, "vitesse: %u%% (%u ms/200ms)", ms ? 20000u / ms : 0u, ms);
+        t0 = t1; n = 0;
+    }
+    return hwpvr_present(&machine, txt, g_prof2, g_prof3, g_prof4);
+}
+#elif !defined(DREAMPSX_PVR)
 /* Sortie video LOGICIELLE (mode par defaut) : framebuffer KOS 640x480 RGB565, mise a l'echelle au plus proche voisin.
  * C'est le chemin deja valide dans Flycast par les autres programmes de test. Le chemin PowerVR reste disponible
  * avec -DDREAMPSX_PVR, en attendant sa validation sur Dreamcast. */

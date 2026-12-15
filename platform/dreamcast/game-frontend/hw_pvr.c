@@ -1,0 +1,260 @@
+/*
+ * Sortie video PowerVR : les triangles captures par le GPU PS1 (src/gpu/gpu_hw.c) sont dessines par le PowerVR.
+ * - Ordre de dessin : Z croissant avec l'indice du triangle (z = 0.001 + i*1e-5, comparaison GREATER).
+ * - Triangles opaques -> liste OP ; textures avec texels transparents -> liste PT ; semi-transparents -> liste TR.
+ * - Textures PS1 decodees depuis la VRAM logicielle en 256x256 ARGB1555, gardees dans un cache (versions suivies).
+ * - Si aucune liste n'est disponible : l'image de la VRAM logicielle est affichee comme texture plein ecran.
+ */
+#include <kos.h>
+#include <dc/pvr.h>
+#include <string.h>
+#include <stdio.h>
+#include "hw_pvr.h"
+#include "dreampsx/gpu_hw.h"
+
+#define TEX_SLOTS 16u
+#define FB_TEX_W 1024u
+#define FB_TEX_H 512u
+
+typedef struct {
+    bool used;
+    PsxHwTexKey key;
+    uint32_t version;
+    uint32_t frame;      /* derniere image ou ce slot a servi */
+    bool alpha;
+    pvr_ptr_t mem;
+} TexSlot;
+
+static PsxGpuHw g_hw;
+static TexSlot g_slot[TEX_SLOTS];
+static unsigned g_nslots;
+static uint32_t g_frame;
+static uint16_t g_decode[256u * 256u] __attribute__((aligned(32)));
+static uint16_t g_fb_stage[FB_TEX_W * FB_TEX_H] __attribute__((aligned(32)));
+static pvr_ptr_t g_fb_tex, g_txt_tex;
+static uint16_t g_txt_buf[512u * 128u] __attribute__((aligned(32)));
+static char g_txt_prev[4][80];
+static bool g_txt_ready;
+
+static bool key_eq(const PsxHwTexKey *a, const PsxHwTexKey *b)
+{
+    return a->page_x == b->page_x && a->page_y == b->page_y && a->clut == b->clut && a->depth == b->depth &&
+           a->win_mask_x == b->win_mask_x && a->win_mask_y == b->win_mask_y &&
+           a->win_off_x == b->win_off_x && a->win_off_y == b->win_off_y;
+}
+
+bool hwpvr_init(PsxMachine *m)
+{
+    pvr_init_params_t p;
+    memset(&p, 0, sizeof p);
+    p.opb_sizes[PVR_LIST_OP_POLY] = PVR_BINSIZE_16;
+    p.opb_sizes[PVR_LIST_OP_MOD] = PVR_BINSIZE_0;
+    p.opb_sizes[PVR_LIST_TR_POLY] = PVR_BINSIZE_16;
+    p.opb_sizes[PVR_LIST_TR_MOD] = PVR_BINSIZE_0;
+    p.opb_sizes[PVR_LIST_PT_POLY] = PVR_BINSIZE_16;
+    p.vertex_buf_size = 640 * 1024;
+    p.dma_enabled = 0;
+    p.fsaa_enabled = 0;
+    p.autosort_disabled = 1;
+    if (pvr_init(&p) != 0) return false;
+    pvr_set_bg_color(0.0f, 0.0f, 0.0f);
+    g_fb_tex = pvr_mem_malloc(FB_TEX_W * FB_TEX_H * 2u);
+    g_txt_tex = pvr_mem_malloc(512u * 128u * 2u);
+    if (!g_fb_tex || !g_txt_tex) return false;
+    memset(g_slot, 0, sizeof g_slot);
+    for (g_nslots = 0; g_nslots < TEX_SLOTS; ++g_nslots) {
+        g_slot[g_nslots].mem = pvr_mem_malloc(256u * 256u * 2u);
+        if (!g_slot[g_nslots].mem) break;
+    }
+    if (g_nslots < 4u) return false;
+    psx_gpu_hw_init(&g_hw);
+    m->gpu.hw = &g_hw;
+    return true;
+}
+
+/* Renvoie le slot de texture (charge/recharge si besoin), ou NULL si aucun slot libre pour cette image. */
+static TexSlot *get_tex(PsxMachine *m, const PsxHwTexKey *key)
+{
+    const uint32_t ver = psx_gpu_hw_tex_version(&m->gpu, key);
+    TexSlot *free_s = NULL, *lru = NULL;
+    for (unsigned i = 0; i < g_nslots; ++i) {
+        TexSlot *s = &g_slot[i];
+        if (s->used && key_eq(&s->key, key)) {
+            if (s->version != ver) {
+                psx_gpu_hw_decode_texture(&m->gpu, key, g_decode, &s->alpha);
+                pvr_txr_load(g_decode, s->mem, 256u * 256u * 2u);
+                s->version = ver;
+            }
+            s->frame = g_frame;
+            return s;
+        }
+        if (!s->used) { if (!free_s) free_s = s; }
+        else if (s->frame != g_frame && (!lru || s->frame < lru->frame)) lru = s;
+    }
+    {
+        TexSlot *s = free_s ? free_s : lru;
+        if (!s) return NULL;
+        s->used = true; s->key = *key; s->version = ver; s->frame = g_frame;
+        psx_gpu_hw_decode_texture(&m->gpu, key, g_decode, &s->alpha);
+        pvr_txr_load(g_decode, s->mem, 256u * 256u * 2u);
+        return s;
+    }
+}
+
+static inline uint32_t pack_argb(unsigned a, unsigned r, unsigned g, unsigned b)
+{
+    return (a << 24) | (r << 16) | (g << 8) | b;
+}
+
+static unsigned g_fb_w = 512u, g_fb_h = 256u, g_fb_uw = 320u, g_fb_uh = 240u;
+static void draw_quad(int list_id, pvr_ptr_t tex, int fmt, int tw, int th, float x0, float y0, float x1, float y1,
+                      float u1, float v1, float z, bool alpha);
+
+/* Passe de dessin d'une liste PVR. pass : 0 = OP, 1 = PT, 2 = TR. */
+static void draw_pass(PsxMachine *m, const PsxHwList *l, TexSlot *const *slot_of, unsigned pass,
+                      float ox, float oy, float sx, float sy)
+{
+    const int list_id = pass == 0 ? PVR_LIST_OP_POLY : (pass == 1 ? PVR_LIST_PT_POLY : PVR_LIST_TR_POLY);
+    int last_tex = -2, last_blend = -2;
+    (void)m;
+    pvr_list_begin(list_id);
+    if (pass == 0u && !l) {
+        draw_quad(list_id, g_fb_tex, PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED, (int)g_fb_w, (int)g_fb_h, 0.0f, 0.0f, 640.0f, 480.0f,
+                  (float)g_fb_uw / (float)g_fb_w, (float)g_fb_uh / (float)g_fb_h, 0.0005f, false);
+    }
+    for (unsigned i = 0; l && i < l->count; ++i) {
+        const PsxHwTri *t = &l->tri[i];
+        TexSlot *s = t->tex ? slot_of[t->tex - 1u] : NULL;
+        const bool textured = s != NULL;
+        unsigned want;
+        if (t->blend) want = 2u;
+        else if (textured && s->alpha) want = 1u;
+        else want = 0u;
+        if (want != pass) continue;
+        if ((int)t->tex != last_tex || (int)t->blend != last_blend) {
+            pvr_poly_cxt_t cxt;
+            pvr_poly_hdr_t hdr;
+            if (textured)
+                pvr_poly_cxt_txr(&cxt, list_id, PVR_TXRFMT_ARGB1555 | PVR_TXRFMT_NONTWIDDLED, 256, 256, s->mem, PVR_FILTER_NONE);
+            else
+                pvr_poly_cxt_col(&cxt, list_id);
+            cxt.gen.culling = PVR_CULLING_NONE;
+            cxt.depth.comparison = PVR_DEPTHCMP_GREATER;
+            cxt.depth.write = PVR_DEPTHWRITE_ENABLE;
+            if (textured) { cxt.txr.env = PVR_TXRENV_MODULATEALPHA; cxt.txr.alpha = PVR_TXRALPHA_ENABLE; }
+            if (pass == 2u) {
+                cxt.gen.alpha = PVR_ALPHA_ENABLE;
+                switch (t->blend) {
+                case 1: cxt.blend.src = PVR_BLEND_SRCALPHA; cxt.blend.dst = PVR_BLEND_INVSRCALPHA; break;
+                case 2: cxt.blend.src = PVR_BLEND_ONE; cxt.blend.dst = PVR_BLEND_ONE; break;
+                case 3: cxt.blend.src = PVR_BLEND_ZERO; cxt.blend.dst = PVR_BLEND_INVSRCCOLOR; break;
+                default: cxt.blend.src = PVR_BLEND_SRCALPHA; cxt.blend.dst = PVR_BLEND_ONE; break;
+                }
+            }
+            pvr_poly_compile(&hdr, &cxt);
+            pvr_prim(&hdr, sizeof hdr);
+            last_tex = t->tex; last_blend = t->blend;
+        }
+        {
+            const float z = 0.001f + (float)i * 1e-5f;
+            const unsigned alpha = t->blend == 1 ? 0x80u : (t->blend == 4 ? 0x40u : 0xffu);
+            for (int k = 0; k < 3; ++k) {
+                pvr_vertex_t v;
+                unsigned r = t->v[k].r, g = t->v[k].g, b = t->v[k].b;
+                if (textured) { r = r > 127u ? 255u : r * 2u; g = g > 127u ? 255u : g * 2u; b = b > 127u ? 255u : b * 2u; }
+                memset(&v, 0, sizeof v);
+                v.flags = k == 2 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+                v.x = (t->v[k].x - ox) * sx;
+                v.y = (t->v[k].y - oy) * sy;
+                v.z = z;
+                v.u = (t->v[k].u + 0.0f) * (1.0f / 256.0f);
+                v.v = (t->v[k].v + 0.0f) * (1.0f / 256.0f);
+                v.argb = pack_argb(alpha, r, g, b);
+                pvr_prim(&v, sizeof v);
+            }
+        }
+    }
+    if (pass == 1u && g_txt_ready)
+        draw_quad(list_id, g_txt_tex, PVR_TXRFMT_ARGB1555 | PVR_TXRFMT_NONTWIDDLED, 512, 128, 8.0f, 8.0f, 520.0f, 136.0f, 1.0f, 1.0f, 0.9f, true);
+    pvr_list_finish();
+}
+
+static void draw_quad(int list_id, pvr_ptr_t tex, int fmt, int tw, int th, float x0, float y0, float x1, float y1,
+                      float u1, float v1, float z, bool alpha)
+{
+    pvr_poly_cxt_t cxt;
+    pvr_poly_hdr_t hdr;
+    pvr_vertex_t v;
+    pvr_poly_cxt_txr(&cxt, list_id, fmt, tw, th, tex, PVR_FILTER_NONE);
+    cxt.gen.culling = PVR_CULLING_NONE;
+    cxt.depth.comparison = PVR_DEPTHCMP_GREATER;
+    cxt.depth.write = PVR_DEPTHWRITE_ENABLE;
+    if (alpha) { cxt.txr.alpha = PVR_TXRALPHA_ENABLE; cxt.txr.env = PVR_TXRENV_MODULATEALPHA; }
+    pvr_poly_compile(&hdr, &cxt);
+    pvr_prim(&hdr, sizeof hdr);
+    memset(&v, 0, sizeof v);
+    v.argb = 0xffffffffu; v.z = z;
+    v.flags = PVR_CMD_VERTEX;
+    v.x = x0; v.y = y0; v.u = 0.0f; v.v = 0.0f; pvr_prim(&v, sizeof v);
+    v.x = x1; v.y = y0; v.u = u1;   v.v = 0.0f; pvr_prim(&v, sizeof v);
+    v.x = x0; v.y = y1; v.u = 0.0f; v.v = v1;   pvr_prim(&v, sizeof v);
+    v.flags = PVR_CMD_VERTEX_EOL;
+    v.x = x1; v.y = y1; v.u = u1;   v.v = v1;   pvr_prim(&v, sizeof v);
+}
+
+static void update_text(const char *l0, const char *l1, const char *l2, const char *l3)
+{
+    const char *ln[4] = { l0, l1, l2, l3 };
+    bool changed = !g_txt_ready;
+    for (int i = 0; i < 4; ++i) if (strncmp(g_txt_prev[i], ln[i], sizeof g_txt_prev[i]) != 0) changed = true;
+    if (!changed) return;
+    memset(g_txt_buf, 0, sizeof g_txt_buf);
+    bfont_set_foreground_color(0xffffffffu);
+    bfont_set_background_color(0x00000000u);
+    for (int i = 0; i < 4; ++i) {
+        strncpy(g_txt_prev[i], ln[i], sizeof g_txt_prev[i] - 1u);
+        g_txt_prev[i][sizeof g_txt_prev[i] - 1u] = 0;
+        bfont_draw_str(g_txt_buf + (unsigned)i * 30u * 512u, 512u, 1, ln[i]);
+    }
+    /* bfont ecrit en RGB565 : met le bit alpha (ARGB1555) sur les pixels non nuls */
+    for (unsigned i = 0; i < 512u * 128u; ++i) if (g_txt_buf[i]) g_txt_buf[i] = 0x8000u | 0x7fffu;
+    pvr_txr_load(g_txt_buf, g_txt_tex, sizeof g_txt_buf);
+    g_txt_ready = true;
+}
+
+bool hwpvr_present(PsxMachine *m, const char *l0, const char *l1, const char *l2, const char *l3)
+{
+    PsxGpuDisplayModeInfo mi;
+    unsigned w = 320u, h = 240u;
+    const PsxHwList *l;
+    TexSlot *slot_of[PSX_HW_MAX_TEX];
+    static unsigned beat = 640u;
+    if (psx_gpu_get_display_mode_info(&m->gpu, &mi) && mi.width && mi.height) { w = mi.width; h = mi.height; }
+    if (w > 640u) w = 640u;
+    if (h > 480u) h = 480u;
+    ++g_frame;
+    l = psx_gpu_hw_shown(&g_hw);
+    update_text(l0, l1, l2, l3);
+
+    pvr_wait_ready();
+    if (l) {
+        for (unsigned i = 0; i < l->ntex; ++i) slot_of[i] = get_tex(m, &l->tex[i]);
+    } else {
+        g_fb_w = w <= 512u ? 512u : 1024u;
+        g_fb_h = h <= 256u ? 256u : 512u;
+        g_fb_uw = w; g_fb_uh = h;
+        if (!psx_gpu_scanout_rgb565(&m->gpu, w, h, g_fb_stage, g_fb_w)) memset(g_fb_stage, 0, g_fb_w * h * 2u);
+        pvr_txr_load(g_fb_stage, g_fb_tex, g_fb_w * h * 2u);
+    }
+    {
+        const float ox = (float)m->gpu.display.start_x, oy = (float)m->gpu.display.start_y;
+        const float sx = 640.0f / (float)w, sy = 480.0f / (float)h;
+        pvr_scene_begin();
+        draw_pass(m, l, slot_of, 0u, ox, oy, sx, sy);
+        draw_pass(m, l, slot_of, 1u, ox, oy, sx, sy);
+        draw_pass(m, l, slot_of, 2u, ox, oy, sx, sy);
+        pvr_scene_finish();
+    }
+    (void)beat;
+    return true;
+}

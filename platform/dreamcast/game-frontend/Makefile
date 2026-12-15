@@ -18,6 +18,7 @@ CORE_SOURCES = \
     ../../../src/cpu/cpu.c \
     ../../../src/gte/gte.c \
     ../../../src/gpu/gpu.c \
+    ../../../src/gpu/gpu_hw.c \
     ../../../src/media/iso9660.c \
     ../../../src/media/disc_image.c \
     ../../../src/media/xa_adpcm.c \
@@ -30,7 +31,7 @@ CORE_SOURCES = \
     ../../../src/platform/dreamcast/kos_audio_backend.c
 
 CORE_OBJECTS = $(CORE_SOURCES:.c=.o)
-CFLAGS += -I../../../include -DDREAMPSX_KOS -DJIT_BATCH_CYCLES=512
+CFLAGS += -I../../../include -DDREAMPSX_KOS -DJIT_BATCH_CYCLES=512 -DDREAMPSX_HWGPU
 
 all: libdreampsx_game_core.a $(TARGET)
 
@@ -39,10 +40,10 @@ include $(KOS_BASE)/Makefile.rules
 libdreampsx_game_core.a: $(CORE_OBJECTS)
 	kos-ar rcs $@ $(CORE_OBJECTS)
 
-$(TARGET): main.o libdreampsx_game_core.a
-	kos-cc -o $@ main.o libdreampsx_game_core.a
+$(TARGET): main.o hw_pvr.o libdreampsx_game_core.a
+	kos-cc -o $@ main.o hw_pvr.o libdreampsx_game_core.a
 
 clean:
-	-rm -f $(TARGET) main.o libdreampsx_game_core.a $(CORE_OBJECTS)
+	-rm -f $(TARGET) main.o hw_pvr.o libdreampsx_game_core.a $(CORE_OBJECTS)
 
 .PHONY: all clean
