@@ -124,9 +124,41 @@ static bool load_bios(void)
  * comme un quad plein ecran. Le PVR fait la mise a l'echelle (filtre bilineaire) : plus de blit logiciel 320x240. */
 #define PVR_TEX_W 1024u
 #define PVR_TEX_H 512u
+#ifdef DREAMPSX_PVR
 static uint16_t stage[PVR_TEX_W * PVR_TEX_H] __attribute__((aligned(32)));
 static pvr_ptr_t pvr_tex;
+#endif
 
+#ifndef DREAMPSX_PVR
+/* Sortie video LOGICIELLE (mode par defaut) : framebuffer KOS 640x480 RGB565, mise a l'echelle au plus proche voisin.
+ * C'est le chemin deja valide dans Flycast par les autres programmes de test. Le chemin PowerVR reste disponible
+ * avec -DDREAMPSX_PVR, en attendant sa validation sur Dreamcast. */
+static bool pvr_present_init(void) { return vram_s != NULL; }
+
+static bool present_frame(void)
+{
+    PsxGpuDisplayModeInfo mi;
+    unsigned w = 320u, h = 240u;
+    static uint16_t sbuf[640u * 480u];
+    if (!vram_s) return false;
+    if (psx_gpu_get_display_mode_info(&machine.gpu, &mi) && mi.width && mi.height) { w = mi.width; h = mi.height; }
+    if (w > 640u) w = 640u;
+    if (h > 480u) h = 480u;
+    if (!psx_gpu_scanout_rgb565(&machine.gpu, w, h, sbuf, 640u)) return false;
+    static unsigned beat = 640u;
+    unsigned len = (beat++ / 4u) % 640u;
+    for (unsigned y = 0; y < 3u; y++) for (unsigned x = 0; x < len; x++) sbuf[y * 640u + x] = 0x07e0u;
+    uint16_t xmap[640];
+    for (unsigned x = 0; x < 640u; x++) xmap[x] = (uint16_t)(x * w / 640u);
+    for (unsigned y = 0; y < 480u; y++) {
+        const uint16_t *src = sbuf + (y * h / 480u) * 640u;
+        uint16_t *dst = vram_s + y * 640u;
+        for (unsigned x = 0; x < 640u; x++) dst[x] = src[xmap[x]];
+    }
+    vid_waitvbl();
+    return true;
+}
+#else
 static bool pvr_present_init(void)
 {
     pvr_init_defaults();
@@ -183,6 +215,7 @@ static bool present_frame(void)
     pvr_scene_finish();
     return true;
 }
+#endif
 
 /* Manette Dreamcast -> manette PS1 numerique (boutons actifs a l'etat bas) :
  * A=croix B=rond X=carre Y=triangle, croix directionnelle, gachettes = L1/R1, START = START. Y+START = SELECT. */
@@ -247,9 +280,9 @@ int main(int argc, char **argv)
     stage_msg("5. demarrage audio KOS (AICA)");
     if (!psx_kos_audio_backend_start(&audio_backend, &audio_stream)) fail_screen(16, "demarrage audio");
     stage_msg("   audio KOS ok");
-    stage_msg("6. PowerVR (ecran noir + barre verte attendue)");
+    stage_msg("6. Video logicielle (barre verte attendue en haut)");
     thd_sleep(3000);
-    if (!pvr_present_init()) fail_screen(9, "PowerVR / memoire texture");
+    if (!pvr_present_init()) fail_screen(9, "initialisation video");
     /* premiere image avant toute emulation : prouve que le PowerVR fonctionne (barre verte demi-largeur) */
     present_frame();
 
