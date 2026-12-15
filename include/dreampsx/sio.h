@@ -20,6 +20,9 @@ typedef struct {
     uint8_t tx_data;
     uint32_t transfer_cycles_remaining;
     uint32_t dsr_cycles_remaining;
+    uint32_t ack_delay_setting;   /* delai /ACK apres l'octet recu (0 = immediat) */
+    uint32_t ack_delay_remaining;
+    bool ack_scheduled;
     uint8_t protocol_phase;
     bool selected;
     bool transfer_pending;
@@ -37,6 +40,9 @@ void psx_sio0_set_buttons(PsxSio0 *sio, uint16_t buttons);
 void psx_sio0_set_analog_state(PsxSio0 *sio, bool enabled,
                                uint8_t right_x, uint8_t right_y,
                                uint8_t left_x, uint8_t left_y);
+/* Sur la console le /ACK de la manette arrive quelques microsecondes APRES l'octet recu ; les pilotes du BIOS
+ * sondent l'ACK avant l'octet et echouent si les deux apparaissent ensemble. Valeur realiste : ~300 cycles. */
+void psx_sio0_set_ack_delay(PsxSio0 *sio, uint32_t cycles);
 bool psx_sio0_take_irq_event(PsxSio0 *sio);
 /* Advance the SIO0 baud clock in PS1 master-clock cycles. */
 bool psx_sio0_advance_cycles(PsxSio0 *sio, uint32_t cycles);

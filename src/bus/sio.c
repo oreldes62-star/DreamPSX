@@ -68,6 +68,11 @@ static uint8_t sio0_peek_rx(const PsxSio0 *sio, unsigned index)
 
 static void sio0_ack(PsxSio0 *sio)
 {
+    if (sio->ack_delay_setting != 0u) {
+        sio->ack_scheduled = true;
+        sio->ack_delay_remaining = sio->ack_delay_setting;
+        return;
+    }
     sio->dsr = true;
     sio->dsr_cycles_remaining = 68u; /* Approx. 2 us at 33.8688 MHz. */
     sio->irq_pending = true;
@@ -240,7 +245,9 @@ void psx_sio0_reset(PsxSio0 *sio)
     uint16_t buttons;
     uint8_t axes[4];
     bool analog_mode;
+    uint32_t ack_delay;
     if (!sio) return;
+    ack_delay = sio->ack_delay_setting;
     buttons = sio->buttons;
     memcpy(axes, sio->analog_axes, sizeof(axes));
     analog_mode = sio->analog_mode;
@@ -248,6 +255,7 @@ void psx_sio0_reset(PsxSio0 *sio)
     sio->buttons = buttons;
     memcpy(sio->analog_axes, axes, sizeof(axes));
     sio->analog_mode = analog_mode;
+    sio->ack_delay_setting = ack_delay;
     sio->mode = 0x000du; /* Eight data bits, no parity, clock idle high. */
     sio->baud = 0x0088u; /* Standard controller clock reload. */
     sio->initialized = true;
@@ -270,6 +278,11 @@ void psx_sio0_set_analog_state(PsxSio0 *sio, bool enabled,
     sio->analog_axes[3] = left_y;
 }
 
+void psx_sio0_set_ack_delay(PsxSio0 *sio, uint32_t cycles)
+{
+    if (sio) sio->ack_delay_setting = cycles;
+}
+
 bool psx_sio0_take_irq_event(PsxSio0 *sio)
 {
     bool event;
@@ -283,6 +296,18 @@ bool psx_sio0_advance_cycles(PsxSio0 *sio, uint32_t cycles)
 {
     uint32_t remaining = cycles;
     if (!sio || !sio->initialized) return false;
+
+    if (sio->ack_scheduled) {
+        if (cycles >= sio->ack_delay_remaining) {
+            const uint32_t keep = sio->ack_delay_setting;
+            sio->ack_scheduled = false;
+            sio->ack_delay_setting = 0u;
+            sio0_ack(sio);
+            sio->ack_delay_setting = keep;
+        } else {
+            sio->ack_delay_remaining -= cycles;
+        }
+    }
 
     if (sio->dsr_cycles_remaining != 0u) {
         if (remaining >= sio->dsr_cycles_remaining) {

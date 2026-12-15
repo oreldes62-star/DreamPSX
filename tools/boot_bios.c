@@ -23,6 +23,9 @@ int main(int argc, char **argv)
     if (!psx_machine_init(&m, ram, PSX_RAM_SIZE, bios, PSX_BIOS_SIZE, vram, PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT)) return 2;
     psx_machine_reset(&m);
     psx_cdrom_set_command_latency(&m.cdrom, 50000u);
+    psx_sio0_set_ack_delay(&m.sio, 300u);
+    if (getenv("BTN")) psx_sio0_set_buttons(&m.sio, (uint16_t)strtoul(getenv("BTN"), 0, 16));
+    if (getenv("ANALOG")) psx_sio0_set_analog_state(&m.sio, true, 128, 128, 128, 128);
     if (argc > 4) {                       /* disque : fichier .cue + .bin au meme endroit */
         char cue[8192]; FILE *c = fopen(argv[4], "rb"); size_t n = c ? fread(cue, 1, sizeof cue - 1, c) : 0; if (c) fclose(c); cue[n] = 0;
         char binpath[1024]; strncpy(binpath, argv[4], sizeof binpath - 8); char *sl = strrchr(binpath, '/'); strcpy(sl ? sl + 1 : binpath, argc > 5 ? argv[5] : "Snake.bin");
@@ -34,6 +37,11 @@ int main(int argc, char **argv)
     uint64_t total = (uint64_t)(secs * 33868800.0), done = 0; clock_t t0 = clock();
     while (done < total) {
         uint64_t before = m.elapsed_system_cycles;
+        if (getenv("PRESS")) {   /* PRESS=t1,t2,... : appuie sur croix (0.4 s) aux instants indiques (s PS1) */
+            const char *p = getenv("PRESS"); uint16_t b = 0xffffu; double now = done / 33868800.0;
+            while (*p) { double t = atof(p); if (now >= t && now < t + 0.4) b = (uint16_t)(b & ~0x4000u); while (*p && *p != ',') p++; if (*p == ',') p++; }
+            psx_sio0_set_buttons(&m.sio, b);
+        }
         if (fast) { if (!psx_fast_run(&m, 338688u)) { printf("arret fast pc=%08x\n", m.cpu.pc); break; } }
         else { while (m.elapsed_system_cycles < before + 338688u) if (!psx_machine_step(&m)) { printf("arret lent pc=%08x\n", m.cpu.pc); goto out; } }
         done += m.elapsed_system_cycles - before;
