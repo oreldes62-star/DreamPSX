@@ -156,6 +156,31 @@ static bool present_frame(void)
     return true;
 }
 
+/* Manette Dreamcast -> manette PS1 numerique (boutons actifs a l'etat bas) :
+ * A=croix B=rond X=carre Y=triangle, croix directionnelle, gachettes = L1/R1, START = START. Y+START = SELECT. */
+static void poll_pad(void)
+{
+    maple_device_t *dev = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
+    cont_state_t *st = dev ? (cont_state_t *)maple_dev_status(dev) : NULL;
+    uint16_t b = 0xffffu;
+    if (st) {
+        const uint32_t k = st->buttons;
+        if (k & CONT_A) b &= (uint16_t)~(1u << 14);
+        if (k & CONT_B) b &= (uint16_t)~(1u << 13);
+        if (k & CONT_X) b &= (uint16_t)~(1u << 15);
+        if (k & CONT_Y) b &= (uint16_t)~(1u << 12);
+        if (k & CONT_START) b &= (uint16_t)~(1u << 3);
+        if ((k & CONT_START) && (k & CONT_Y)) { b |= (uint16_t)((1u << 3) | (1u << 12)); b &= (uint16_t)~(1u << 0); }
+        if (k & CONT_DPAD_UP) b &= (uint16_t)~(1u << 4);
+        if (k & CONT_DPAD_RIGHT) b &= (uint16_t)~(1u << 5);
+        if (k & CONT_DPAD_DOWN) b &= (uint16_t)~(1u << 6);
+        if (k & CONT_DPAD_LEFT) b &= (uint16_t)~(1u << 7);
+        if (st->ltrig > 128) b &= (uint16_t)~(1u << 10);
+        if (st->rtrig > 128) b &= (uint16_t)~(1u << 11);
+    }
+    psx_sio0_set_buttons(&machine.sio, b);
+}
+
 int main(int argc, char **argv)
 {
     (void)argc; (void)argv;
@@ -166,6 +191,9 @@ int main(int argc, char **argv)
                           vram, PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT))
         return 11;
     psx_machine_reset(&machine);
+    /* Latences materielles realistes, indispensables aux vrais BIOS/jeux (voir tools/boot_bios) */
+    psx_cdrom_set_command_latency(&machine.cdrom, 50000u);
+    psx_sio0_set_ack_delay(&machine.sio, 300u);
 
     if (!open_disc()) return 12;
     if (!psx_cdrom_mount_disc(&machine.cdrom, &disc)) return 13;
@@ -184,6 +212,7 @@ int main(int argc, char **argv)
     if (!psx_kos_audio_backend_start(&audio_backend, &audio_stream)) return 16;
 
     for (;;) {
+        poll_pad();
         /* mode rapide : instructions simples en ligne, cas rares via le coeur precis */
         if (!psx_fast_run(&machine, (uint32_t)TICK_CYCLES)) {
             psx_kos_audio_backend_stop(&audio_backend);
