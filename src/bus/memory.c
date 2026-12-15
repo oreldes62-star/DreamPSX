@@ -51,6 +51,8 @@ bool psx_memory_init(PsxMemory *memory,
     memory->bios = bios;
     for (size_t i = 0; i < PSX_SCRATCH_SIZE; ++i)
         memory->scratchpad[i] = 0u;
+    memory->code_map = NULL;
+    memory->code_dirty = 0u;
     memory->initialized = true;
     return true;
 }
@@ -97,6 +99,10 @@ bool psx_memory_write8(PsxMemory *memory, uint32_t address, uint8_t value)
     uint8_t *ptr = NULL;
     if (!locate(memory, address, NULL, &ptr)) return false;
     if (ptr) *ptr = value; /* Writes to the ROM window are ignored. */
+    if (memory->code_map && ptr) {
+        const size_t off = (size_t)(ptr - memory->ram);
+        if (off < PSX_RAM_SIZE && memory->code_map[off >> 8]) memory->code_dirty = 1u;
+    }
     return true;
 }
 

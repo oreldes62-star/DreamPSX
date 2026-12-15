@@ -31,6 +31,7 @@ add_library(dreampsx_core STATIC
     src/media/psx_exe.c
     src/machine/machine.c
     src/fast/fast_cpu.c
+    src/jit/jit.c
     src/system/timers.c
 )
 

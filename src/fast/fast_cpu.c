@@ -15,6 +15,15 @@ typedef struct {
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* ecriture dans une page contenant du code traduit par le compilateur dynamique : cache a vider */
+static inline void fast_note_store(PsxMachine *m, const uint8_t *p)
+{
+    if (m->memory.code_map) {
+        const size_t off = (size_t)(p - m->memory.ram);
+        if (off < PSX_RAM_SIZE && m->memory.code_map[off >> 8]) m->memory.code_dirty = 1u;
+    }
+}
+
 static inline uint8_t *fast_ptr(const Fast *f, uint32_t addr, bool write)
 {
     const PsxMachine *m = f->m;
@@ -272,9 +281,9 @@ bool psx_fast_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, 
             new_ld_reg = rt; new_ld_val = v; cost += 1u; break; }
 
         /* --- ecritures (RAM et scratchpad seulement) --- */
-        case 0x28: { uint8_t *p = fast_ptr(f, a + SIMM16(ins), true); if (!p) goto slow; *p = (uint8_t)b; break; }
-        case 0x29: { uint32_t ad = a + SIMM16(ins); if (ad & 1u) goto slow; uint8_t *p = fast_ptr(f, ad, true); if (!p) goto slow; st16(p, (uint16_t)b); break; }
-        case 0x2b: { uint32_t ad = a + SIMM16(ins); if (ad & 3u) goto slow; uint8_t *p = fast_ptr(f, ad, true); if (!p) goto slow; st32(p, b); break; }
+        case 0x28: { uint8_t *p = fast_ptr(f, a + SIMM16(ins), true); if (!p) goto slow; *p = (uint8_t)b; fast_note_store(m, p); break; }
+        case 0x29: { uint32_t ad = a + SIMM16(ins); if (ad & 1u) goto slow; uint8_t *p = fast_ptr(f, ad, true); if (!p) goto slow; st16(p, (uint16_t)b); fast_note_store(m, p); break; }
+        case 0x2b: { uint32_t ad = a + SIMM16(ins); if (ad & 3u) goto slow; uint8_t *p = fast_ptr(f, ad, true); if (!p) goto slow; st32(p, b); fast_note_store(m, p); break; }
         case 0x2a: case 0x2e: {                                   /* SWL / SWR */
             uint32_t ad = a + SIMM16(ins);
             uint8_t *p = fast_ptr(f, ad & ~3u, true); if (!p) goto slow;
@@ -283,7 +292,7 @@ bool psx_fast_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, 
                 v = (w & keep[n]) | (b >> (24u - 8u * n)); }
             else { static const uint32_t keep[4] = { 0u, 0x000000ffu, 0x0000ffffu, 0x00ffffffu };
                 v = (w & keep[n]) | (b << (8u * n)); }
-            st32(p, v); break; }
+            st32(p, v); fast_note_store(m, p); break; }
         /* --- GTE (COP2) : transferts, commandes, LWC2/SWC2. Meme modele de latence que le coeur precis. --- */
         case 0x12: case 0x32: case 0x3a: {
             PsxGte *g = &m->gte;
@@ -308,7 +317,7 @@ bool psx_fast_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, 
                 uint32_t ad = a + SIMM16(ins), v; if (ad & 3u) goto slow;
                 uint8_t *p = fast_ptr(f, ad, true); if (!p) goto slow;
                 if (!psx_gte_read_data(g, (uint8_t)rt, &v)) goto slow;
-                st32(p, v);
+                st32(p, v); fast_note_store(m, p);
             }
             break; }
         default: goto slow;                                       /* COP0, reserve */

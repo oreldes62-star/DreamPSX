@@ -17,6 +17,10 @@ typedef struct {
     const uint8_t *bios;       /* Caller-owned, exactly 512 KiB. */
     uint8_t scratchpad[PSX_SCRATCH_SIZE];
     bool initialized;
+    /* Compilateur dynamique : une case par bloc de 256 octets de RAM contenant du code traduit. Une ecriture (CPU ou DMA)
+     * dans une case marquee positionne code_dirty : le cache de blocs est alors vide par le compilateur. */
+    uint8_t *code_map;         /* NULL si inactif, sinon PSX_RAM_SIZE / 256 octets. */
+    volatile uint32_t code_dirty;
 } PsxMemory;
 
 /* RAM and BIOS storage remain owned by the caller and must outlive PsxMemory.
