@@ -1393,6 +1393,51 @@ bool psx_gpu_irq_output(const PsxGpu *gpu)
            (gpu->status & (1u << 24u)) != 0u;
 }
 
+
+/* Polygones a 4 sommets : dessines comme deux triangles (v0,v1,v2) et (v1,v2,v3), execution directe. */
+static void execute_quad(PsxGpu *gpu, unsigned opcode)
+{
+    const uint32_t cmd = gpu->command;
+    uint32_t p[12];
+    memcpy(p, gpu->parameters, sizeof p > sizeof gpu->parameters ? sizeof gpu->parameters : sizeof p);
+    if (opcode >= 0x28u && opcode <= 0x2bu) {                 /* plat */
+        gpu->parameters[0] = p[0]; gpu->parameters[1] = p[1]; gpu->parameters[2] = p[2];
+        execute_flat_triangle(gpu);
+        gpu->parameters[0] = p[1]; gpu->parameters[1] = p[2]; gpu->parameters[2] = p[3];
+        execute_flat_triangle(gpu);
+    } else if (opcode >= 0x38u && opcode <= 0x3bu) {          /* Gouraud : XY0 C1 XY1 C2 XY2 C3 XY3 */
+        gpu->parameters[0] = p[0]; gpu->parameters[1] = p[1]; gpu->parameters[2] = p[2];
+        gpu->parameters[3] = p[3]; gpu->parameters[4] = p[4];
+        execute_gouraud_triangle(gpu);
+        gpu->command = p[1];
+        gpu->parameters[0] = p[2]; gpu->parameters[1] = p[3]; gpu->parameters[2] = p[4];
+        gpu->parameters[3] = p[5]; gpu->parameters[4] = p[6];
+        execute_gouraud_triangle(gpu);
+    } else if (opcode >= 0x2cu && opcode <= 0x2fu) {          /* texture : XY0 UV0(clut) XY1 UV1(page) XY2 UV2 XY3 UV3 */
+        const uint32_t clut = p[1] & 0xffff0000u, page = p[3] & 0xffff0000u;
+        const bool mod = (opcode & 1u) == 0u, semi = (opcode & 2u) != 0u;
+        gpu->parameters[0] = p[0]; gpu->parameters[1] = p[1]; gpu->parameters[2] = p[2];
+        gpu->parameters[3] = p[3]; gpu->parameters[4] = p[4]; gpu->parameters[5] = p[5];
+        execute_textured_triangle(gpu, mod, semi, false);
+        gpu->parameters[0] = p[2]; gpu->parameters[1] = (p[3] & 0xffffu) | clut;
+        gpu->parameters[2] = p[4]; gpu->parameters[3] = (p[5] & 0xffffu) | page;
+        gpu->parameters[4] = p[6]; gpu->parameters[5] = p[7] & 0xffffu;
+        execute_textured_triangle(gpu, mod, semi, false);
+    } else {                                                  /* Gouraud + texture : XY0 UV0 C1 XY1 UV1 C2 XY2 UV2 C3 XY3 UV3 */
+        const uint32_t clut = p[1] & 0xffff0000u, page = p[4] & 0xffff0000u;
+        const bool mod = (opcode & 1u) == 0u, semi = (opcode & 2u) != 0u;
+        for (unsigned i = 0u; i < 8u; ++i) gpu->parameters[i] = p[i];
+        execute_textured_triangle(gpu, mod, semi, true);
+        gpu->command = p[2];
+        gpu->parameters[0] = p[3]; gpu->parameters[1] = (p[4] & 0xffffu) | clut; gpu->parameters[2] = p[5];
+        gpu->parameters[3] = p[6]; gpu->parameters[4] = (p[7] & 0xffffu) | page; gpu->parameters[5] = p[8];
+        gpu->parameters[6] = p[9]; gpu->parameters[7] = p[10] & 0xffffu;
+        execute_textured_triangle(gpu, mod, semi, true);
+    }
+    gpu->command = cmd;
+    memcpy(gpu->parameters, p, sizeof p > sizeof gpu->parameters ? sizeof gpu->parameters : sizeof p);
+}
+
 static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
 {
     if (!gpu || !gpu->initialized) return false;
@@ -1559,7 +1604,10 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
                 begin_image_transfer(gpu, PSX_GPU_TRANSFER_CPU_TO_VRAM);
             else if (opcode == 0xc0u)
                 begin_image_transfer(gpu, PSX_GPU_TRANSFER_VRAM_TO_CPU);
-            else if (opcode == 0x20u) {
+            else if ((opcode >= 0x28u && opcode <= 0x2fu) ||
+                     (opcode >= 0x38u && opcode <= 0x3fu))
+                execute_quad(gpu, opcode);
+            else if (opcode == 0x20u || opcode == 0x22u) {
                 if (!gpu->gp0_servicing_fifo) {
                     execute_flat_triangle(gpu);
                 } else {
@@ -1581,7 +1629,7 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
                 execute_flat_line(gpu);
             else if (opcode == 0x50u)
                 execute_gouraud_line(gpu);
-            else if (opcode == 0x30u) {
+            else if (opcode == 0x30u || opcode == 0x32u) {
                 if (!gpu->gp0_servicing_fifo) {
                     execute_gouraud_triangle(gpu);
                 } else {
@@ -1696,6 +1744,7 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
         gpu->parameter_count = 0u;
         break;
     case 0x20u: /* Flat-shaded triangle */
+    case 0x22u: /* idem, semi-transparent (transparence non geree) */
         gpu->parameter_expected = 3u;
         gpu->parameter_count = 0u;
         break;
@@ -1722,6 +1771,7 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
         gpu->parameter_count = 0u;
         break;
     case 0x30u: /* Gouraud-shaded triangle */
+    case 0x32u:
         gpu->parameter_expected = 5u;
         gpu->parameter_count = 0u;
         break;
@@ -1737,6 +1787,22 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
     case 0x36u: /* Gouraud-shaded modulated semi-transparent textured triangle */
     case 0x37u: /* Gouraud-shaded raw semi-transparent textured triangle */
         gpu->parameter_expected = 8u;
+        gpu->parameter_count = 0u;
+        break;
+    case 0x28u: case 0x29u: case 0x2au: case 0x2bu: /* Flat quad : 4 XY */
+        gpu->parameter_expected = 4u;
+        gpu->parameter_count = 0u;
+        break;
+    case 0x2cu: case 0x2du: case 0x2eu: case 0x2fu: /* Textured quad : 4 x (XY, UV) */
+        gpu->parameter_expected = 8u;
+        gpu->parameter_count = 0u;
+        break;
+    case 0x38u: case 0x39u: case 0x3au: case 0x3bu: /* Gouraud quad : XY0, (C,XY) x3 */
+        gpu->parameter_expected = 7u;
+        gpu->parameter_count = 0u;
+        break;
+    case 0x3cu: case 0x3du: case 0x3eu: case 0x3fu: /* Gouraud textured quad */
+        gpu->parameter_expected = 11u;
         gpu->parameter_count = 0u;
         break;
     case 0x02u: /* Fill rectangle */

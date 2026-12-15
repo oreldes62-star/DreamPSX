@@ -112,7 +112,7 @@ typedef struct {
     uint32_t status;
     unsigned dma_direction;
     uint32_t command;
-    uint32_t parameters[8];
+    uint32_t parameters[12];
     unsigned draw_area_left;
     unsigned draw_area_top;
     unsigned draw_area_right;
