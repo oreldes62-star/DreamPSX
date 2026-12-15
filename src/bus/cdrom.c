@@ -386,7 +386,17 @@ static void increment_location(PsxCdrom *cdrom)
     cdrom->location[2] = (uint8_t)(((frame / 10u) << 4u) | (frame % 10u));
 }
 
+static void execute_command_inner(PsxCdrom *cdrom, uint8_t command);
 static void execute_command(PsxCdrom *cdrom, uint8_t command)
+{
+    execute_command_inner(cdrom, command);
+    if (cdrom->command_latency_cycles != 0u) { /* la file de parametres est videe apres chaque commande */
+        cdrom->parameter_count = 0u;
+        cdrom->parameter_head = 0u;
+    }
+}
+
+static void execute_command_inner(PsxCdrom *cdrom, uint8_t command)
 {
     switch (command) {
     case 0x01u: /* Getstat */
