@@ -148,6 +148,13 @@ static bool present_frame(void)
     const unsigned tw = w <= 512u ? 512u : 1024u;
     const unsigned th = h <= 256u ? 256u : 512u;
     if (!psx_gpu_scanout_rgb565(&machine.gpu, w, h, stage, tw)) return false;
+    /* Temoin d'activite : barre en haut de l'ecran qui avance a chaque image emulee (visible meme si le GPU PS1 n'affiche rien). */
+    {
+        static unsigned beat;
+        unsigned len = (beat++ / 4u) % w;
+        for (unsigned y = 0; y < 3u && y < h; y++)
+            for (unsigned x = 0; x < len; x++) stage[y * tw + x] = 0x07e0u;
+    }
 
     pvr_wait_ready();
     pvr_txr_load(stage, pvr_tex, tw * h * 2u);
