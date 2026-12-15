@@ -9,6 +9,7 @@ typedef struct {
     uint32_t pc, npc, bpc;
     bool in_delay;
     uint32_t ld_reg, ld_val;      /* chargement en cours (delai d'un instruction) */
+    bool ld_merge;                /* ce chargement est un LWL/LWR : le suivant (LWL/LWR meme registre) fusionne avec lui */
     uint32_t pending_cycles;
     uint32_t insns;
 } Fast;
@@ -28,7 +29,8 @@ static inline uint8_t *fast_ptr(const Fast *f, uint32_t addr, bool write)
 {
     const PsxMachine *m = f->m;
     uint32_t seg = addr >> 29;
-    if (seg >= 6u) return NULL;                       /* kseg2 : coeur precis */
+    (void)seg;
+    if (addr & 0x40000000u) return NULL;              /* 0x40000000-0x7fffffff (hors KUSEG decode) et kseg2 : coeur precis */
     uint32_t phys = addr & 0x1fffffffu;
     if (phys < PSX_RAM_MIRROR_END) return m->memory.ram + (phys & (PSX_RAM_SIZE - 1u));
     if (phys - PSX_SCRATCH_BASE < PSX_SCRATCH_SIZE && seg != 5u)
@@ -60,7 +62,7 @@ static void fast_store_state(Fast *f)
     c->load_delay_pending = f->ld_reg != 0u;
     c->load_delay_register = (uint8_t)f->ld_reg;
     c->load_delay_value = f->ld_val;
-    c->load_delay_mergeable = false;
+    c->load_delay_mergeable = f->ld_merge;
 }
 
 static void fast_load_state(Fast *f)
@@ -70,6 +72,7 @@ static void fast_load_state(Fast *f)
     f->in_delay = c->delay_slot_pending;
     f->ld_reg = c->load_delay_pending ? c->load_delay_register : 0u;
     f->ld_val = c->load_delay_value;
+    f->ld_merge = c->load_delay_pending && c->load_delay_mergeable;
 }
 
 /* Une instruction (ou une prise d'interruption) par le coeur precis. */
@@ -181,6 +184,7 @@ bool psx_fast_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, 
         uint32_t nnpc = f->npc + 4u;       /* adresse apres l'instruction du delai */
         bool is_branch = false;
         uint32_t new_ld_reg = 0u, new_ld_val = 0u;
+        bool new_ld_merge = false;
         bool ld_cancel = false;
 
 /* ecriture d'un registre : annule le chargement en cours qui visait le meme registre */
@@ -272,13 +276,13 @@ bool psx_fast_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, 
             const uint8_t *p = fast_ptr(f, ad & ~3u, false); if (!p) goto slow;
             uint32_t w = ld32(p), n = ad & 3u;
             /* le registre peut avoir un chargement en attente : c'est sa valeur "future" qui sert de base */
-            uint32_t cur = (rt && rt == f->ld_reg) ? f->ld_val : gpr[rt];
+            uint32_t cur = (rt && rt == f->ld_reg && f->ld_merge) ? f->ld_val : gpr[rt];
             uint32_t v;
             if (op == 0x22) { static const uint32_t keep[4] = { 0x00ffffffu, 0x0000ffffu, 0x000000ffu, 0u };
                 v = (cur & keep[n]) | (w << (24u - 8u * n)); }
             else { static const uint32_t keep[4] = { 0u, 0xff000000u, 0xffff0000u, 0xffffff00u };
                 v = (cur & keep[n]) | (w >> (8u * n)); }
-            new_ld_reg = rt; new_ld_val = v; cost += 1u; break; }
+            new_ld_reg = rt; new_ld_val = v; new_ld_merge = true; cost += 1u; break; }
 
         /* --- ecritures (RAM et scratchpad seulement) --- */
         case 0x28: { uint8_t *p = fast_ptr(f, a + SIMM16(ins), true); if (!p) goto slow; *p = (uint8_t)b; fast_note_store(m, p); break; }
@@ -327,7 +331,7 @@ bool psx_fast_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, 
         if (f->ld_reg && !ld_cancel) gpr[f->ld_reg] = f->ld_val;
         gpr[0] = 0u;
         if (new_ld_reg && new_ld_reg == f->ld_reg) { /* meme cible : l'ancien est annule (deja ecrase ci-dessus par le nouveau) */ }
-        f->ld_reg = new_ld_reg; f->ld_val = new_ld_val;
+        f->ld_reg = new_ld_reg; f->ld_val = new_ld_val; f->ld_merge = new_ld_merge;
         if (is_branch) f->bpc = f->pc;
         f->pc = f->npc; f->npc = nnpc; f->in_delay = is_branch;
         f->pending_cycles += cost; since_flush += cost;

@@ -25,11 +25,12 @@ CORE_SOURCES = \
     ../../../src/media/psx_exe.c \
     ../../../src/machine/machine.c \
     ../../../src/fast/fast_cpu.c \
+    ../../../src/jit/jit.c \
     ../../../src/system/timers.c \
     ../../../src/platform/dreamcast/kos_audio_backend.c
 
 CORE_OBJECTS = $(CORE_SOURCES:.c=.o)
-CFLAGS += -I../../../include
+CFLAGS += -I../../../include -DDREAMPSX_KOS -DJIT_BATCH_CYCLES=128
 
 all: libdreampsx_game_core.a $(TARGET)
 

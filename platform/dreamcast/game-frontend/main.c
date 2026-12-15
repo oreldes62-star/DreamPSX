@@ -1,4 +1,5 @@
 #include "dreampsx/fast_cpu.h"
+#include "dreampsx/jit.h"
 #include <kos.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -278,6 +279,10 @@ int main(int argc, char **argv)
             fail_screen(15, "pre-remplissage audio");
         remaining -= frames;
     }
+    {
+        static uint32_t jit_buf[(1024 * 1024) / 4];
+        stage_msg(psx_jit_init(&machine, jit_buf, sizeof(jit_buf)) ? "   JIT SH4 actif" : "   JIT indisponible");
+    }
     stage_msg("5. demarrage audio KOS (AICA)");
     if (!psx_kos_audio_backend_start(&audio_backend, &audio_stream)) fail_screen(16, "demarrage audio");
     stage_msg("   audio KOS ok");
@@ -290,7 +295,7 @@ int main(int argc, char **argv)
     for (;;) {
         poll_pad();
         /* mode rapide : instructions simples en ligne, cas rares via le coeur precis */
-        if (!psx_fast_run(&machine, (uint32_t)TICK_CYCLES)) {
+        if (!psx_jit_run(&machine, (uint32_t)TICK_CYCLES)) {
             psx_kos_audio_backend_stop(&audio_backend);
             fail_screen(17, "emulation CPU");
         }

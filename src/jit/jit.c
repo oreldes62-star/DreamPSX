@@ -42,10 +42,13 @@ enum { C_NPC = 0, C_CYC = 1, C_BPC = 2, C_BINFO = 3, C_DIRTY = 4, C_SLOT = 5, C_
 typedef uint32_t (*JitFn)(uint32_t *, uint8_t *, JitCtx *);
 
 #define JIT_MAX_INSNS 8u
+#ifndef JIT_BATCH_CYCLES
+#define JIT_BATCH_CYCLES PSX_FAST_BATCH_CYCLES
+#endif
 #define TBL_SIZE 2048u
 #define MAP_SIZE (PSX_RAM_SIZE >> 8)
 
-typedef struct { uint32_t pc; JitFn fn; uint16_t cycles; uint8_t ninsn; uint8_t state; uint8_t ldreg, ldslot; } Entry;   /* state 1 = bloc, 2 = aucun */
+typedef struct { uint32_t pc; JitFn fn; uint16_t cycles; uint8_t ninsn; uint8_t state; uint8_t ldreg, ldslot; uint8_t entld; } Entry;   /* state 1 = bloc, 2 = aucun */
 
 static struct {
     bool ready;
@@ -125,6 +128,7 @@ static struct {
     bool fail;
     Lit lit[64];  unsigned nlit;
     Stub stub[16]; unsigned nstub;
+    bool in_delay;
 } E;
 
 static void em(unsigned op) { if (E.n >= E.cap) { E.fail = true; return; } E.buf[E.n++] = (uint16_t)op; }
@@ -172,7 +176,7 @@ static void em_guard(bool ok_if_t, uint32_t pc, uint32_t ndone, uint32_t cyc, co
     em(ok_if_t ? OP_BT(1) : OP_BF(1));
     E.stub[E.nstub].bra_at = E.n;
     E.stub[E.nstub].pc = pc;
-    E.stub[E.nstub].info = cyc | (ndone << 12) | ((p->valid ? (uint32_t)p->reg : 0u) << 20) | ((p->valid ? (uint32_t)p->slot : 0u) << 28);
+    E.stub[E.nstub].info = cyc | (ndone << 12) | ((p->valid ? (uint32_t)p->reg : 0u) << 20) | ((p->valid ? (uint32_t)p->slot : 0u) << 28) | (E.in_delay ? 0x20000000u : 0u);
     E.nstub++;
     em(OP_BRA(0));      /* deplacement complete a la fin */
     em(OP_NOP);
@@ -353,7 +357,7 @@ static void em_address(uint32_t ins, uint32_t pc, unsigned align_bits, uint32_t 
         if (simm >= -128 && simm <= 127) em(OP_ADDI(0, simm));
         else { em_lit16(2, simm); em(OP_ADD(0, 2)); }
     }
-    em_lit32(2, 0x1f800000u | align_bits);
+    em_lit32(2, 0x5f800000u | align_bits);        /* bit 30 : exclut 0x4... 0x6... (non decodes) et kseg2 */
     em(OP_TST(2, 0));
     em_guard(true, pc, ndone, cyc, pend);                 /* T=1 : dans la RAM (miroirs compris) et aligne */
     em_lit32(2, PSX_RAM_SIZE - 1u);
@@ -366,8 +370,7 @@ static void em_address(uint32_t ins, uint32_t pc, unsigned align_bits, uint32_t 
 static const uint8_t *fetch_ptr(const PsxMachine *m, uint32_t addr)
 {
     if (addr & 3u) return NULL;
-    const uint32_t seg = addr >> 29;
-    if (seg >= 6u) return NULL;
+    if (addr & 0x40000000u) return NULL;
     const uint32_t phys = addr & 0x1fffffffu;
     if (phys < PSX_RAM_MIRROR_END) return m->memory.ram + (phys & (PSX_RAM_SIZE - 1u));
     if (phys - PSX_BIOS_BASE < PSX_BIOS_SIZE) return m->memory.bios + (phys - PSX_BIOS_BASE);
@@ -386,8 +389,53 @@ static void sync_code(void *start, size_t bytes)
 #endif
 }
 
+/* Une instruction non-branche (calcul, chargement, ecriture), avec la gestion du chargement en attente. */
+static void em_plain(uint32_t ins, uint32_t pc, Kind k, uint32_t n, uint32_t *cyc, Pend *pend, uint8_t *next_slot)
+{
+    const uint32_t op = ins >> 26, rt = (ins >> 16) & 31u;
+    const unsigned dst = dest_of(ins);
+    if (k == K_LOAD) {
+        const unsigned align = (op == 0x23u) ? 3u : (op == 0x21u || op == 0x25u) ? 1u : 0u;
+        em_address(ins, pc, align, n, *cyc, pend);
+        switch (op) {
+        case 0x23: em(OP_LDL_R0(1, 10)); break;
+        case 0x21: em(OP_LDW_R0(1, 10)); break;
+        case 0x25: em(OP_LDW_R0(1, 10)); em(OP_EXTUW(1, 1)); break;
+        case 0x20: em(OP_LDB_R0(1, 10)); break;
+        default:   em(OP_LDB_R0(1, 10)); em(OP_EXTUB(1, 1)); break;
+        }
+        Pend np_ = { false, 0u, 0u };
+        if (rt) { np_.valid = true; np_.reg = (uint8_t)rt; np_.slot = *next_slot; *next_slot ^= 1u; em(OP_STL(11, 1, C_SLOT + np_.slot)); }
+        if (pend->valid && pend->reg != 0u) { em(OP_LDL(1, 11, C_SLOT + pend->slot)); stg(pend->reg, 1); }
+        *pend = np_;
+        *cyc += 2u;
+        return;
+    }
+    if (k == K_STORE) {
+        const unsigned align = (op == 0x2bu) ? 3u : (op == 0x29u) ? 1u : 0u;
+        ldg(1, rt);                                                /* valeur (r1) preservee pendant le calcul d'adresse */
+        em_address(ins, pc, align, n, *cyc, pend);
+        em(op == 0x2bu ? OP_STL_R0(10, 1) : op == 0x29u ? OP_STW_R0(10, 1) : OP_STB_R0(10, 1));
+        /* ce bloc de 256 octets contient-il du code traduit ? */
+        em(OP_LDL(2, 11, C_CMAP));
+        em(OP_SHLR8(0));
+        em(OP_LDB_R0(3, 2));
+        em(OP_TST(3, 3));
+        em(OP_BT(1));
+        em(OP_MOVI(3, 1));
+        em(OP_STL(11, 3, C_DIRTY));
+    } else {
+        em_alu(ins, pc, n, *cyc, pend);
+    }
+    if (pend->valid) {
+        if (pend->reg != dst) { em(OP_LDL(1, 11, C_SLOT + pend->slot)); stg(pend->reg, 1); }
+        pend->valid = false;
+    }
+    *cyc += 1u;
+}
+
 /* Emet un bloc a partir de pc. Retourne false si rien de traduisible. */
-static bool compile(PsxMachine *m, uint32_t pc0, Entry *ent)
+static bool compile(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_ld)
 {
     memset(&E, 0, sizeof E);
     E.buf = J.code + J.used_hw;
@@ -395,8 +443,9 @@ static bool compile(PsxMachine *m, uint32_t pc0, Entry *ent)
     if (E.cap < 600u) return false;                                  /* demande de vidage par l'appelant */
 
     uint32_t pc = pc0, n = 0u, cyc = 0u;
-    Pend pend = { false, 0u, 0u };
-    uint8_t next_slot = 0u;
+    /* entree avec un chargement en attente (registre entry_ld, valeur dans ctx->slot[0]) : il devient visible apres la 1re instruction */
+    Pend pend = { entry_ld != 0u, (uint8_t)entry_ld, 0u };
+    uint8_t next_slot = entry_ld ? 1u : 0u;
     bool ended_by_branch = false;
 
     /* prologue */
@@ -420,7 +469,8 @@ static bool compile(PsxMachine *m, uint32_t pc0, Entry *ent)
             const uint8_t *dp = fetch_ptr(m, pc + 4u);
             if (!dp) break;
             const uint32_t dins = rd32(dp);
-            if (kind_of(dins) != K_ALU) break;
+            const Kind dk = kind_of(dins);
+            if (dk == K_UNSUP || dk == K_BRANCH) break;
             const uint32_t tk = pc + 4u + ((uint32_t)(int32_t)(int16_t)ins << 2);
             const uint32_t nt = pc + 8u;
             const uint32_t cyc_here = cyc, n_here = n;
@@ -465,53 +515,18 @@ static bool compile(PsxMachine *m, uint32_t pc0, Entry *ent)
                 if (pend.reg != dst) { em(OP_LDL(1, 11, C_SLOT + pend.slot)); stg(pend.reg, 1); }
                 pend.valid = false;
             }
-            /* delai : instruction de calcul sans piege */
-            em_alu(dins, pc + 4u, n, cyc, &pend);
-            cyc += 1u; n += 1u;
+            /* delai : l'abandon dans le delai laisse le coeur precis en "delai de branchement" (voir psx_jit_run_ex) */
+            E.in_delay = true;
+            em_plain(dins, pc + 4u, dk, n, &cyc, &pend, &next_slot);
+            E.in_delay = false;
+            n += 1u;
             pc += 8u;
             ended_by_branch = true;
             break;
         }
 
-        if (k == K_LOAD) {
-            const unsigned align = (op == 0x23u) ? 3u : (op == 0x21u || op == 0x25u) ? 1u : 0u;
-            em_address(ins, pc, align, n, cyc, &pend);
-            switch (op) {
-            case 0x23: em(OP_LDL_R0(1, 10)); break;
-            case 0x21: em(OP_LDW_R0(1, 10)); break;
-            case 0x25: em(OP_LDW_R0(1, 10)); em(OP_EXTUW(1, 1)); break;
-            case 0x20: em(OP_LDB_R0(1, 10)); break;
-            default:   em(OP_LDB_R0(1, 10)); em(OP_EXTUB(1, 1)); break;
-            }
-            Pend np_ = { false, 0u, 0u };
-            if (rt) { np_.valid = true; np_.reg = (uint8_t)rt; np_.slot = next_slot; next_slot ^= 1u; em(OP_STL(11, 1, C_SLOT + np_.slot)); }
-            if (pend.valid) { if (pend.reg != 0u) { em(OP_LDL(1, 11, C_SLOT + pend.slot)); stg(pend.reg, 1); } }
-            pend = np_;
-            cyc += 2u; n += 1u; pc += 4u;
-            continue;
-        }
-
-        if (k == K_STORE) {
-            const unsigned align = (op == 0x2bu) ? 3u : (op == 0x29u) ? 1u : 0u;
-            ldg(1, rt);                                                /* valeur (r1) preservee pendant le calcul d'adresse */
-            em_address(ins, pc, align, n, cyc, &pend);
-            em(op == 0x2bu ? OP_STL_R0(10, 1) : op == 0x29u ? OP_STW_R0(10, 1) : OP_STB_R0(10, 1));
-            /* ce bloc de 256 octets contient-il du code traduit ? */
-            em(OP_LDL(2, 11, C_CMAP));
-            em(OP_SHLR8(0));
-            em(OP_LDB_R0(3, 2));
-            em(OP_TST(3, 3));
-            em(OP_BT(1));
-            em(OP_MOVI(3, 1));
-            em(OP_STL(11, 3, C_DIRTY));
-        } else {
-            em_alu(ins, pc, n, cyc, &pend);
-        }
-        if (pend.valid) {
-            if (pend.reg != dst) { em(OP_LDL(1, 11, C_SLOT + pend.slot)); stg(pend.reg, 1); }
-            pend.valid = false;
-        }
-        cyc += 1u; n += 1u; pc += 4u;
+        em_plain(ins, pc, k, n, &cyc, &pend, &next_slot);
+        n += 1u; pc += 4u;
     }
     (void)body_start;
 
@@ -571,6 +586,7 @@ static bool compile(PsxMachine *m, uint32_t pc0, Entry *ent)
     ent->fn = (JitFn)(void *)E.buf;
     ent->cycles = (uint16_t)cyc;
     ent->ninsn = (uint8_t)n;
+    ent->entld = (uint8_t)entry_ld;
     ent->ldreg = pend.valid ? pend.reg : 0u;           /* chargement encore en attente a la sortie du bloc */
     ent->ldslot = pend.slot;
     J.used_hw += (E.n + 1u) & ~(size_t)1u;                              /* garde 4 octets d'alignement */
@@ -595,6 +611,9 @@ static void flush_cache(void)
 /* ------------------------------------------------------------------------------------------------ */
 /* Dispatcher                                                                                          */
 
+#ifdef JIT_DEBUG_HIST
+uint32_t J_hist[132];
+#endif
 bool psx_jit_available(void) { return true; }
 
 bool psx_jit_init(PsxMachine *m, void *code_buffer, size_t code_size)
@@ -637,7 +656,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
     while (m->elapsed_system_cycles + pending < target && (!bounded || insns < max_instructions)) {
         if (m->memory.code_dirty) flush_cache();
 
-        if (since_flush >= PSX_FAST_BATCH_CYCLES || !jit_is_clean(m)) {
+        if (since_flush >= JIT_BATCH_CYCLES || !jit_is_clean(m)) {
             since_flush = 0u;
             FLUSH();
             if (!jit_is_clean(m)) { if (!psx_machine_step(m)) return false; insns++; continue; }
@@ -650,31 +669,45 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
         }
 
         const uint32_t pc = c->pc;
-        Entry *ent = &J.tbl[(pc >> 2) & (TBL_SIZE - 1u)];
-        bool step_only = force_step || c->delay_slot_pending || c->load_delay_pending ||
+        /* un chargement en attente (non LWL/LWR) n'empeche pas le JIT : le bloc est compile pour cette entree */
+        const unsigned entry_ld = (c->load_delay_pending && !c->load_delay_mergeable) ? c->load_delay_register : 0u;
+        Entry *ent = &J.tbl[((pc >> 2) ^ (entry_ld << 6)) & (TBL_SIZE - 1u)];
+        bool step_only = force_step || c->delay_slot_pending || (c->load_delay_pending && !entry_ld) ||
                          (m->cop0_status & (SR_USER | SR_ISOLATE)) || (pc & 3u);
         force_step = false;
 
         if (!step_only) {
-            if (ent->state == 0u || ent->pc != pc) {
-                if (J.cap_hw - J.used_hw < 600u) { flush_cache(); ent = &J.tbl[(pc >> 2) & (TBL_SIZE - 1u)]; }
+            if (ent->state == 0u || ent->pc != pc || ent->entld != entry_ld) {
+                if (J.cap_hw - J.used_hw < 600u) { flush_cache(); ent = &J.tbl[((pc >> 2) ^ (entry_ld << 6)) & (TBL_SIZE - 1u)]; }
                 ent->pc = pc;
-                if (compile(m, pc, ent)) { ent->state = 1u; J.st.blocks_compiled++; }
+                ent->entld = (uint8_t)entry_ld;
+                if (compile(m, pc, ent, entry_ld)) { ent->state = 1u; J.st.blocks_compiled++; }
                 else ent->state = 2u;
             }
             if (ent->state != 1u) step_only = true;
         }
 
         if (step_only) {
+#ifdef JIT_DEBUG_HIST
+            { const uint8_t *hp = fetch_ptr(m, pc); if (hp) { uint32_t w = rd32(hp); unsigned k = (w >> 26) == 0u ? 64u + (w & 63u) : (w >> 26);
+              J_hist[k]++; if (c->load_delay_pending) J_hist[128]++; if (c->delay_slot_pending) J_hist[129]++; if (force_step) J_hist[130]++; if (ent->state == 2u) J_hist[131]++; } }
+#endif
             FLUSH();
             uint32_t d = 0u;
+#ifdef JIT_DEBUG_DUMP
+            { extern int printf(const char *, ...); printf("STEP pc=%08x ld=%u reg=%u val=%08x\n", pc, c->load_delay_pending, c->load_delay_register, c->load_delay_value); }
+#endif
             if (!psx_fast_run_ex(m, 0x7fffffffu, 1u, &d)) return false;
+#ifdef JIT_DEBUG_DUMP
+            { extern int printf(const char *, ...); printf("  apres: pc=%08x ld=%u reg=%u val=%08x d=%u\n", c->pc, c->load_delay_pending, c->load_delay_register, c->load_delay_value, d); }
+#endif
             insns += d ? d : 1u;
             J.st.fallback_steps++;
             since_flush += 4u;
             continue;
         }
 
+        if (entry_ld) J.ctx.slot[0] = c->load_delay_value;
         const uint32_t rc = ent->fn(c->gpr, m->memory.ram, &J.ctx);
         J.st.block_runs++;
         if (rc == 0u) {
@@ -682,7 +715,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
             if (ent->ldreg) {
                 c->load_delay_pending = true; c->load_delay_register = ent->ldreg;
                 c->load_delay_value = J.ctx.slot[ent->ldslot]; c->load_delay_mergeable = false;
-            }
+            } else c->load_delay_pending = false;
             pending += ent->cycles; since_flush += ent->cycles; insns += ent->ninsn;
             J.st.insns_in_blocks += ent->ninsn;
             if (m->gte.busy_cycles) psx_gte_advance_cycles(&m->gte, ent->cycles);
@@ -691,6 +724,11 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
             const uint32_t cyc = info & 0xfffu, nd = (info >> 12) & 0xffu, ldr = (info >> 20) & 31u, ldi = (info >> 28) & 1u;
             c->pc = J.ctx.bail_pc; c->next_pc = J.ctx.bail_pc + 4u;
             c->delay_slot_pending = false;
+            if (info & 0x20000000u) {                     /* abandon dans un delai : la branche est deja resolue */
+                c->next_pc = J.ctx.next_pc;
+                c->delay_branch_pc = J.ctx.bail_pc - 4u;
+                c->delay_slot_pending = true;
+            }
             c->load_delay_mergeable = false;
             if (ldr) { c->load_delay_pending = true; c->load_delay_register = (uint8_t)ldr; c->load_delay_value = J.ctx.slot[ldi]; }
             else c->load_delay_pending = false;
