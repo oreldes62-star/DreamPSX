@@ -656,16 +656,26 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
     while (m->elapsed_system_cycles + pending < target && (!bounded || insns < max_instructions)) {
         if (m->memory.code_dirty) flush_cache();
 
-        if (since_flush >= JIT_BATCH_CYCLES || !jit_is_clean(m)) {
+        if (since_flush >= JIT_BATCH_CYCLES) {
             since_flush = 0u;
             FLUSH();
-            if (!jit_is_clean(m)) { if (!psx_machine_step(m)) return false; insns++; continue; }
             psx_machine_refresh_interrupts(m);
             if (!c->delay_slot_pending && psx_machine_interrupt_eligible(m)) {
                 if (!psx_machine_step(m)) return false;
                 insns++;
                 continue;
             }
+        }
+        if (!jit_is_clean(m)) {
+            /* transaction memoire / DMA en cours : pas precis, mais le temps est regroupe quand c'est possible */
+            if (m->dma.chopping_in_progress) { FLUSH(); if (!psx_machine_step(m)) return false; insns++; continue; }
+            m->defer_advance = true;
+            const bool ok_ = psx_machine_step(m);
+            m->defer_advance = false;
+            { const uint32_t d_ = m->deferred_cycles; m->deferred_cycles = 0u; pending += d_; since_flush += d_ ? d_ : 1u; }
+            if (!ok_) return false;
+            insns++;
+            continue;
         }
 
         const uint32_t pc = c->pc;
@@ -692,18 +702,21 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
             { const uint8_t *hp = fetch_ptr(m, pc); if (hp) { uint32_t w = rd32(hp); unsigned k = (w >> 26) == 0u ? 64u + (w & 63u) : (w >> 26);
               J_hist[k]++; if (c->load_delay_pending) J_hist[128]++; if (c->delay_slot_pending) J_hist[129]++; if (force_step) J_hist[130]++; if (ent->state == 2u) J_hist[131]++; } }
 #endif
-            FLUSH();
             uint32_t d = 0u;
+            m->defer_advance = true;
 #ifdef JIT_DEBUG_DUMP
             { extern int printf(const char *, ...); printf("STEP pc=%08x ld=%u reg=%u val=%08x\n", pc, c->load_delay_pending, c->load_delay_register, c->load_delay_value); }
 #endif
-            if (!psx_fast_run_ex(m, 0x7fffffffu, 1u, &d)) return false;
+            const bool ok2_ = psx_fast_run_ex(m, 0x7fffffffu, 1u, &d);
+            m->defer_advance = false;
+            { const uint32_t d_ = m->deferred_cycles; m->deferred_cycles = 0u; pending += d_; since_flush += d_; }
+            if (!ok2_) return false;
 #ifdef JIT_DEBUG_DUMP
             { extern int printf(const char *, ...); printf("  apres: pc=%08x ld=%u reg=%u val=%08x d=%u\n", c->pc, c->load_delay_pending, c->load_delay_register, c->load_delay_value, d); }
 #endif
             insns += d ? d : 1u;
             J.st.fallback_steps++;
-            since_flush += 4u;
+            since_flush += 1u;
             continue;
         }
 

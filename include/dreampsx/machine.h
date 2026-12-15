@@ -48,6 +48,8 @@ typedef struct {
     uint32_t spu_audio_cycle_phase;
     PsxXaResampler xa_resampler;
     uint64_t elapsed_system_cycles;
+    uint32_t deferred_cycles;   /* temps CPU pas encore applique aux peripheriques (mode JIT) */
+    bool defer_advance;
     uint32_t cop0_status;
     uint32_t cop0_cause;
     uint32_t cop0_epc;
@@ -82,6 +84,8 @@ bool psx_machine_timer_advance_clock(PsxMachine *machine, unsigned timer,
                                      PsxTimerClock clock, uint32_t ticks);
 /* Advance shared system cycles, including GPU raster and dot-clock timers. */
 bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles);
+/* comme ci-dessus, mais si machine->defer_advance : accumule dans deferred_cycles (applique plus tard par l'appelant) */
+bool psx_machine_advance_lazy(PsxMachine *machine, uint32_t cycles);
 bool psx_machine_cdrom_advance_sector(PsxMachine *machine);
 bool psx_machine_video_advance_scanline(PsxMachine *machine,
                                         PsxGpuVideoState *state);

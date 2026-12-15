@@ -175,6 +175,8 @@ void psx_machine_reset(PsxMachine *machine)
     machine->spu_audio_cycle_phase = 0u;
     psx_xa_resampler_reset(&machine->xa_resampler);
     machine->elapsed_system_cycles = 0u;
+    machine->deferred_cycles = 0u;
+    machine->defer_advance = false;
     machine->cop0_status = 0x00400000u; /* BEV=1 : exceptions vers le BIOS apres reset */
     machine->cop0_cause = 0u;
     machine->cop0_epc = 0u;
@@ -702,6 +704,12 @@ static bool psx_machine_cpu_can_run_from_scratchpad(const PsxMachine *machine)
 }
 
 /* Execute one instruction with the machine's live COP0 register state. */
+bool psx_machine_advance_lazy(PsxMachine *machine, uint32_t cycles)
+{
+    if (machine && machine->defer_advance) { machine->deferred_cycles += cycles; return true; }
+    return psx_machine_advance_system_cycles(machine, cycles);
+}
+
 bool psx_machine_step(PsxMachine *machine)
 {
     if (!machine) return false;
@@ -748,7 +756,7 @@ bool psx_machine_step(PsxMachine *machine)
         /* Feed the CPU's current baseline timing into the shared hardware
          * clock. Timer IRQs are therefore visible at the next instruction
          * boundary, not in the middle of the instruction just executed. */
-        if (!psx_machine_advance_system_cycles(
+        if (!psx_machine_advance_lazy(
                 machine, psx_cpu_last_step_cycles(cpu)))
             return false;
 

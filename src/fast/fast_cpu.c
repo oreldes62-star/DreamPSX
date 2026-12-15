@@ -51,7 +51,7 @@ static bool fast_flush_cycles(Fast *f)
 {
     uint32_t c = f->pending_cycles;
     f->pending_cycles = 0u;
-    return c == 0u || psx_machine_advance_system_cycles(f->m, c);
+    return c == 0u || psx_machine_advance_lazy(f->m, c);
 }
 
 static void fast_store_state(Fast *f)
