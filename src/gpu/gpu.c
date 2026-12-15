@@ -367,6 +367,39 @@ static bool triangle_edge_inside(int64_t edge, int ax, int ay, int bx, int by,
         triangle_edge_is_top_left(ax, ay, bx, by, reverse));
 }
 
+
+/* Plage de k (0..n) ou les trois aretes sont satisfaites sur une ligne : evite de tester chaque pixel de la boite. */
+static bool edge_k_range(int64_t e, int64_t step, bool positive, bool tl, int n, int *lo, int *hi)
+{
+    int64_t E = positive ? e : -e;
+    const int64_t S = positive ? step : -step;
+    const int64_t T = tl ? 0 : 1;
+    if (S == 0) return E >= T;
+    if (S > 0) {
+        const int64_t need = T - E;
+        const int64_t k = need <= 0 ? 0 : (need + S - 1) / S;
+        if (k > *lo) *lo = k > n + 1 ? n + 1 : (int)k;
+    } else {
+        const int64_t room = E - T;
+        if (room < 0) return false;
+        const int64_t k = room / (-S);
+        if (k < *hi) *hi = (int)k;
+    }
+    return true;
+}
+
+static bool triangle_row_span(int64_t e0, int64_t e1, int64_t e2,
+                              int64_t s0, int64_t s1, int64_t s2,
+                              bool positive, bool t0, bool t1, bool t2,
+                              int n, int *k0, int *k1)
+{
+    *k0 = 0; *k1 = n;
+    if (!edge_k_range(e0, s0, positive, t0, n, k0, k1)) return false;
+    if (!edge_k_range(e1, s1, positive, t1, n, k0, k1)) return false;
+    if (!edge_k_range(e2, s2, positive, t2, n, k0, k1)) return false;
+    return *k0 <= *k1;
+}
+
 static unsigned interpolate_color_channel(unsigned c0, unsigned c1,
                                                    unsigned c2, int64_t e0,
                                                    int64_t e1, int64_t e2,
@@ -436,7 +469,14 @@ static void execute_gouraud_triangle(PsxGpu *gpu)
         int64_t row_e2 = triangle_edge(x2, y2, x0, y0, first_px2, first_py2);
         for (int y = start_y; y <= end_y; ++y) {
             int64_t e0 = row_e0, e1 = row_e1, e2 = row_e2;
-            for (int x = start_x; x <= end_x; ++x) {
+            int kx0, kx1;
+            if (!triangle_row_span(e0, e1, e2, step_x0, step_x1, step_x2, area > 0,
+                    triangle_edge_is_top_left(x0, y0, x1, y1, area > 0),
+                    triangle_edge_is_top_left(x1, y1, x2, y2, area > 0),
+                    triangle_edge_is_top_left(x2, y2, x0, y0, area > 0),
+                    end_x - start_x, &kx0, &kx1)) { kx0 = 1; kx1 = 0; }
+            e0 += step_x0 * kx0; e1 += step_x1 * kx0; e2 += step_x2 * kx0;
+            for (int x = start_x + kx0; x <= start_x + kx1; ++x) {
             const bool inside =
                 triangle_edge_inside(e0, x0, y0, x1, y1,
                                      reverse, area > 0) &&
@@ -716,7 +756,14 @@ static void execute_textured_triangle(PsxGpu *gpu, bool modulate,
             int64_t e0 = row_e0;
             int64_t e1 = row_e1;
             int64_t e2 = row_e2;
-            for (int x = start_x; x <= end_x; ++x) {
+            int kx0, kx1;
+            if (!triangle_row_span(e0, e1, e2, step_x0, step_x1, step_x2, area > 0,
+                    triangle_edge_is_top_left(x0, y0, x1, y1, area > 0),
+                    triangle_edge_is_top_left(x1, y1, x2, y2, area > 0),
+                    triangle_edge_is_top_left(x2, y2, x0, y0, area > 0),
+                    end_x - start_x, &kx0, &kx1)) { kx0 = 1; kx1 = 0; }
+            e0 += step_x0 * kx0; e1 += step_x1 * kx0; e2 += step_x2 * kx0;
+            for (int x = start_x + kx0; x <= start_x + kx1; ++x) {
             const bool inside =
                 triangle_edge_inside(e0, x0, y0, x1, y1,
                                      reverse, area > 0) &&
@@ -913,7 +960,14 @@ static void execute_flat_triangle(PsxGpu *gpu)
         int64_t row_e2 = triangle_edge(x2, y2, x0, y0, first_px2, first_py2);
         for (int y = start_y; y <= end_y; ++y) {
             int64_t e0 = row_e0, e1 = row_e1, e2 = row_e2;
-            for (int x = start_x; x <= end_x; ++x) {
+            int kx0, kx1;
+            if (!triangle_row_span(e0, e1, e2, step_x0, step_x1, step_x2, area > 0,
+                    triangle_edge_is_top_left(x0, y0, x1, y1, area > 0),
+                    triangle_edge_is_top_left(x1, y1, x2, y2, area > 0),
+                    triangle_edge_is_top_left(x2, y2, x0, y0, area > 0),
+                    end_x - start_x, &kx0, &kx1)) { kx0 = 1; kx1 = 0; }
+            e0 += step_x0 * kx0; e1 += step_x1 * kx0; e2 += step_x2 * kx0;
+            for (int x = start_x + kx0; x <= start_x + kx1; ++x) {
             const bool reverse = area > 0;
             const bool positive_area = area > 0;
             const bool inside =
@@ -985,7 +1039,14 @@ uint64_t psx_gpu_estimate_flat_triangle_cycles_x100(const PsxGpu *gpu)
                                        first_px2, first_py2);
         for (int y = start_y; y <= end_y; ++y) {
             int64_t e0 = row_e0, e1 = row_e1, e2 = row_e2;
-            for (int x = start_x; x <= end_x; ++x) {
+            int kx0, kx1;
+            if (!triangle_row_span(e0, e1, e2, step_x0, step_x1, step_x2, area > 0,
+                    triangle_edge_is_top_left(x0, y0, x1, y1, area > 0),
+                    triangle_edge_is_top_left(x1, y1, x2, y2, area > 0),
+                    triangle_edge_is_top_left(x2, y2, x0, y0, area > 0),
+                    end_x - start_x, &kx0, &kx1)) { kx0 = 1; kx1 = 0; }
+            e0 += step_x0 * kx0; e1 += step_x1 * kx0; e2 += step_x2 * kx0;
+            for (int x = start_x + kx0; x <= start_x + kx1; ++x) {
                 const bool covered =
                     triangle_edge_inside(e0, x0, y0, x1, y1,
                                          area > 0, area > 0) &&
@@ -1053,7 +1114,14 @@ uint64_t psx_gpu_estimate_gouraud_triangle_cycles_x100(const PsxGpu *gpu)
                                        first_px2, first_py2);
         for (int y = start_y; y <= end_y; ++y) {
             int64_t e0 = row_e0, e1 = row_e1, e2 = row_e2;
-            for (int x = start_x; x <= end_x; ++x) {
+            int kx0, kx1;
+            if (!triangle_row_span(e0, e1, e2, step_x0, step_x1, step_x2, area > 0,
+                    triangle_edge_is_top_left(x0, y0, x1, y1, area > 0),
+                    triangle_edge_is_top_left(x1, y1, x2, y2, area > 0),
+                    triangle_edge_is_top_left(x2, y2, x0, y0, area > 0),
+                    end_x - start_x, &kx0, &kx1)) { kx0 = 1; kx1 = 0; }
+            e0 += step_x0 * kx0; e1 += step_x1 * kx0; e2 += step_x2 * kx0;
+            for (int x = start_x + kx0; x <= start_x + kx1; ++x) {
                 const bool covered =
                     triangle_edge_inside(e0, x0, y0, x1, y1,
                                          area > 0, area > 0) &&
@@ -1155,7 +1223,14 @@ uint64_t psx_gpu_estimate_textured_triangle_cycles_x100(const PsxGpu *gpu,
                                        first_px2, first_py2);
         for (int y = start_y; y <= end_y; ++y) {
             int64_t e0 = row_e0, e1 = row_e1, e2 = row_e2;
-            for (int x = start_x; x <= end_x; ++x) {
+            int kx0, kx1;
+            if (!triangle_row_span(e0, e1, e2, step_x0, step_x1, step_x2, area > 0,
+                    triangle_edge_is_top_left(x0, y0, x1, y1, area > 0),
+                    triangle_edge_is_top_left(x1, y1, x2, y2, area > 0),
+                    triangle_edge_is_top_left(x2, y2, x0, y0, area > 0),
+                    end_x - start_x, &kx0, &kx1)) { kx0 = 1; kx1 = 0; }
+            e0 += step_x0 * kx0; e1 += step_x1 * kx0; e2 += step_x2 * kx0;
+            for (int x = start_x + kx0; x <= start_x + kx1; ++x) {
                 const bool covered =
                     triangle_edge_inside(e0, x0, y0, x1, y1,
                                          area > 0, area > 0) &&
