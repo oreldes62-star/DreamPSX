@@ -40,13 +40,24 @@ int main(int argc, char **argv)
         if (getenv("TRACE") && (done / 338688u) % 100u == 0u) printf("t=%.2fs pc=%08x sr=%08x cause=%08x i_stat?\n", done / 33868800.0, m.cpu.pc, m.cop0_status, m.cop0_cause);
     }
 out:;
+    if (getenv("TTY")) {                     /* capture de la sortie texte (putchar/puts/printf du BIOS) pendant N secondes PS1 en mode precis */
+        uint64_t n = (uint64_t)(atof(getenv("TTY")) * 33868800.0), c0 = m.elapsed_system_cycles;
+        while (m.elapsed_system_cycles - c0 < n) {
+            uint32_t pc = m.cpu.pc & 0x1fffffffu, t1 = m.cpu.gpr[9];
+            if (getenv("CALLS") && m.cpu.pc == 0x8002ff30u) printf("CdControl cmd=%02x ra=%08x t=%.3f\n", m.cpu.gpr[4], m.cpu.gpr[31], m.elapsed_system_cycles/33868800.0);
+            if ((pc == 0xa0u && t1 == 0x3cu) || (pc == 0xb0u && t1 == 0x3du)) { putchar((int)(m.cpu.gpr[4] & 0xffu)); }
+            else if ((pc == 0xa0u && (t1 == 0x3eu || t1 == 0x3fu))) { uint32_t a = m.cpu.gpr[4] & 0x1fffffu; fputs("[", stdout); while (a < PSX_RAM_SIZE && ram[a]) putchar(ram[a++]); fputs("]", stdout); }
+            if (!psx_machine_step(&m)) break;
+        }
+        fflush(stdout);
+    }
     { FILE *rf = fopen("/tmp/ram.bin", "wb"); fwrite(ram, 1, PSX_RAM_SIZE, rf); fclose(rf); { uint32_t st = 0; psx_gpu_read_status(&m.gpu, &st); printf("GPUSTAT=%08x fill=%d copy=%d rect=%d tri=%d gtri=%d ttri=%d pend=%u pexp=%u tmode=%d cmd=%08x\n", st, m.gpu.gp0_fill_busy, m.gpu.gp0_copy_busy, m.gpu.gp0_rectangle_busy, m.gpu.gp0_triangle_busy, m.gpu.gp0_gouraud_triangle_busy, m.gpu.gp0_textured_triangle_busy, (unsigned)psx_gpu_gp0_pending(&m.gpu), (unsigned)m.gpu.parameter_expected, (int)m.gpu.transfer_mode, m.gpu.command); } printf("sp=%08x ra=%08x\n", m.cpu.gpr[29], m.cpu.gpr[31]); for (int c = 0; c < 7; c++) printf("dma%d chcr=%08x madr=%08x bcr=%08x\n", c, m.dma.channel[c].chcr, m.dma.channel[c].madr, m.dma.channel[c].bcr); }
     if (getenv("HIST")) {                    /* ou le BIOS passe-t-il son temps ? (400 000 instructions) */
         static unsigned cnt[1u << 20];
         for (unsigned i = 0; i < 400000u; i++) { if (m.cpu.pc == 0xb0u && i % 997u == 0u) printf("B0 t1=%02x a0=%08x ra=%08x\n", m.cpu.gpr[9], m.cpu.gpr[4], m.cpu.gpr[31]); cnt[(m.cpu.pc >> 2) & 0xfffffu]++; if (!psx_machine_step(&m)) break; }
         for (int k = 0; k < 8; k++) { unsigned b = 0, bi = 0; for (unsigned j = 0; j < (1u << 20); j++) if (cnt[j] > b) { b = cnt[j]; bi = j; } if (!b) break; printf("pc %08x x%u\n", bi * 4, b); cnt[bi] = 0; }
         printf("sp=%08x\n", m.cpu.gpr[29]);
-        if (getenv("SAMPLE")) { for (int k = 0; k < 40; k++) { for (unsigned i = 0; i < 300000u; i++) if (!psx_machine_step(&m)) break; printf("S pc=%08x ra=%08x\n", m.cpu.pc, m.cpu.gpr[31]); } }
+        if (getenv("SAMPLE")) { for (int k = 0; k < 40; k++) { for (unsigned i = 0; i < 300000u; i++) if (!psx_machine_step(&m)) break; uint32_t is=0,im=0; psx_bus_read32(&m.bus,0x1f801070u,&is); psx_bus_read32(&m.bus,0x1f801074u,&im); printf("S pc=%08x ra=%08x istat=%04x imask=%04x sr=%08x\n", m.cpu.pc, m.cpu.gpr[31], is, im, m.cop0_status); } }
     }
     double dt = (double)(clock() - t0) / CLOCKS_PER_SEC;
     printf("%s : %.2f s PS1 en %.2f s reels (x%.2f temps reel), pc=%08x\n", fast ? "rapide" : "lent", done / 33868800.0, dt, done / 33868800.0 / dt, m.cpu.pc);

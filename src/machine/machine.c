@@ -549,7 +549,7 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
         if (sector_period != 0u &&
             (machine->cdrom_sector_cycle_phase >= sector_period ||
              cdda_sector_drained) &&
-            machine->cdrom.data_count == 0u) {
+            (machine->cdrom.data_count == 0u || machine->cdrom.command_latency_cycles != 0u)) {
             if (psx_machine_cdrom_advance_sector(machine))
                 machine->cdrom_sector_cycle_phase = 0u;
             else if (!machine->cdrom.read_active)

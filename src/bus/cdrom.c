@@ -844,8 +844,8 @@ void psx_cdrom_unmount(PsxCdrom *cdrom)
 bool psx_cdrom_advance_sector(PsxCdrom *cdrom)
 {
     if (!cdrom || !cdrom->initialized || !cdrom->read_active ||
-        cdrom->data_count != 0u)
-        return false;
+        (cdrom->data_count != 0u && cdrom->command_latency_cycles == 0u))
+        return false;   /* avec une latence materielle, un secteur non lu est ecrase par le suivant, comme sur la console */
     increment_location(cdrom);
     if (!load_current_sector(cdrom)) {
         const bool was_cdda = cdrom->cdda_play_active;
@@ -915,7 +915,7 @@ void psx_cdrom_advance_cycles(PsxCdrom *cdrom, uint32_t cycles)
         return;
     }
 
-    if (cdrom->pending_command >= 0x15u || cdrom->pending_command == 0x07u || cdrom->pending_command == 0x0au) {
+    if (cdrom->pending_command >= 0x15u || cdrom->pending_command == 0x07u || cdrom->pending_command == 0x0au || ((cdrom->pending_command == 0x08u || cdrom->pending_command == 0x09u) && cdrom->command_latency_cycles != 0u)) {
         /* Une seconde reponse ne doit pas arriver tant que le BIOS n'a pas acquitte la premiere interruption. */
         if ((cdrom->interrupt_flags & 0x1fu) != 0u) { cdrom->command_cycles_remaining = 1u; return; }
     }
