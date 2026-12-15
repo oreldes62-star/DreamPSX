@@ -144,7 +144,8 @@ static bool present_frame(void)
     if (psx_gpu_get_display_mode_info(&machine.gpu, &mi) && mi.width && mi.height) { w = mi.width; h = mi.height; }
     if (w > 640u) w = 640u;
     if (h > 480u) h = 480u;
-    if (!psx_gpu_scanout_rgb565(&machine.gpu, w, h, sbuf, 640u)) return false;
+    /* ecran PS1 eteint (BIOS au demarrage) : le scanout refuse, on affiche du noir au lieu de s'arreter */
+    if (!psx_gpu_scanout_rgb565(&machine.gpu, w, h, sbuf, 640u)) memset(sbuf, 0, sizeof sbuf);
     static unsigned beat = 640u;
     unsigned len = (beat++ / 4u) % 640u;
     for (unsigned y = 0; y < 3u; y++) for (unsigned x = 0; x < len; x++) sbuf[y * 640u + x] = 0x07e0u;
@@ -293,9 +294,13 @@ int main(int argc, char **argv)
             psx_kos_audio_backend_stop(&audio_backend);
             fail_screen(17, "emulation CPU");
         }
-        if (!present_frame() || !psx_kos_audio_backend_poll(&audio_backend)) {
+        if (!present_frame()) {
             psx_kos_audio_backend_stop(&audio_backend);
-            fail_screen(18, "affichage / audio");
+            fail_screen(18, "affichage");
+        }
+        if (!psx_kos_audio_backend_poll(&audio_backend)) {
+            psx_kos_audio_backend_stop(&audio_backend);
+            fail_screen(19, "audio (poll)");
         }
         thd_sleep(10);
     }
