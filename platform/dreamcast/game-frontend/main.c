@@ -157,6 +157,19 @@ static bool present_frame(void)
         uint16_t *dst = vram_s + y * 640u;
         for (unsigned x = 0; x < 640u; x++) dst[x] = src[xmap[x]];
     }
+    {
+        /* vitesse mesuree : 100 pas de 10 ms PS1 = 1 s PS1 ; affichee en % du temps reel */
+        static uint64_t t0; static unsigned n; static char txt[40] = "vitesse: ...";
+        if (!t0) t0 = timer_ms_gettime64();
+        if (++n >= 20u) {
+            const uint64_t t1 = timer_ms_gettime64();
+            const unsigned ms = (unsigned)(t1 - t0);
+            snprintf(txt, sizeof txt, "vitesse: %u%% (%u ms/200ms)", ms ? 20000u / ms : 0u, ms);
+            t0 = t1; n = 0;
+        }
+        bfont_set_foreground_color(0xffffffffu);
+        bfont_draw_str(vram_s + 8u * 640u + 8u, 640u, 1, txt);
+    }
     vid_waitvbl();
     return true;
 }
