@@ -403,8 +403,8 @@ int main(int argc, char **argv)
     load_opts();
     machine.debug_spu_skip = has_opt('s');
     machine.debug_noadv = has_opt('a');
-    if (!has_opt('n') && !psx_kos_audio_backend_start(&audio_backend, &audio_stream)) fail_screen(16, "demarrage audio");
-    stage_msg("   audio KOS ok");
+    /* l'audio ne demarre que quand l'emulation est assez rapide (le pilote AICA coute du temps CPU) */
+    stage_msg("   audio KOS differe");
     stage_msg("6. Video logicielle (barre verte attendue en haut)");
     thd_sleep(3000);
     if (!pvr_present_init()) fail_screen(9, "initialisation video");
@@ -446,14 +446,16 @@ int main(int argc, char **argv)
         }
         uint64_t tb = timer_us_gettime64();
         /* trop lent (< 25 %) : le flux audio ne sert a rien et coute du temps CPU -> pause ; reprise des > 70 % */
-        if (tb - ta > 40000u) psx_kos_audio_backend_pause(&audio_backend);
+        if (!audio_backend.initialized) {
+            if (!has_opt('n') && tb - ta < 14000u && !psx_kos_audio_backend_start(&audio_backend, &audio_stream)) fail_screen(16, "demarrage audio");
+        } else if (tb - ta > 40000u) psx_kos_audio_backend_pause(&audio_backend);
         else if (tb - ta < 14000u) psx_kos_audio_backend_resume(&audio_backend);
         if ((++pc_tick & 3u) == 0u && !present_frame()) {
             psx_kos_audio_backend_stop(&audio_backend);
             fail_screen(18, "affichage");
         }
         uint64_t tc = timer_us_gettime64();
-        if (!has_opt('n') && !psx_kos_audio_backend_poll(&audio_backend)) {
+        if (audio_backend.initialized && !psx_kos_audio_backend_poll(&audio_backend)) {
             psx_kos_audio_backend_stop(&audio_backend);
             fail_screen(19, "audio (poll)");
         }
