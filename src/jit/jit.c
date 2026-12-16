@@ -16,7 +16,7 @@ void psx_jit_get_stats(PsxJitStats *o) { if (o) memset(o, 0, sizeof *o); }
 #ifdef DREAMPSX_KOS
 #include <arch/cache.h>
 #include <arch/timer.h>
-#define JNOW() 0u
+#define JNOW() ((uint32_t)timer_us_gettime64())
 #else
 #define JNOW() 0u
 #endif
@@ -690,6 +690,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
             continue;
         }
 
+        bool fresh = false;
         const uint32_t pc = c->pc;
         /* un chargement en attente (non LWL/LWR) n'empeche pas le JIT : le bloc est compile pour cette entree */
         const unsigned entry_ld = (c->load_delay_pending && !c->load_delay_mergeable) ? c->load_delay_register : 0u;
@@ -704,7 +705,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
                 ent->pc = pc;
                 ent->entld = (uint8_t)entry_ld;
                 const uint32_t t3_ = JNOW();
-                if (compile(m, pc, ent, entry_ld)) { ent->state = 1u; J.st.blocks_compiled++; }
+                if (compile(m, pc, ent, entry_ld)) { ent->state = 1u; J.st.blocks_compiled++; fresh = true; }
                 else ent->state = 2u;
                 J.st.us_compile += JNOW() - t3_;
             }
@@ -737,7 +738,9 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
         }
 
         if (entry_ld) J.ctx.slot[0] = c->load_delay_value;
+        const uint32_t tf_ = fresh ? JNOW() : 0u;
         const uint32_t rc = ent->fn(c->gpr, m->memory.ram, &J.ctx);
+        if (fresh) J.st.us_first += JNOW() - tf_;
         J.st.block_runs++;
         if (rc == 0u) {
             c->pc = J.ctx.next_pc; c->next_pc = J.ctx.next_pc + 4u;

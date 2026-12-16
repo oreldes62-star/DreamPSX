@@ -30,7 +30,7 @@ bool psx_jit_run_ex(PsxMachine *machine, uint32_t cycles, uint32_t max_instructi
 
 typedef struct {
     uint32_t blocks_compiled, flushes, block_runs, bails, fallback_steps, insns_in_blocks;
-    uint32_t us_adv, us_step, us_compile;   /* temps (us) : mise a jour des peripheriques, pas lents, compilation */
+    uint32_t us_adv, us_step, us_compile, us_first;   /* temps (us) : mise a jour des peripheriques, pas lents, compilation */
 } PsxJitStats;
 void psx_jit_get_stats(PsxJitStats *out);
 
