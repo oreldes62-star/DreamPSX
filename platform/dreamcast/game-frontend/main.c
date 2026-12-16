@@ -409,6 +409,25 @@ int main(int argc, char **argv)
     /* premiere image avant toute emulation : prouve que le PowerVR fonctionne (barre verte demi-largeur) */
     present_frame();
 
+    if (has_opt('b')) {
+        /* micro-banc : boucle MIPS triviale (4 instructions par bloc), mesure du cout pur d'un tour de dispatcher */
+        static const uint32_t prog[4] = { 0x25080001u, 0x01284821u, 0x1000fffdu, 0u };
+        memcpy(ram + 0x1000, prog, sizeof prog);
+        machine.cpu.pc = 0x80001000u; machine.cpu.next_pc = 0x80001004u;
+        for (int rep = 0; ; rep++) {
+            PsxJitStats a, b; psx_jit_get_stats(&a);
+            const uint64_t t0 = timer_us_gettime64();
+            for (int i = 0; i < 20; i++) psx_jit_run(&machine, 20000u);
+            const uint64_t t1 = timer_us_gettime64();
+            psx_jit_get_stats(&b);
+            const uint32_t runs = b.block_runs - a.block_runs;
+            snprintf(g_prof2, sizeof g_prof2, "mb %u runs %u ms", runs, (unsigned)((t1 - t0) / 1000u));
+            snprintf(g_prof3, sizeof g_prof3, "ns/run %u ins %u", runs ? (unsigned)((t1 - t0) * 1000u / runs) : 0u, b.insns_in_blocks - a.insns_in_blocks);
+            snprintf(g_prof4, sizeof g_prof4, "rep %d bl+%u", rep, b.blocks_compiled - a.blocks_compiled);
+            present_frame();
+            thd_sleep(200);
+        }
+    }
     uint64_t pc_cpu = 0, pc_vid = 0, pc_aud = 0, pc_t0 = timer_us_gettime64();
     unsigned pc_n = 0, pc_tick = 0;
     PsxJitStats st0; psx_jit_get_stats(&st0);
