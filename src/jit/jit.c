@@ -744,6 +744,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
         ent = &J.tbl[((pc >> 2) ^ (entry_ld << 6)) & (TBL_SIZE - 1u)];
         bool step_only = force_step || c->delay_slot_pending || (c->load_delay_pending && !entry_ld) ||
                          (m->cop0_status & (SR_USER | SR_ISOLATE)) || (pc & 3u);
+        const bool force_mmio_off = false;
         force_step = false;
 
         if (!step_only) {
@@ -757,6 +758,47 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
                 J.st.us_compile += JNOW() - t3_;
             }
             if (ent->state != 1u) step_only = true;
+        }
+
+        if (step_only && !force_mmio_off && !c->delay_slot_pending && !(m->cop0_status & (SR_USER | SR_ISOLATE)) && !(pc & 3u) &&
+            !m->defer_advance) {
+            /* Voie rapide MMIO : un chargement/ecriture simple vers un peripherique, sans passer par le coeur precis. */
+            const uint8_t *ip = fetch_ptr(m, pc);
+            if (ip) {
+                const uint32_t ins = rd32(ip);
+                const uint32_t op = ins >> 26, rs = (ins >> 21) & 31u, rt = (ins >> 16) & 31u;
+                if ((op == 0x20u || op == 0x21u || op == 0x23u || op == 0x24u || op == 0x25u || op == 0x28u || op == 0x29u || op == 0x2bu)) {
+                    const uint32_t addr = c->gpr[rs] + (uint32_t)(int32_t)(int16_t)ins;
+                    const bool st = op >= 0x28u;
+                    const uint32_t sz = (op == 0x20u || op == 0x24u || op == 0x28u) ? 1u : (op == 0x21u || op == 0x25u || op == 0x29u) ? 2u : 4u;
+                    const uint32_t ph = addr & 0x1fffffffu;
+                    if (!(addr & (sz - 1u)) && !(addr & 0x40000000u) && ph >= 0x1f801000u && ph < 0x1f803000u) {
+                        FLUSH();
+                        uint32_t val = 0u; bool ok = true;
+                        if (st) {
+                            const uint32_t b = c->gpr[rt];
+                            ok = sz == 1u ? psx_bus_write8(&m->bus, addr, (uint8_t)b) : sz == 2u ? psx_bus_write16(&m->bus, addr, (uint16_t)b)
+                                                                                           : psx_bus_cpu_write32(&m->bus, addr, b);
+                        } else if (sz == 1u) { uint8_t v8; ok = psx_bus_read8(&m->bus, addr, &v8); val = (op == 0x20u) ? (uint32_t)(int32_t)(int8_t)v8 : v8; }
+                        else if (sz == 2u) { uint16_t v16; ok = psx_bus_read16(&m->bus, addr, &v16); val = (op == 0x21u) ? (uint32_t)(int32_t)(int16_t)v16 : v16; }
+                        else ok = psx_bus_read32(&m->bus, addr, &val);
+                        if (ok) {
+                            const bool had_ld = c->load_delay_pending;
+                            const uint32_t old_reg = c->load_delay_register, old_val = c->load_delay_value;
+                            if (had_ld && !(!st && rt == old_reg)) { if (old_reg) c->gpr[old_reg] = old_val; }
+                            if (!st && rt) { c->load_delay_pending = true; c->load_delay_register = (uint8_t)rt; c->load_delay_value = val; c->load_delay_mergeable = false; }
+                            else c->load_delay_pending = false;
+                            c->gpr[0] = 0u;
+                            c->pc = c->next_pc; c->next_pc += 4u;
+                            const uint32_t cost = st ? 2u : 5u;
+                            pending += cost; since_flush += cost; insns++;
+                            if (m->gte.busy_cycles) psx_gte_advance_cycles(&m->gte, cost);
+                            J.st.mmio_fast++;
+                            continue;
+                        }
+                    }
+                }
+            }
         }
 
         if (step_only) {
