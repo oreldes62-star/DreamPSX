@@ -726,6 +726,90 @@ static bool jit_is_clean(const PsxMachine *m)
 #define SR_USER    0x00000002u
 #define SR_ISOLATE 0x00010000u
 
+/* ------------------------------------------------------------------------------------------------ */
+/* Boucles d'attente connues du BIOS (facon Bleemcast) : on emule la boucle en forme close, et on fait passer le temps          */
+/* au lieu d'executer des millions d'instructions. Chaque boucle est reconnue par ses mots d'instruction exacts.              */
+
+#define HLE_CHUNK 8192u
+
+enum { HLE_NONE = 0, HLE_DELAY = 1, HLE_POLL = 2, HLE_VSYNC = 3 };
+
+static const uint32_t hle_sig_delay[13] = { 0x0, 0xfc080, 0x30fc023, 0xafb80000, 0x8fb90004, 0x0, 0x27280001, 0xafa80004, 0x8fa90004, 0x0, 0x292100f0, 0x1420fff4, 0x8faf0000 };
+static const uint32_t hle_sig_poll[6] = { 0x8cac0000, 0x0, 0x6c6826, 0x1a27024, 0x11c0fffb, 0x0 };
+static const uint32_t hle_sig_vs1[6] = { 0x8fa2001c, 0x8fb8001c, 0x0, 0x2719ffff, 0x14400008, 0xafb9001c };
+static const uint32_t hle_sig_vs2[6] = { 0x3c088008, 0x8d089d9c, 0x0, 0x0105082a, 0x1420ffee, 0x0 };
+
+static inline bool hle_pc(uint32_t pc) { return pc == 0x80054160u || pc == 0x80059d54u || pc == 0x80059dc8u; }
+
+static bool hle_sig(const PsxMachine *m, uint32_t pc, const uint32_t *w, unsigned n)
+{
+    const uint8_t *p = fetch_ptr(m, pc);
+    if (!p) return false;
+    for (unsigned i = 0; i < n; i++) { uint32_t v; memcpy(&v, p + 4u * i, 4); if (v != w[i]) return false; }
+    return true;
+}
+
+static uint32_t *hle_ram(PsxMachine *m, uint32_t addr)
+{
+    const uint32_t ph = addr & 0x1fffffffu;
+    if ((addr & 3u) || ph >= PSX_RAM_MIRROR_END || (addr & 0x40000000u)) return NULL;
+    return (uint32_t *)(void *)(m->memory.ram + (ph & (PSX_RAM_SIZE - 1u)));
+}
+
+/* Retourne true si l'etat du CPU a ete avance ; *cyc / *ins : temps et instructions consommes. */
+static bool hle_run(PsxMachine *m, uint32_t pc, uint32_t budget, uint32_t *cyc, uint32_t *ins)
+{
+    PsxCpu *c = &m->cpu;
+    uint32_t *g = c->gpr;
+    if (pc == 0x80054160u) {
+        if (!hle_sig(m, pc, hle_sig_delay, 13)) return false;
+        if (c->load_delay_pending) {                     /* le 1er mot est un nop : le chargement en attente (delai de la branche) s'applique ici */
+            if (c->load_delay_register) g[c->load_delay_register] = c->load_delay_value;
+            c->load_delay_pending = false;
+        }
+        uint32_t *sp0 = hle_ram(m, g[29]), *sp4 = hle_ram(m, g[29] + 4u);
+        if (!sp0 || !sp4) return false;
+        const int32_t i = (int32_t)*sp4;
+        int64_t k = (i + 1 >= 240) ? 1 : (int64_t)240 - i;
+        if (k > 4096 || (int64_t)i + 1 < -1000000) return false;
+        uint32_t t8 = g[15];
+        for (int64_t j = 0; j < k; j++) t8 = t8 * 3u;
+        const uint32_t iv = (uint32_t)((int64_t)i + k);
+        *sp0 = t8; *sp4 = iv;
+        g[24] = t8; g[15] = t8; g[25] = iv - 1u; g[8] = iv; g[9] = iv; g[1] = 0u;
+        c->pc = 0x80054194u; c->next_pc = 0x80054198u;
+        *cyc = (uint32_t)k * 18u; *ins = (uint32_t)k * 13u;
+        return true;
+    }
+    if (pc == 0x80059d54u) {
+        if (!hle_sig(m, pc, hle_sig_poll, 6)) return false;
+        const uint32_t *w = hle_ram(m, g[5]);
+        if (!w) return false;
+        const uint32_t mem = *w;
+        if (((g[3] ^ mem) & g[2]) != 0u) return false;        /* la condition est deja remplie : la boucle sort normalement */
+        const uint32_t n = budget / 8u;
+        if (n < 2u) return false;
+        g[12] = mem; g[13] = g[3] ^ mem; g[14] = 0u;
+        *cyc = n * 8u; *ins = n * 6u;
+        return true;                                           /* pc inchange : on reste en attente */
+    }
+    if (pc == 0x80059dc8u) {
+        if (!hle_sig(m, pc, hle_sig_vs1, 6) || !hle_sig(m, 0x80059dfcu, hle_sig_vs2, 6)) return false;
+        uint32_t *cp = hle_ram(m, g[29] + 28u), *vp = hle_ram(m, 0x80079d9cu);
+        if (!cp || !vp) return false;
+        const uint32_t cv = *cp, V = *vp;
+        if (!((int32_t)V < (int32_t)g[5]) || cv < 2u) return false;
+        uint32_t n = budget / 16u;
+        if (n > cv - 1u) n = cv - 1u;
+        if (n < 1u) return false;
+        *cp = cv - n;
+        g[2] = cv - n + 1u; g[24] = cv - n + 1u; g[25] = cv - n; g[8] = V; g[1] = 1u;
+        *cyc = n * 16u; *ins = n * 12u;
+        return true;
+    }
+    return false;
+}
+
 bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, uint32_t *instructions_done)
 {
     if (!m || !J.ready || m != J.m) return psx_fast_run_ex(m, cycles, max_instructions, instructions_done);
@@ -783,11 +867,15 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
             Entry *e;
             for (;;) {
                 if (fpend >= room || fsince >= JIT_BATCH_CYCLES || m->memory.code_dirty) break;
+                if (m->lite && hle_pc(fpc)) break;
                 e = &J.tbl[(fpc >> 2) & (TBL_SIZE - 1u)];
                 if (e->pc != fpc || e->state != 1u || e->entld != 0u) break;
                 uint32_t lim = JIT_BATCH_CYCLES - fsince, lim2 = room - fpend;
                 if (lim2 < lim) lim = lim2;
                 J.ctx.lim = lim << 12;
+#ifdef JIT_HOT
+                { extern unsigned long hot_pc[1u << 22]; hot_pc[((fpc >> 2) & 0xfffffu) | ((fpc >> 31) << 20)]++; }
+#endif
                 const uint32_t frc = e->fn(c->gpr, m->memory.ram, &J.ctx);
                 runs++;
                 if (frc != 0u || J.ctx.ldinfo) {
@@ -808,7 +896,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
                 if (lk) {
                     Link *L = (Link *)(uintptr_t)lk;
                     Entry *B = &J.tbl[(fpc >> 2) & (TBL_SIZE - 1u)];
-                    if (!L->done && L->lit && L->target == fpc && B->pc == fpc && B->state == 1u && B->entld == 0u) {
+                    if (!L->done && L->lit && L->target == fpc && !(m->lite && hle_pc(fpc)) && B->pc == fpc && B->state == 1u && B->entld == 0u) {
                         *L->lit = B->body; sync_code(L->lit, 4u); L->done = 1u; J.st.links++;
                     }
                 }
@@ -823,6 +911,19 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
         J.st.us_top += tl1_ - tl0_;
         bool fresh = false;
         const uint32_t pc = c->pc;
+        if (m->lite && !bounded && hle_pc(pc) && !c->delay_slot_pending && (!c->load_delay_pending || pc == 0x80054160u) && !(m->cop0_status & (SR_USER | SR_ISOLATE)) &&
+            jit_is_clean(m)) {
+            uint64_t cur = m->elapsed_system_cycles + pending;
+            uint32_t budget = HLE_CHUNK;
+            if (target > cur && target - cur < budget) budget = (uint32_t)(target - cur);
+            uint32_t hc = 0u, hi = 0u;
+            if (budget && hle_run(m, pc, budget, &hc, &hi)) {
+                pending += hc; since_flush += hc; insns += hi;
+                J.st.hle_runs++; J.st.hle_cycles += hc;
+                if (m->gte.busy_cycles) psx_gte_advance_cycles(&m->gte, hc);
+                continue;
+            }
+        }
         /* un chargement en attente (non LWL/LWR) n'empeche pas le JIT : le bloc est compile pour cette entree */
         const unsigned entry_ld = (c->load_delay_pending && !c->load_delay_mergeable) ? c->load_delay_register : 0u;
         ent = &J.tbl[((pc >> 2) ^ (entry_ld << 6)) & (TBL_SIZE - 1u)];
