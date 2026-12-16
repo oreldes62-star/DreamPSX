@@ -502,6 +502,7 @@ int main(int argc, char **argv)
                      (st.chop_steps - st0.chop_steps) / 1000u, st.blocks_compiled - st0.blocks_compiled, st.flushes - st0.flushes);
             st0 = st; pc_cpu = pc_vid = pc_aud = 0; pc_n = 0; pc_t0 = td;
         }
-        thd_sleep(10);
+        /* pas de sommeil quand l'emulation est en retard (chaque tick PS1 de 10 ms prend deja plus que 10 ms reels) */
+        if (td - ta < 9000u) thd_sleep(1); else thd_pass();
     }
 }
