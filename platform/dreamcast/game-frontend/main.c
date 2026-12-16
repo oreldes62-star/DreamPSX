@@ -413,9 +413,12 @@ int main(int argc, char **argv)
     if (has_opt('b')) {
         /* micro-banc : boucle MIPS triviale (4 instructions par bloc), mesure du cout pur d'un tour de dispatcher */
         static const uint32_t prog[4] = { 0x25080001u, 0x01284821u, 0x1000fffdu, 0u };
-        memcpy(ram + 0x1000, prog, sizeof prog);
+        static const uint32_t prog2[5] = { 0x8d0a0000u, 0x25080004u, 0xad6a0100u, 0x1500fffcu, 0x256b0004u };
+        if (has_opt('l')) memcpy(ram + 0x1000, prog2, sizeof prog2); else memcpy(ram + 0x1000, prog, sizeof prog);
         machine.cpu.pc = 0x80001000u; machine.cpu.next_pc = 0x80001004u;
         for (int rep = 0; ; rep++) {
+            machine.cpu.pc = 0x80001000u; machine.cpu.next_pc = 0x80001004u;
+            machine.cpu.gpr[8] = 0x80002000u; machine.cpu.gpr[11] = 0x80080000u;
             PsxJitStats a, b; psx_jit_get_stats(&a);
             const uint64_t t0 = timer_us_gettime64();
             for (int i = 0; i < 20; i++) psx_jit_run(&machine, 20000u);
