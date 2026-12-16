@@ -256,6 +256,20 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
     /* NTSC and PAL horizontal periods expressed in PS1 master-clock cycles.
      * The GPU currently exposes whole-line timing, so half-line phase is
      * intentionally deferred to the interlace scheduler refinement. */
+    if (machine->lite) {
+        /* GPU instantane : les commandes en file et les operations "occupees" se terminent tout de suite, ce qui supprime les
+         * sondages de GPUSTAT et le decoupage du temps en pas de 1-16 cycles. */
+        PsxGpu *g = &machine->gpu;
+        for (unsigned it = 0u; it < 64u; ++it) {
+            const size_t pend = psx_gpu_gp0_pending(g);
+            if (!pend && !g->gp0_fill_busy && !g->gp0_copy_busy && !g->gp0_rectangle_busy && !g->gp0_triangle_busy &&
+                !g->gp0_gouraud_triangle_busy && !g->gp0_textured_triangle_busy) break;
+            if (!psx_gpu_advance_cycles_x100(g, (uint64_t)1u << 40)) return false;
+            size_t serviced = 0u;
+            if (pend && !psx_gpu_gp0_service(g, 4096u, &serviced)) return false;
+            psx_irq_set_line(&machine->irq, 1u, psx_gpu_irq_output(g));
+        }
+    }
     uint32_t remaining = cycles;
     if (remaining == 0u &&
         !psx_timers_set_sync_signal(&machine->timers, 1u,

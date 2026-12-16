@@ -433,6 +433,7 @@ int main(int argc, char **argv)
     load_opts();
     machine.debug_spu_skip = has_opt('s');
     machine.debug_noadv = has_opt('a');
+    machine.lite = !has_opt('x');
     /* l'audio ne demarre que quand l'emulation est assez rapide (le pilote AICA coute du temps CPU) */
     stage_msg("   audio KOS differe");
     stage_msg("6. Video logicielle (barre verte attendue en haut)");

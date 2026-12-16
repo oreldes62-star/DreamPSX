@@ -857,6 +857,9 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
                     const uint32_t sz = (op == 0x20u || op == 0x24u || op == 0x28u) ? 1u : (op == 0x21u || op == 0x25u || op == 0x29u) ? 2u : 4u;
                     const uint32_t ph = addr & 0x1fffffffu;
                     if (!(addr & (sz - 1u)) && !(addr & 0x40000000u) && ph >= 0x1f801000u && ph < 0x1f803000u) {
+#ifdef JIT_MMIO_HIST
+                        { extern unsigned long mmio_hist[2048][2]; mmio_hist[(ph - 0x1f801000u) >> 1][st]++; }
+#endif
                         FLUSH();
                         uint32_t val = 0u; bool ok = true;
                         if (st) {
