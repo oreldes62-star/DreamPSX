@@ -43,9 +43,13 @@ typedef struct {
     uint32_t dirty;       /* 4 */
     uint32_t slot[2];     /* 5, 6 : valeurs de chargements en attente */
     uint32_t codemap;     /* 7 : adresse de la carte du code */
+    uint32_t lim;         /* 8 : limite de cycles du chainage (acc >= lim<<12 -> retour au dispatcher) */
+    uint32_t acc;         /* 9 : cumul (cycles<<12 | instructions) des blocs executes depuis l'appel */
+    uint32_t link;        /* 10 : enregistrement de lien du dernier bloc sorti par un stub non relie */
+    uint32_t ldinfo;      /* 11 : chargement en attente a la sortie (reg | slot<<8) */
 } JitCtx;
 
-enum { C_NPC = 0, C_CYC = 1, C_BPC = 2, C_BINFO = 3, C_DIRTY = 4, C_SLOT = 5, C_CMAP = 7 };
+enum { C_NPC = 0, C_CYC = 1, C_BPC = 2, C_BINFO = 3, C_DIRTY = 4, C_SLOT = 5, C_CMAP = 7, C_LIM = 8, C_ACC = 9, C_LINK = 10, C_LDI = 11 };
 
 typedef uint32_t (*JitFn)(uint32_t *, uint8_t *, JitCtx *);
 
@@ -56,11 +60,14 @@ typedef uint32_t (*JitFn)(uint32_t *, uint8_t *, JitCtx *);
 #define TBL_SIZE 16384u
 #define MAP_SIZE (PSX_RAM_SIZE >> 8)
 
-typedef struct { uint32_t pc; JitFn fn; uint16_t cycles; uint8_t ninsn; uint8_t state; uint8_t ldreg, ldslot; uint8_t entld; } Entry;   /* state 1 = bloc, 2 = aucun */
+typedef struct { uint32_t pc; JitFn fn; uint16_t cycles; uint8_t ninsn; uint8_t state; uint8_t ldreg, ldslot; uint8_t entld; uint32_t body; } Entry;   /* state 1 = bloc, 2 = aucun */
 
 /* Disposition memoire : les donnees ecrites en permanence (ctx, compteurs) sont isolees sur leurs propres pages de 4 Kio,
  * jamais voisines du tampon de code. Sous Flycast (et tout emulateur qui detecte le code auto-modifiable par page), une ecriture
  * sur une page contenant du code deja traduit declenche une invalidation tres couteuse. */
+typedef struct { uint32_t target; uint32_t *lit; uint32_t done; } Link;
+#define LINK_MAX 24576u
+
 static struct {
     JitCtx ctx;
     PsxJitStats st;
@@ -71,6 +78,8 @@ static struct {
     size_t cap_hw, used_hw;
     Entry tbl[TBL_SIZE];
     uint8_t map[MAP_SIZE];
+    Link links[LINK_MAX];
+    unsigned nlinks;
     char pad1[4096];
 } J __attribute__((aligned(4096)));
 
@@ -97,6 +106,8 @@ static struct {
 #define OP_CMPEQ(n, m)  (0x3000u | R_(n) << 8 | R_(m) << 4)
 #define OP_CMPGT(n, m)  (0x3007u | R_(n) << 8 | R_(m) << 4)
 #define OP_CMPHI(n, m)  (0x3006u | R_(n) << 8 | R_(m) << 4)
+#define OP_CMPHS(n, m)  (0x3002u | R_(n) << 8 | R_(m) << 4)
+#define OP_JMP(n)       (0x402bu | R_(n) << 8)
 #define OP_CMPPZ(n)     (0x4011u | R_(n) << 8)
 #define OP_CMPPL(n)     (0x4015u | R_(n) << 8)
 #define OP_MOVT(n)      (0x0029u | R_(n) << 8)
@@ -131,7 +142,7 @@ static struct {
 /* ------------------------------------------------------------------------------------------------ */
 /* Etat d'emission                                                                                     */
 
-typedef struct { size_t at; uint32_t val; bool is32; } Lit;
+typedef struct { size_t at; uint32_t val; bool is32; unsigned uniq; } Lit;
 typedef struct { size_t bra_at; uint32_t pc, info; } Stub;
 typedef struct { bool valid; uint8_t reg, slot; } Pend;
 
@@ -139,7 +150,9 @@ static struct {
     uint16_t *buf;
     size_t n, cap;
     bool fail;
-    Lit lit[64];  unsigned nlit;
+    Lit lit[96];  unsigned nlit;
+    size_t uniq_at[4];
+    size_t rbra[4]; unsigned nrbra;
     Stub stub[16]; unsigned nstub;
     bool in_delay;
 } E;
@@ -148,15 +161,22 @@ static void em(unsigned op) { if (E.n >= E.cap) { E.fail = true; return; } E.buf
 
 static void em_lit32(unsigned reg, uint32_t v)
 {
-    if (E.nlit >= 64u) { E.fail = true; return; }
-    E.lit[E.nlit++] = (Lit){ E.n, v, true };
+    if (E.nlit >= 96u) { E.fail = true; return; }
+    E.lit[E.nlit++] = (Lit){ E.n, v, true, 0u };
     em(OP_LITL(reg));
 }
 static void em_lit16(unsigned reg, int32_t v)
 {
-    if (E.nlit >= 64u) { E.fail = true; return; }
-    E.lit[E.nlit++] = (Lit){ E.n, (uint32_t)v & 0xffffu, false };
+    if (E.nlit >= 96u) { E.fail = true; return; }
+    E.lit[E.nlit++] = (Lit){ E.n, (uint32_t)v & 0xffffu, false, 0u };
     em(OP_LITW(reg));
+}
+
+static void em_lit32_uniq(unsigned reg, unsigned id)
+{
+    if (E.nlit >= 96u) { E.fail = true; return; }
+    E.lit[E.nlit++] = (Lit){ E.n, 0u, true, id + 1u };
+    em(OP_LITL(reg));
 }
 
 /* constante 32 bits dans un registre hote */
@@ -434,9 +454,11 @@ static void em_plain(uint32_t ins, uint32_t pc, Kind k, uint32_t n, uint32_t *cy
         em(OP_SHLR8(0));
         em(OP_LDB_R0(3, 2));
         em(OP_TST(3, 3));
-        em(OP_BT(1));
+        em(OP_BT(3));
         em(OP_MOVI(3, 1));
         em(OP_STL(11, 3, C_DIRTY));
+        em(OP_MOVI(3, 0));
+        em(OP_STL(11, 3, C_LIM));          /* code modifie : le chainage s'arrete a la fin de ce bloc */
     } else {
         em_alu(ins, pc, n, *cyc, pend);
     }
@@ -460,6 +482,8 @@ static bool compile(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_ld)
     Pend pend = { entry_ld != 0u, (uint8_t)entry_ld, 0u };
     uint8_t next_slot = entry_ld ? 1u : 0u;
     bool ended_by_branch = false;
+    uint32_t tg[2] = { 0u, 0u }; unsigned ntg = 0u;
+    E.nrbra = 0u;
 
     /* prologue */
     em(OP_PUSH(8)); em(OP_PUSH(9)); em(OP_PUSH(10)); em(OP_PUSH(11));
@@ -489,6 +513,7 @@ static bool compile(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_ld)
             const uint32_t cyc_here = cyc, n_here = n;
 
             if (op == 0x02u || op == 0x03u) {                         /* J JAL */
+                tg[0] = ((pc + 4u) & 0xf0000000u) | ((ins & 0x03ffffffu) << 2); ntg = 1u;
                 em_const(0, ((pc + 4u) & 0xf0000000u) | ((ins & 0x03ffffffu) << 2));
                 em(OP_STL(11, 0, C_NPC));
                 if (op == 0x03u) { em_const(2, pc + 8u); stg(31, 2); }
@@ -500,6 +525,7 @@ static bool compile(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_ld)
                 if ((ins & 63u) == 0x09u && rd) { em_const(2, pc + 8u); stg(rd, 2); }
             } else {                                                   /* branches conditionnelles */
                 bool taken_if_t;
+                tg[0] = tk; tg[1] = nt; ntg = 2u;
                 if (op == 0x04u || op == 0x05u) {
                     ldg(1, rs); ldg(2, rt); em(OP_CMPEQ(2, 1));
                     taken_if_t = (op == 0x04u);
@@ -546,12 +572,40 @@ static bool compile(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_ld)
     if (n == 0u || E.fail) return false;
 
     /* sortie normale */
-    if (!ended_by_branch) { em_const(0, pc); em(OP_STL(11, 0, C_NPC)); }
-    em(OP_MOVI(0, (int)cyc)); em(OP_STL(11, 0, C_CYC));
+    if (!ended_by_branch) { em_const(0, pc); em(OP_STL(11, 0, C_NPC)); tg[0] = pc; ntg = 1u; }
+    /* cumul (cycles<<12 | instructions) ; le dispatcher le relit au retour */
+    em(OP_LDL(1, 11, C_ACC)); em_lit32(2, (cyc << 12) | n); em(OP_ADD(1, 2)); em(OP_STL(11, 1, C_ACC));
+    uint32_t lnk[2] = { 0u, 0u }; size_t lnk_stub_n = 0u;
+    if (pend.valid) {
+        em(OP_MOVI(0, (int)((unsigned)pend.reg | ((unsigned)pend.slot << 5))));
+        em(OP_STL(11, 0, C_LDI));
+        ntg = 0u;
+    }
+    if (ntg && J.nlinks + ntg <= LINK_MAX && E.nrbra < 4u) {
+        em(OP_LDL(2, 11, C_LIM)); em(OP_CMPHS(1, 2));
+        em(OP_BF(1)); E.rbra[E.nrbra++] = E.n; em(OP_BRA(0)); em(OP_MOVI(0, 0));   /* budget epuise : retour au dispatcher */
+        if (ntg == 2u) {
+            em(OP_LDL(1, 11, C_NPC)); em_const(2, tg[0]); em(OP_CMPEQ(2, 1)); em(OP_BF(2));
+        }
+        for (unsigned k = 0; k < ntg; k++) {
+            lnk[k] = J.nlinks++;
+            J.links[lnk[k]].target = tg[k]; J.links[lnk[k]].lit = NULL; J.links[lnk[k]].done = 0u;
+            em_lit32_uniq(0, k); em(OP_JMP(0)); em(OP_NOP);
+        }
+        lnk_stub_n = ntg;
+    }
     em(OP_MOVI(0, 0));
     const size_t epi = E.n;
     em(OP_POP(11)); em(OP_POP(10)); em(OP_POP(9)); em(OP_POP(8));
     em(OP_RTS); em(OP_NOP);
+    for (unsigned i = 0; i < E.nrbra; i++) E.buf[E.rbra[i]] = (uint16_t)OP_BRA((unsigned)(epi - E.rbra[i] - 2u) & 0xfffu);
+    size_t lstub_at[2] = { 0u, 0u };
+    for (unsigned k = 0; k < lnk_stub_n; k++) {
+        lstub_at[k] = E.n;
+        em_lit32(0, (uint32_t)(uintptr_t)&J.links[lnk[k]]); em(OP_STL(11, 0, C_LINK));
+        em(OP_BRA((unsigned)(epi - E.n - 2u) & 0xfffu));
+        em(OP_MOVI(0, 0));
+    }
 
     /* stubs d'abandon */
     for (unsigned i = 0; i < E.nstub; i++) {
@@ -569,6 +623,15 @@ static bool compile(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_ld)
     for (unsigned i = 0; i < E.nlit; i++) {
         if (!E.lit[i].is32) continue;
         size_t at = 0; bool found = false;
+        if (E.lit[i].uniq) {
+            if (E.n + 2u > E.cap) return false;
+            at = E.n; memset(E.buf + E.n, 0, 4); E.n += 2u; E.uniq_at[E.lit[i].uniq - 1u] = at;
+            const uintptr_t instr_ = (uintptr_t)(E.buf + E.lit[i].at);
+            const intptr_t d_ = ((intptr_t)(uintptr_t)(E.buf + at) - (intptr_t)((instr_ & ~(uintptr_t)3u) + 4u)) / 4;
+            if (d_ < 0 || d_ > 255) return false;
+            E.buf[E.lit[i].at] |= (uint16_t)d_;
+            continue;
+        }
         for (unsigned j = 0; j < np32 && !found; j++) {
             uint32_t v; memcpy(&v, E.buf + pool32_at[j], 4);
             if (v == E.lit[i].val) { at = pool32_at[j]; found = true; }
@@ -595,7 +658,13 @@ static bool compile(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_ld)
 #ifdef JIT_DEBUG_DUMP
     { extern int printf(const char *, ...); printf("BLOC pc=%08x n=%u cyc=%u:", pc0, n, cyc); for (size_t i = 0; i < E.n; i++) printf(" %04x", E.buf[i]); printf("\n"); }
 #endif
+    for (unsigned k = 0; k < lnk_stub_n; k++) {
+        uint32_t *lp = (uint32_t *)(void *)(E.buf + E.uniq_at[k]);
+        *lp = (uint32_t)(uintptr_t)(E.buf + lstub_at[k]);
+        J.links[lnk[k]].lit = lp;
+    }
     sync_code(E.buf, E.n * 2u);
+    ent->body = (uint32_t)(uintptr_t)(E.buf + body_start);
     ent->fn = (JitFn)(void *)E.buf;
     ent->cycles = (uint16_t)cyc;
     ent->ninsn = (uint8_t)n;
@@ -617,6 +686,8 @@ static void flush_cache(void)
     memset(J.tbl, 0, sizeof J.tbl);
     memset(J.map, 0, sizeof J.map);
     J.used_hw = 0u;
+    J.nlinks = 0u;
+    J.ctx.acc = 0u; J.ctx.link = 0u; J.ctx.ldinfo = 0u;
     J.m->memory.code_dirty = 0u;
     J.st.flushes++;
 }
@@ -710,24 +781,37 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
             const uint64_t room64 = target > m->elapsed_system_cycles ? target - m->elapsed_system_cycles : 0u;
             const uint32_t room = room64 > 0x7fffffffu ? 0x7fffffffu : (uint32_t)room64;
             Entry *e;
-            uint32_t frc = 0u;
             for (;;) {
                 if (fpend >= room || fsince >= JIT_BATCH_CYCLES || m->memory.code_dirty) break;
                 e = &J.tbl[(fpc >> 2) & (TBL_SIZE - 1u)];
                 if (e->pc != fpc || e->state != 1u || e->entld != 0u) break;
-                frc = e->fn(c->gpr, m->memory.ram, &J.ctx);
+                uint32_t lim = JIT_BATCH_CYCLES - fsince, lim2 = room - fpend;
+                if (lim2 < lim) lim = lim2;
+                J.ctx.lim = lim << 12;
+                const uint32_t frc = e->fn(c->gpr, m->memory.ram, &J.ctx);
                 runs++;
-                if (frc != 0u || e->ldreg) {
-                    /* abandon ou chargement en attente : traite par le chemin general */
+                if (frc != 0u || J.ctx.ldinfo) {
+                    /* abandon ou chargement en attente : traite par le chemin general (qui relit le cumul) */
                     ent = e; rc = frc;
                     J.st.block_runs += runs; J.st.insns_in_blocks += fins - insns;
                     pending = fpend; since_flush = fsince; insns = fins;
                     c->pc = fpc;
                     goto run_done;
                 }
+                const uint32_t acc = J.ctx.acc, lk = J.ctx.link;
+                J.ctx.acc = 0u; J.ctx.link = 0u;
+                const uint32_t cyc_ = acc >> 12, nin_ = acc & 4095u;
                 fpc = J.ctx.next_pc;
-                fpend += e->cycles; fsince += e->cycles; fins += e->ninsn;
-                if (m->gte.busy_cycles) psx_gte_advance_cycles(&m->gte, e->cycles);
+                fpend += cyc_; fsince += cyc_; fins += nin_;
+                if (m->gte.busy_cycles) psx_gte_advance_cycles(&m->gte, cyc_);
+                if (J.ctx.dirty) { J.ctx.dirty = 0u; m->memory.code_dirty = 1u; }
+                if (lk) {
+                    Link *L = (Link *)(uintptr_t)lk;
+                    Entry *B = &J.tbl[(fpc >> 2) & (TBL_SIZE - 1u)];
+                    if (!L->done && L->lit && L->target == fpc && B->pc == fpc && B->state == 1u && B->entld == 0u) {
+                        *L->lit = B->body; sync_code(L->lit, 4u); L->done = 1u; J.st.links++;
+                    }
+                }
             }
             J.st.block_runs += runs; J.st.insns_in_blocks += fins - insns;
             pending = fpend; since_flush = fsince; insns = fins;
@@ -830,38 +914,51 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
         const uint32_t tl2_ = JNOW();
         J.st.us_look += tl2_ - tl1_;
         const uint32_t tf_ = tl2_;
+        {
+            const uint64_t r64 = target > m->elapsed_system_cycles + pending ? target - m->elapsed_system_cycles - pending : 0u;
+            uint32_t lim = JIT_BATCH_CYCLES > since_flush ? JIT_BATCH_CYCLES - since_flush : 1u;
+            if (r64 < lim) lim = (uint32_t)r64;
+            if (lim == 0u || bounded) lim = 1u;
+            J.ctx.lim = lim << 12;
+        }
         rc = ent->fn(c->gpr, m->memory.ram, &J.ctx);
         const uint32_t tl3_ = JNOW();
         J.st.us_first += tl3_ - tf_;
         J.st.block_runs++;
 run_done:
-        if (rc == 0u) {
-            c->pc = J.ctx.next_pc; c->next_pc = J.ctx.next_pc + 4u;
-            if (ent->ldreg) {
-                c->load_delay_pending = true; c->load_delay_register = ent->ldreg;
-                c->load_delay_value = J.ctx.slot[ent->ldslot]; c->load_delay_mergeable = false;
-            } else c->load_delay_pending = false;
-            pending += ent->cycles; since_flush += ent->cycles; insns += ent->ninsn;
-            J.st.insns_in_blocks += ent->ninsn;
-            if (m->gte.busy_cycles) psx_gte_advance_cycles(&m->gte, ent->cycles);
-        } else {
-            const uint32_t info = J.ctx.bail_info;
-            const uint32_t cyc = info & 0xfffu, nd = (info >> 12) & 0xffu, ldr = (info >> 20) & 31u, ldi = (info >> 28) & 1u;
-            c->pc = J.ctx.bail_pc; c->next_pc = J.ctx.bail_pc + 4u;
-            c->delay_slot_pending = false;
-            if (info & 0x20000000u) {                     /* abandon dans un delai : la branche est deja resolue */
-                c->next_pc = J.ctx.next_pc;
-                c->delay_branch_pc = J.ctx.bail_pc - 4u;
-                c->delay_slot_pending = true;
+        {
+            const uint32_t acc = J.ctx.acc;
+            const uint32_t cyc_acc = acc >> 12, nin_acc = acc & 4095u, ldi = J.ctx.ldinfo;
+            J.ctx.acc = 0u; J.ctx.link = 0u; J.ctx.ldinfo = 0u;
+            if (J.ctx.dirty) { J.ctx.dirty = 0u; m->memory.code_dirty = 1u; }
+            pending += cyc_acc; since_flush += cyc_acc; insns += nin_acc;
+            J.st.insns_in_blocks += nin_acc;
+            if (m->gte.busy_cycles && cyc_acc) psx_gte_advance_cycles(&m->gte, cyc_acc);
+            if (rc == 0u) {
+                c->pc = J.ctx.next_pc; c->next_pc = J.ctx.next_pc + 4u;
+                if (ldi) {
+                    c->load_delay_pending = true; c->load_delay_register = (uint8_t)(ldi & 31u);
+                    c->load_delay_value = J.ctx.slot[ldi >> 5]; c->load_delay_mergeable = false;
+                } else c->load_delay_pending = false;
+            } else {
+                const uint32_t info = J.ctx.bail_info;
+                const uint32_t cyc = info & 0xfffu, nd = (info >> 12) & 0xffu, ldr = (info >> 20) & 31u, ldx = (info >> 28) & 1u;
+                c->pc = J.ctx.bail_pc; c->next_pc = J.ctx.bail_pc + 4u;
+                c->delay_slot_pending = false;
+                if (info & 0x20000000u) {                     /* abandon dans un delai : la branche est deja resolue */
+                    c->next_pc = J.ctx.next_pc;
+                    c->delay_branch_pc = J.ctx.bail_pc - 4u;
+                    c->delay_slot_pending = true;
+                }
+                c->load_delay_mergeable = false;
+                if (ldr) { c->load_delay_pending = true; c->load_delay_register = (uint8_t)ldr; c->load_delay_value = J.ctx.slot[ldx]; }
+                else c->load_delay_pending = false;
+                pending += cyc; since_flush += cyc; insns += nd;
+                J.st.insns_in_blocks += nd;
+                if (m->gte.busy_cycles) psx_gte_advance_cycles(&m->gte, cyc);
+                J.st.bails++;
+                force_step = true;
             }
-            c->load_delay_mergeable = false;
-            if (ldr) { c->load_delay_pending = true; c->load_delay_register = (uint8_t)ldr; c->load_delay_value = J.ctx.slot[ldi]; }
-            else c->load_delay_pending = false;
-            pending += cyc; since_flush += cyc; insns += nd;
-            J.st.insns_in_blocks += nd;
-            if (m->gte.busy_cycles) psx_gte_advance_cycles(&m->gte, cyc);
-            J.st.bails++;
-            force_step = true;
         }
         J.st.us_post += JNOW() - tl3_;
     }
