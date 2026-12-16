@@ -667,7 +667,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
     uint32_t rc = 0u;
     if (instructions_done) *instructions_done = 0u;
 
-#define FLUSH() do { uint32_t c_ = pending; pending = 0u; if (c_) { const uint32_t t_ = JNOW(); if (!psx_machine_advance_system_cycles(m, c_)) return false; J.st.us_adv += JNOW() - t_; } } while (0)
+#define FLUSH() do { uint32_t c_ = pending; pending = 0u; if (c_) { const uint32_t t_ = JNOW(); if (m->debug_noadv) m->elapsed_system_cycles += c_; else if (!psx_machine_advance_system_cycles(m, c_)) return false; J.st.us_adv += JNOW() - t_; } } while (0)
 
     while (m->elapsed_system_cycles + pending < target && (!bounded || insns < max_instructions)) {
         const uint32_t tl0_ = JNOW();
