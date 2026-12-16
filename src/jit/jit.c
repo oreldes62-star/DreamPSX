@@ -689,7 +689,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
         }
         if (!jit_is_clean(m)) {
             /* transaction memoire / DMA en cours : pas precis, mais le temps est regroupe quand c'est possible */
-            if (m->dma.chopping_in_progress) { FLUSH(); if (!psx_machine_step(m)) return false; insns++; continue; }
+            if (m->dma.chopping_in_progress) { FLUSH(); const uint32_t tc_ = JNOW(); J.st.chop_steps++; if (!psx_machine_step(m)) return false; J.st.us_post += JNOW() - tc_; insns++; continue; }
             const uint32_t t1_ = JNOW();
             m->defer_advance = true;
             const bool ok_ = psx_machine_step(m);

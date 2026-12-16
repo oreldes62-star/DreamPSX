@@ -423,44 +423,8 @@ int main(int argc, char **argv)
             const uint32_t runs = b.block_runs - a.block_runs;
             snprintf(g_prof2, sizeof g_prof2, "mb %u runs %u ms", runs, (unsigned)((t1 - t0) / 1000u));
             snprintf(g_prof3, sizeof g_prof3, "ns/run %u ins %u", runs ? (unsigned)((t1 - t0) * 1000u / runs) : 0u, b.insns_in_blocks - a.insns_in_blocks);
-            snprintf(g_prof4, sizeof g_prof4, "rep %d bl+%u", rep, b.blocks_compiled - a.blocks_compiled);
-            present_frame();
-            thd_sleep(200);
-        }
-    }
-    uint64_t pc_cpu = 0, pc_vid = 0, pc_aud = 0, pc_t0 = timer_us_gettime64();
-    unsigned pc_n = 0, pc_tick = 0;
-    PsxJitStats st0; psx_jit_get_stats(&st0);
-    for (;;) {
-        poll_pad();
-        uint64_t ta = timer_us_gettime64();
-        /* mode rapide : instructions simples en ligne, cas rares via le coeur precis */
-        if (!psx_jit_run(&machine, (uint32_t)TICK_CYCLES)) {
-            psx_kos_audio_backend_stop(&audio_backend);
-            fail_screen(17, "emulation CPU");
-        }
-        uint64_t tb = timer_us_gettime64();
-        if ((++pc_tick & 3u) == 0u && !present_frame()) {
-            psx_kos_audio_backend_stop(&audio_backend);
-            fail_screen(18, "affichage");
-        }
-        uint64_t tc = timer_us_gettime64();
-        if (!has_opt('n') && !psx_kos_audio_backend_poll(&audio_backend)) {
-            psx_kos_audio_backend_stop(&audio_backend);
-            fail_screen(19, "audio (poll)");
-        }
-        uint64_t td = timer_us_gettime64();
-        pc_cpu += tb - ta; pc_vid += tc - tb; pc_aud += td - tc;
-        if (++pc_n >= 20u) {
-            const uint64_t tot = td - pc_t0 ? td - pc_t0 : 1u;
-            PsxJitStats st; psx_jit_get_stats(&st);
-            snprintf(g_prof2, sizeof g_prof2, "cpu %u%% vid %u%% aud %u%%",
-                     (unsigned)(pc_cpu * 100u / tot), (unsigned)(pc_vid * 100u / tot), (unsigned)(pc_aud * 100u / tot));
-            snprintf(g_prof3, sizeof g_prof3, "ins %uk lents %uk runs %uk", (st.insns_in_blocks - st0.insns_in_blocks) / 1000u,
-                     (st.fallback_steps - st0.fallback_steps) / 1000u, (st.block_runs - st0.block_runs) / 1000u);
-            snprintf(g_prof4, sizeof g_prof4, "per%u pas%u blc%u top%u rch%u apr%u",
-                     (st.us_adv - st0.us_adv) / 1000u, (st.us_step - st0.us_step) / 1000u, (st.us_first - st0.us_first) / 1000u,
-                     (st.us_top - st0.us_top) / 1000u, (st.us_look - st0.us_look) / 1000u, (st.us_post - st0.us_post) / 1000u);
+            snprintf(g_prof4, sizeof g_prof4, "chop %uk bl+%u fl+%u",
+                     (st.chop_steps - st0.chop_steps) / 1000u, st.blocks_compiled - st0.blocks_compiled, st.flushes - st0.flushes);
             st0 = st; pc_cpu = pc_vid = pc_aud = 0; pc_n = 0; pc_t0 = td;
         }
         thd_sleep(10);
