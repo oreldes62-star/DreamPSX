@@ -115,6 +115,18 @@ static bool open_disc(void)
                                      read_at, &bin_file);
 }
 
+/* Options d'experimentation : fichier /cd/OPT.TXT facultatif (lettres). n = sans audio AICA. */
+static char g_opt[16];
+static bool has_opt(char c) { for (const char *p = g_opt; *p; ++p) if (*p == c) return true; return false; }
+static void load_opts(void)
+{
+    file_t f = fs_open("/cd/OPT.TXT", O_RDONLY);
+    if (f == FILEHND_INVALID) return;
+    ssize_t n = fs_total(f);
+    if (n > 0 && n < (ssize_t)sizeof g_opt && safe_read(f, (uint8_t *)g_opt, (size_t)n)) g_opt[n] = 0;
+    fs_close(f);
+}
+
 static bool load_bios(void)
 {
     file_t f = fs_open("/cd/PSXBIOS.BIN", O_RDONLY);
@@ -388,7 +400,8 @@ int main(int argc, char **argv)
 #endif
     }
     stage_msg("5. demarrage audio KOS (AICA)");
-    if (!psx_kos_audio_backend_start(&audio_backend, &audio_stream)) fail_screen(16, "demarrage audio");
+    load_opts();
+    if (!has_opt('n') && !psx_kos_audio_backend_start(&audio_backend, &audio_stream)) fail_screen(16, "demarrage audio");
     stage_msg("   audio KOS ok");
     stage_msg("6. Video logicielle (barre verte attendue en haut)");
     thd_sleep(3000);
@@ -413,7 +426,7 @@ int main(int argc, char **argv)
             fail_screen(18, "affichage");
         }
         uint64_t tc = timer_us_gettime64();
-        if (!psx_kos_audio_backend_poll(&audio_backend)) {
+        if (!has_opt('n') && !psx_kos_audio_backend_poll(&audio_backend)) {
             psx_kos_audio_backend_stop(&audio_backend);
             fail_screen(19, "audio (poll)");
         }
