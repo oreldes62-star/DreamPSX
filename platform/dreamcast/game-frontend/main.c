@@ -445,6 +445,9 @@ int main(int argc, char **argv)
             fail_screen(17, "emulation CPU");
         }
         uint64_t tb = timer_us_gettime64();
+        /* trop lent (< 25 %) : le flux audio ne sert a rien et coute du temps CPU -> pause ; reprise des > 70 % */
+        if (tb - ta > 40000u) psx_kos_audio_backend_pause(&audio_backend);
+        else if (tb - ta < 14000u) psx_kos_audio_backend_resume(&audio_backend);
         if ((++pc_tick & 3u) == 0u && !present_frame()) {
             psx_kos_audio_backend_stop(&audio_backend);
             fail_screen(18, "affichage");
