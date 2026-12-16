@@ -50,6 +50,7 @@ typedef struct {
     uint64_t elapsed_system_cycles;
     uint32_t deferred_cycles;   /* temps CPU pas encore applique aux peripheriques (mode JIT) */
     bool defer_advance;
+    bool debug_spu_skip;        /* experience : ne pas mixer le SPU */
     bool fast_timing;           /* vitesse avant exactitude : pas de 16 cycles au lieu de 1 pendant les transferts GPU */
     uint32_t cop0_status;
     uint32_t cop0_cause;

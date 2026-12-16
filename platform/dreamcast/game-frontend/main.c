@@ -401,6 +401,7 @@ int main(int argc, char **argv)
     }
     stage_msg("5. demarrage audio KOS (AICA)");
     load_opts();
+    machine.debug_spu_skip = has_opt('s');
     if (!has_opt('n') && !psx_kos_audio_backend_start(&audio_backend, &audio_stream)) fail_screen(16, "demarrage audio");
     stage_msg("   audio KOS ok");
     stage_msg("6. Video logicielle (barre verte attendue en haut)");
