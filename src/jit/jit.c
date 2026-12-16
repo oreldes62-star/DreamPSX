@@ -16,7 +16,11 @@ void psx_jit_get_stats(PsxJitStats *o) { if (o) memset(o, 0, sizeof *o); }
 #ifdef DREAMPSX_KOS
 #include <arch/cache.h>
 #include <arch/timer.h>
+#ifdef JIT_PROF
 #define JNOW() ((uint32_t)timer_us_gettime64())
+#else
+#define JNOW() 0u
+#endif
 #else
 #define JNOW() 0u
 #endif
@@ -659,6 +663,8 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
     const bool bounded = max_instructions != 0xffffffffu;
     uint32_t pending = 0u, since_flush = 0u, insns = 0u;
     bool force_step = false;
+    Entry *ent = NULL;
+    uint32_t rc = 0u;
     if (instructions_done) *instructions_done = 0u;
 
 #define FLUSH() do { uint32_t c_ = pending; pending = 0u; if (c_) { const uint32_t t_ = JNOW(); if (!psx_machine_advance_system_cycles(m, c_)) return false; J.st.us_adv += JNOW() - t_; } } while (0)
@@ -695,13 +701,47 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
             continue;
         }
 
+        /* Boucle rapide : enchaine les blocs deja traduits sans repasser par le reste du dispatcher. Valable seulement tant que
+         * aucun etat "precis" n'est en attente (delai de branche/chargement, transaction, mode utilisateur...). */
+        if (!bounded && !force_step && !c->delay_slot_pending && !c->load_delay_pending && !(c->pc & 3u) &&
+            !(m->cop0_status & (SR_USER | SR_ISOLATE))) {
+            uint32_t fpc = c->pc;
+            uint32_t fpend = pending, fsince = since_flush, fins = insns, runs = 0u;
+            const uint64_t room64 = target > m->elapsed_system_cycles ? target - m->elapsed_system_cycles : 0u;
+            const uint32_t room = room64 > 0x7fffffffu ? 0x7fffffffu : (uint32_t)room64;
+            Entry *e;
+            uint32_t frc = 0u;
+            for (;;) {
+                if (fpend >= room || fsince >= JIT_BATCH_CYCLES || m->memory.code_dirty) break;
+                e = &J.tbl[(fpc >> 2) & (TBL_SIZE - 1u)];
+                if (e->pc != fpc || e->state != 1u || e->entld != 0u) break;
+                frc = e->fn(c->gpr, m->memory.ram, &J.ctx);
+                runs++;
+                if (frc != 0u || e->ldreg) {
+                    /* abandon ou chargement en attente : traite par le chemin general */
+                    ent = e; rc = frc;
+                    J.st.block_runs += runs; J.st.insns_in_blocks += fins - insns;
+                    pending = fpend; since_flush = fsince; insns = fins;
+                    c->pc = fpc;
+                    goto run_done;
+                }
+                fpc = J.ctx.next_pc;
+                fpend += e->cycles; fsince += e->cycles; fins += e->ninsn;
+                if (m->gte.busy_cycles) psx_gte_advance_cycles(&m->gte, e->cycles);
+            }
+            J.st.block_runs += runs; J.st.insns_in_blocks += fins - insns;
+            pending = fpend; since_flush = fsince; insns = fins;
+            c->pc = fpc; c->next_pc = fpc + 4u; c->load_delay_pending = false;
+            if (runs) continue;
+        }
+
         const uint32_t tl1_ = JNOW();
         J.st.us_top += tl1_ - tl0_;
         bool fresh = false;
         const uint32_t pc = c->pc;
         /* un chargement en attente (non LWL/LWR) n'empeche pas le JIT : le bloc est compile pour cette entree */
         const unsigned entry_ld = (c->load_delay_pending && !c->load_delay_mergeable) ? c->load_delay_register : 0u;
-        Entry *ent = &J.tbl[((pc >> 2) ^ (entry_ld << 6)) & (TBL_SIZE - 1u)];
+        ent = &J.tbl[((pc >> 2) ^ (entry_ld << 6)) & (TBL_SIZE - 1u)];
         bool step_only = force_step || c->delay_slot_pending || (c->load_delay_pending && !entry_ld) ||
                          (m->cop0_status & (SR_USER | SR_ISOLATE)) || (pc & 3u);
         force_step = false;
@@ -748,10 +788,11 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
         const uint32_t tl2_ = JNOW();
         J.st.us_look += tl2_ - tl1_;
         const uint32_t tf_ = tl2_;
-        const uint32_t rc = ent->fn(c->gpr, m->memory.ram, &J.ctx);
+        rc = ent->fn(c->gpr, m->memory.ram, &J.ctx);
         const uint32_t tl3_ = JNOW();
         J.st.us_first += tl3_ - tf_;
         J.st.block_runs++;
+run_done:
         if (rc == 0u) {
             c->pc = J.ctx.next_pc; c->next_pc = J.ctx.next_pc + 4u;
             if (ent->ldreg) {
