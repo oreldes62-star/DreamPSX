@@ -664,6 +664,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
 #define FLUSH() do { uint32_t c_ = pending; pending = 0u; if (c_) { const uint32_t t_ = JNOW(); if (!psx_machine_advance_system_cycles(m, c_)) return false; J.st.us_adv += JNOW() - t_; } } while (0)
 
     while (m->elapsed_system_cycles + pending < target && (!bounded || insns < max_instructions)) {
+        const uint32_t tl0_ = JNOW();
         if (m->memory.code_dirty) flush_cache();
 
         if (since_flush >= JIT_BATCH_CYCLES) {
@@ -673,7 +674,9 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
             psx_machine_refresh_interrupts(m);
             J.st.us_compile += JNOW() - ti_;
             if (!c->delay_slot_pending && psx_machine_interrupt_eligible(m)) {
+                const uint32_t te_ = JNOW();
                 if (!psx_machine_step(m)) return false;
+                J.st.us_top += JNOW() - te_;
                 insns++;
                 continue;
             }
@@ -692,6 +695,8 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
             continue;
         }
 
+        const uint32_t tl1_ = JNOW();
+        J.st.us_top += tl1_ - tl0_;
         bool fresh = false;
         const uint32_t pc = c->pc;
         /* un chargement en attente (non LWL/LWR) n'empeche pas le JIT : le bloc est compile pour cette entree */
@@ -740,9 +745,12 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
         }
 
         if (entry_ld) J.ctx.slot[0] = c->load_delay_value;
-        const uint32_t tf_ = JNOW();
+        const uint32_t tl2_ = JNOW();
+        J.st.us_look += tl2_ - tl1_;
+        const uint32_t tf_ = tl2_;
         const uint32_t rc = ent->fn(c->gpr, m->memory.ram, &J.ctx);
-        J.st.us_first += JNOW() - tf_;
+        const uint32_t tl3_ = JNOW();
+        J.st.us_first += tl3_ - tf_;
         J.st.block_runs++;
         if (rc == 0u) {
             c->pc = J.ctx.next_pc; c->next_pc = J.ctx.next_pc + 4u;
@@ -772,6 +780,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
             J.st.bails++;
             force_step = true;
         }
+        J.st.us_post += JNOW() - tl3_;
     }
     FLUSH();
     if (instructions_done) *instructions_done = insns;
