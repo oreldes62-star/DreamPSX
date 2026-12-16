@@ -426,7 +426,7 @@ int main(int argc, char **argv)
                      (unsigned)(pc_cpu * 100u / tot), (unsigned)(pc_vid * 100u / tot), (unsigned)(pc_aud * 100u / tot));
             snprintf(g_prof3, sizeof g_prof3, "ins %uk lents %uk runs %uk", (st.insns_in_blocks - st0.insns_in_blocks) / 1000u,
                      (st.fallback_steps - st0.fallback_steps) / 1000u, (st.block_runs - st0.block_runs) / 1000u);
-            snprintf(g_prof4, sizeof g_prof4, "per %u pas %u comp %u 1er %u ms bl+%u",
+            snprintf(g_prof4, sizeof g_prof4, "per %u pas %u irq %u blocs %u ms bl+%u",
                      (st.us_adv - st0.us_adv) / 1000u, (st.us_step - st0.us_step) / 1000u, (st.us_compile - st0.us_compile) / 1000u,
                      (st.us_first - st0.us_first) / 1000u, st.blocks_compiled - st0.blocks_compiled);
             st0 = st; pc_cpu = pc_vid = pc_aud = 0; pc_n = 0; pc_t0 = td;

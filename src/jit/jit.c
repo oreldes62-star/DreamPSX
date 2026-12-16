@@ -669,7 +669,9 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
         if (since_flush >= JIT_BATCH_CYCLES) {
             since_flush = 0u;
             FLUSH();
+            const uint32_t ti_ = JNOW();
             psx_machine_refresh_interrupts(m);
+            J.st.us_compile += JNOW() - ti_;
             if (!c->delay_slot_pending && psx_machine_interrupt_eligible(m)) {
                 if (!psx_machine_step(m)) return false;
                 insns++;
@@ -738,9 +740,9 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
         }
 
         if (entry_ld) J.ctx.slot[0] = c->load_delay_value;
-        const uint32_t tf_ = fresh ? JNOW() : 0u;
+        const uint32_t tf_ = JNOW();
         const uint32_t rc = ent->fn(c->gpr, m->memory.ram, &J.ctx);
-        if (fresh) J.st.us_first += JNOW() - tf_;
+        J.st.us_first += JNOW() - tf_;
         J.st.block_runs++;
         if (rc == 0u) {
             c->pc = J.ctx.next_pc; c->next_pc = J.ctx.next_pc + 4u;
