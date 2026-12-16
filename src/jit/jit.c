@@ -62,6 +62,7 @@ typedef struct { uint32_t pc; JitFn fn; uint16_t cycles; uint8_t ninsn; uint8_t 
  * jamais voisines du tampon de code. Sous Flycast (et tout emulateur qui detecte le code auto-modifiable par page), une ecriture
  * sur une page contenant du code deja traduit declenche une invalidation tres couteuse. */
 static struct {
+    uint32_t poll_addr, poll_val, poll_streak;
     JitCtx ctx;
     PsxJitStats st;
     char pad0[4096];
@@ -773,6 +774,9 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
                     const uint32_t sz = (op == 0x20u || op == 0x24u || op == 0x28u) ? 1u : (op == 0x21u || op == 0x25u || op == 0x29u) ? 2u : 4u;
                     const uint32_t ph = addr & 0x1fffffffu;
                     if (!(addr & (sz - 1u)) && !(addr & 0x40000000u) && ph >= 0x1f801000u && ph < 0x1f803000u) {
+#ifdef JIT_MMIO_HIST
+                        { extern unsigned long mmio_hist[64][2]; mmio_hist[((ph - 0x1f801000u) >> 4) & 63u][st]++; }
+#endif
                         FLUSH();
                         uint32_t val = 0u; bool ok = true;
                         if (st) {
@@ -790,7 +794,14 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
                             else c->load_delay_pending = false;
                             c->gpr[0] = 0u;
                             c->pc = c->next_pc; c->next_pc += 4u;
-                            const uint32_t cost = st ? 2u : 5u;
+                            uint32_t cost = st ? 2u : 5u;
+                            /* Detection d'attente active : meme registre relu avec la meme valeur -> le temps s'ecoule plus vite
+                             * (le peripherique change d'etat plus tot, la boucle de sondage sort apres moins d'iterations). */
+                            if (st) J.poll_streak = 0u;
+                            else if (addr == J.poll_addr && val == J.poll_val) {
+                                if (J.poll_streak < 64u) J.poll_streak++;
+                                if (J.poll_streak >= 4u) cost += J.poll_streak * 4u;
+                            } else { J.poll_addr = addr; J.poll_val = val; J.poll_streak = 0u; }
                             pending += cost; since_flush += cost; insns++;
                             if (m->gte.busy_cycles) psx_gte_advance_cycles(&m->gte, cost);
                             J.st.mmio_fast++;
