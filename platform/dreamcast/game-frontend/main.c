@@ -64,17 +64,47 @@ static bool safe_read(file_t f, uint8_t *dst, size_t length)
     return true;
 }
 
-static bool read_at(void *context, size_t offset, void *dst, size_t length)
+/* Cache de lecture : blocs de 64 Ko (16 blocs, remplacement tournant). Le GD-ROM est tres lent en temps reel : le BIOS PS1 relit
+ * les memes secteurs et lit sequentiellement, donc on evite de retourner sur le disque. */
+#define RC_BLK 65536u
+#define RC_N 16u
+static uint8_t g_rc_data[RC_N][RC_BLK] __attribute__((aligned(32)));
+static uint32_t g_rc_idx[RC_N];
+static uint32_t g_rc_len[RC_N];
+static bool g_rc_ok[RC_N];
+static unsigned g_rc_next;
+
+static bool rc_fetch(file_t f, uint32_t blk, unsigned *slot)
 {
-    file_t f = *(file_t *)context;
-    if (f == FILEHND_INVALID || offset > 0x7fffffffu ||
-        length > 0x7fffffffu - offset ||
-        fs_seek(f, (off_t)offset, SEEK_SET) != (off_t)offset) return false;
-    if (!safe_read(f, (uint8_t *)dst, length)) return false;
+    for (unsigned i = 0; i < RC_N; i++) if (g_rc_ok[i] && g_rc_idx[i] == blk) { *slot = i; return true; }
+    const size_t off = (size_t)blk * RC_BLK;
+    if (off >= bin_size) return false;
+    size_t len = bin_size - off; if (len > RC_BLK) len = RC_BLK;
+    const unsigned s = g_rc_next; g_rc_next = (g_rc_next + 1u) % RC_N;
+    g_rc_ok[s] = false;
+    if (fs_seek(f, (off_t)off, SEEK_SET) != (off_t)off) return false;
+    if (!safe_read(f, g_rc_data[s], len)) return false;
+    g_rc_idx[s] = blk; g_rc_len[s] = (uint32_t)len; g_rc_ok[s] = true;
+    *slot = s;
     return true;
 }
 
-/* This frontend accepts one root-level BIN referenced by GAME.CUE. */
+static bool read_at(void *context, size_t offset, void *dst, size_t length)
+{
+    file_t f = *(file_t *)context;
+    if (f == FILEHND_INVALID || offset > 0x7fffffffu || length > 0x7fffffffu - offset) return false;
+    uint8_t *out = (uint8_t *)dst;
+    while (length) {
+        unsigned slot;
+        const uint32_t blk = (uint32_t)(offset / RC_BLK), in = (uint32_t)(offset % RC_BLK);
+        if (!rc_fetch(f, blk, &slot) || in >= g_rc_len[slot]) return false;
+        size_t n = g_rc_len[slot] - in; if (n > length) n = length;
+        memcpy(out, g_rc_data[slot] + in, n);
+        out += n; offset += n; length -= n;
+    }
+    return true;
+}
+
 static bool open_disc(void)
 {
     file_t f = fs_open("/cd/GAME.CUE", O_RDONLY);
