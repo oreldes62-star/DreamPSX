@@ -77,6 +77,7 @@ set(DREAMPSX_TESTS
     test_gte
     test_gpu
     test_gpu_hw
+    test_gte_fast
     test_gpu_texture_clip
     test_gpu_texture_wrap
     test_gpu_raw_texture

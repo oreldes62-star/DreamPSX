@@ -20,6 +20,9 @@ typedef struct PsxGte {
 void psx_gte_reset(PsxGte *gte);
 
 /* Execute one COP2 command immediately (useful for isolated arithmetic tests). */
+/* Fonction qui execute une commande (NULL si inconnue) : le code traduit l'appelle directement. */
+typedef void (*PsxGteOperation)(PsxGte *gte, uint32_t instruction);
+PsxGteOperation psx_gte_operation(uint32_t instruction);
 bool psx_gte_execute(PsxGte *gte, uint32_t instruction);
 /* Queue a timed command; results become visible when its latency expires. */
 bool psx_gte_issue(PsxGte *gte, uint32_t instruction);

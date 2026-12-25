@@ -637,6 +637,7 @@ void psx_gpu_hw_covered(PsxGpu *gpu, unsigned x, unsigned y, unsigned w, unsigne
             l->vram_bg = true; l->uploaded = true; l->overwritten = 0u;
             continue;
         }
+        if (w <= 2u) continue;                  /* simple nettoyage du bord (Tekken 3, a chaque image) : invisible, et cher a dessiner */
         l = hw_writable(hw, i);
         {
             const HwRect c = { l->left, l->top, l->right, l->bottom };
