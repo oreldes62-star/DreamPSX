@@ -64,7 +64,7 @@ typedef uint32_t (*JitFn)(uint32_t *, uint8_t *, JitCtx *);
 #define TBL_SIZE (TBL_GAME + TBL_KERNEL)
 #define MAP_SIZE (PSX_RAM_SIZE >> PSX_CODE_MAP_SHIFT)
 
-typedef struct { uint32_t pc; JitFn fn; uint16_t cycles; uint8_t ninsn; uint8_t state; uint8_t ldreg, ldslot; uint8_t entld; uint32_t body; } Entry;   /* state 1 = bloc, 2 = aucun */
+typedef struct { uint32_t pc; JitFn fn; uint16_t cycles; uint8_t ninsn; uint8_t state; uint8_t ldreg, ldslot; uint8_t entld; bool hle; uint32_t body; } Entry;   /* state 1 = bloc, 2 = aucun */
 
 /* Disposition memoire : les donnees ecrites en permanence (ctx, compteurs) sont isolees sur leurs propres pages de 4 Kio,
  * jamais voisines du tampon de code. Sous Flycast (et tout emulateur qui detecte le code auto-modifiable par page), une ecriture
@@ -1063,6 +1063,16 @@ static bool idle_same(IdleState *s, const PsxCpu *c, uint32_t pc, uint32_t val)
     return false;
 }
 
+/* Cycles jusqu'au prochain evenement du port manette (0xffffffff : aucun). */
+static uint32_t sio_event(const PsxMachine *m)
+{
+    uint32_t e = 0xffffffffu;
+    if (m->sio.transfer_pending) e = m->sio.transfer_cycles_remaining;
+    if (m->sio.ack_scheduled && m->sio.ack_delay_remaining < e) e = m->sio.ack_delay_remaining;
+    if (m->sio.dsr_cycles_remaining != 0u && m->sio.dsr_cycles_remaining < e) e = m->sio.dsr_cycles_remaining;
+    return e;
+}
+
 /* Temps a laisser passer : jusqu'a la fin de la ligne video (c'est la que tombent HBlank et VBlank). */
 static uint32_t idle_skip(const PsxMachine *m, uint32_t pending, uint64_t target)
 {
@@ -1070,17 +1080,41 @@ static uint32_t idle_skip(const PsxMachine *m, uint32_t pending, uint64_t target
     const uint64_t cur = m->elapsed_system_cycles + pending;
     uint32_t n = used < line ? line - used : 0u;
     /* dialogue avec la manette en cours : s'arreter pile au prochain evenement (l'impulsion /ACK est tres courte) */
-    if (m->sio.transfer_pending || m->sio.ack_scheduled || m->sio.dsr_cycles_remaining != 0u) {
-        uint32_t e = 0xffffffffu;
-        if (m->sio.transfer_pending) e = m->sio.transfer_cycles_remaining;
-        if (m->sio.ack_scheduled && m->sio.ack_delay_remaining < e) e = m->sio.ack_delay_remaining;
-        if (m->sio.dsr_cycles_remaining != 0u && m->sio.dsr_cycles_remaining < e) e = m->sio.dsr_cycles_remaining;
-        e = e > pending ? e - pending : 0u;
-        if (e < n) n = e;
+    {
+        uint32_t e = sio_event(m);
+        if (e != 0xffffffffu) { e = e > pending ? e - pending : 0u; if (e < n) n = e; }
     }
     if (cur >= target) return 0u;
     if (target - cur < n) n = (uint32_t)(target - cur);
     return n;
+}
+
+/* Lecture d'un registre materiel qui vient de rendre val : le code qui suit va-t-il relire en boucle ? Reconnu par la forme.
+ *  1) lw/lhu r ; nop ; andi t,r,bits ; beqz|bnez t -> lw ; nop
+ *  2) la meme avec un compteur d'essais dans la pile (pilote manette du BIOS : 81 essais, 60 fois par seconde pour un port vide).
+ * Retour : 0 non, 1 attente simple, 2 attente avec compteur (*left essais restants, *ctr le compteur). */
+static unsigned poll_shape(const PsxMachine *m, uint32_t pc, uint32_t val, uint32_t **ctr, uint32_t *left)
+{
+    const uint8_t *const p = fetch_ptr(m, pc);
+    uint32_t w[5], b[6];
+    if (!p || (pc & 0xffffu) < 24u || (pc & 0xffffu) > 0xffe0u) return 0u;
+    memcpy(w, p, sizeof w);
+    const uint32_t rt = (w[0] >> 16) & 31u, rd = (w[2] >> 16) & 31u, br = w[3] >> 26;
+    if (w[1] || (w[2] >> 26) != 0x0cu || ((w[2] >> 21) & 31u) != rt || rd == 0u || (br != 4u && br != 5u) || (w[3] & 0x03ff0000u) != rd << 21) return 0u;
+    if (((val & w[2] & 0xffffu) == 0u) != (br == 4u)) return 0u;                 /* la condition est remplie : on sort */
+    if ((w[3] & 0xffffu) == 0xfffcu) return w[4] == 0u ? 1u : 0u;
+    if ((w[3] & 0xffffu) != 0xfff6u || (w[4] & 0xffe00000u) != 0x8fa00000u) return 0u;
+    memcpy(b, p - 24, sizeof b);
+    const uint32_t v = (w[4] >> 16) & 31u, off = w[4] & 0xffffu, ra = (b[0] >> 16) & 31u, rb = (b[3] >> 16) & 31u;
+    if (b[0] != (0x8fa00000u | ra << 16 | off) || (b[1] >> 16) != (0x2800u | v << 5 | v) || b[2] != (0x38000001u | v << 21 | v << 16) ||
+        b[3] != (0x24000001u | ra << 21 | rb << 16) || (b[4] >> 16) != (0x1400u | v << 5) || b[5] != (0xafa00000u | rb << 16 | off)) return 0u;
+    const uint32_t sp = m->cpu.gpr[29] + (uint32_t)(int32_t)(int16_t)off;
+    if ((sp & 3u) || (sp & 0x1fffffffu) >= PSX_RAM_MIRROR_END || (sp & 0x40000000u)) return 0u;
+    *ctr = (uint32_t *)(void *)(m->memory.ram + (sp & (PSX_RAM_SIZE - 1u)));
+    const int32_t n = (int32_t)(int16_t)b[1] - (int32_t)**ctr;
+    if (n <= 0 || n > 4096) return 0u;
+    *left = (uint32_t)n;
+    return 2u;
 }
 
 /* Le programme est-il en train d'attendre ? On suit un tour de boucle instruction par instruction : c'est une attente s'il revient au meme
@@ -1091,8 +1125,8 @@ static uint32_t idle_skip(const PsxMachine *m, uint32_t pending, uint64_t target
 #ifndef JIT_PROBE
 #define JIT_PROBE 1
 #endif
-#define PROBE_STEPS 700u
-#define PROBE_STORES 64u
+#define PROBE_STEPS 300u
+#define PROBE_STORES 24u
 static int idle_probe(PsxMachine *m, uint32_t *ins, uint32_t *cyc)
 {
     PsxCpu *const c = &m->cpu;
@@ -1150,7 +1184,7 @@ static int idle_probe(PsxMachine *m, uint32_t *ins, uint32_t *cyc)
 
 bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, uint32_t *instructions_done)
 {
-    static uint32_t probe_wait, probe_backoff, idle_run, idle_left;
+    static uint32_t probe_wait, probe_backoff, idle_run, idle_left, probe_known[64];
     if (!m || !J.ready || m != J.m) return psx_fast_run_ex(m, cycles, max_instructions, instructions_done);
     PsxCpu *c = &m->cpu;
     const uint64_t target = m->elapsed_system_cycles + cycles;
@@ -1191,20 +1225,33 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
             }
             if (JIT_PROBE && m->lite && !bounded) {
                 /* attente reconnue : une ligne video a la fois, pour qu'une interruption y mette fin tout de suite */
-                if (idle_left == 0u && probe_wait != 0u) probe_wait--;
+                /* les endroits deja reconnus sont verifies tout de suite, le reste de moins en moins souvent */
+                uint32_t *const known_ = &probe_known[(c->pc >> 2) & 63u];
+                if (idle_left == 0u && probe_wait != 0u && *known_ != c->pc) probe_wait--;
                 else if (idle_left == 0u && !c->delay_slot_pending && !c->load_delay_pending && !(c->pc & 3u) && jit_is_clean(m) &&
-                         !(m->cop0_status & (SR_USER | SR_ISOLATE))) {
+                         (m->cop0_status & (SR_USER | SR_ISOLATE | 1u)) == 1u) {      /* pas dans un gestionnaire d'interruption */
                     uint32_t cy_ = 0u;
+                    const uint32_t from_ = c->pc;
                     const int r_ = idle_probe(m, &insns, &cy_);
                     pending += cy_;
                     if (r_ < 0) return false;
-                    if (r_) { idle_run = r_ == 2 ? 64u : idle_run ? (idle_run < 8u ? idle_run * 4u : 32u) : 1u; idle_left = idle_run; probe_backoff = 0u; }
-                    else { idle_run = 0u; probe_backoff = probe_backoff ? (probe_backoff < 512u ? probe_backoff * 2u : 1024u) : 4u; probe_wait = probe_backoff; }
+                    if (r_) { idle_run = r_ == 2 ? 64u : idle_run ? (idle_run < 8u ? idle_run * 4u : 32u) : 1u; idle_left = idle_run; probe_backoff = 0u; *known_ = from_; }
+                    else {
+                        if (*known_ == from_) *known_ = 0xffffffffu;
+                        idle_run = 0u; probe_backoff = probe_backoff ? (probe_backoff < 512u ? probe_backoff * 2u : 1024u) : 32u; probe_wait = probe_backoff; }
                 }
                 if (idle_left != 0u) {
-                    const uint32_t n_ = idle_skip(m, pending, target);
-                    idle_left--;
-                    if (n_) { pending += n_; since_flush = JIT_BATCH_CYCLES; J.st.idle_cycles += n_; }
+                    /* boucle serree : ligne apres ligne, jusqu'a ce qu'une interruption soit prete */
+                    while (idle_left != 0u) {
+                        const uint32_t n_ = idle_skip(m, pending, target);
+                        if (n_ == 0u) { idle_left--; break; }
+                        idle_left--;
+                        pending += n_; J.st.idle_cycles += n_;
+                        FLUSH();
+                        psx_machine_refresh_interrupts(m);
+                        since_flush = JIT_BATCH_CYCLES;
+                        if (psx_machine_interrupt_eligible(m)) break;
+                    }
                     continue;
                 }
             }
@@ -1234,9 +1281,8 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
             Entry *e;
             for (;;) {
                 if (fpend >= room || fsince >= JIT_BATCH_CYCLES || m->memory.code_dirty || idle_wanted) break;
-                if (m->lite && hle_pc(fpc)) break;
                 e = &J.tbl[tbl_index(fpc, 0u)];
-                if (e->pc != fpc || e->state != 1u || e->entld != 0u) break;
+                if (e->pc != fpc || e->state != 1u || e->entld != 0u || (e->hle && m->lite)) break;
                 uint32_t lim = JIT_BATCH_CYCLES - fsince, lim2 = room - fpend;
                 if (lim2 < lim) lim = lim2;
                 J.ctx.lim = lim << 12;
@@ -1305,7 +1351,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
                 ent->pc = pc;
                 ent->entld = (uint8_t)entry_ld;
                 const uint32_t t3_ = JNOW();
-                if (compile(m, pc, ent, entry_ld)) { ent->state = 1u; J.st.blocks_compiled++; fresh = true; }
+                if (compile(m, pc, ent, entry_ld)) { ent->state = 1u; ent->hle = hle_pc(pc); J.st.blocks_compiled++; fresh = true; }
                 else ent->state = 2u;
                 J.st.us_compile += JNOW() - t3_;
             }
@@ -1353,9 +1399,20 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
                             if (m->gte.busy_cycles) psx_gte_advance_cycles(&m->gte, cost);
                             J.st.mmio_fast++;
                             if (st) idle_io.valid = false;
-                            else if (m->lite && !bounded && idle_same(&idle_io, c, pc, val)) {
+                            else if (m->lite && !bounded) {
+                                uint32_t *ctr_ = NULL, left_ = 0u;
+                                const unsigned shape_ = slow_reg ? 0u : poll_shape(m, pc, val, &ctr_, &left_);
+                                if (shape_ == 2u && ph == 0x1f801070u && (rd32(ip + 8) & 0xffffu) == 0x80u) {
+                                    /* seul le port manette peut y mettre fin : passer les essais d'un coup, jusqu'a son prochain evenement */
+                                    const uint32_t e_ = sio_event(m);
+                                    if (e_ != 0xffffffffu && e_ / 12u + 1u < left_) left_ = e_ / 12u + 1u;
+                                    *ctr_ += left_; pending += left_ * 12u; insns += left_ * 10u; since_flush = JIT_BATCH_CYCLES; J.st.idle_cycles += left_ * 12u;
+                                    continue;
+                                }
+                                if (shape_ != 1u && !idle_same(&idle_io, c, pc, val)) continue;
                                 uint32_t n_ = idle_skip(m, pending, target);
-                                if (!slow_reg && n_ > 256u) n_ = 256u;   /* manette, I_STAT : reponse en quelques centaines de cycles */
+                                const uint32_t cap_ = ph == 0x1f801070u ? 1024u : 256u;
+                                if (!slow_reg && n_ > cap_) n_ = cap_;   /* manette, I_STAT : reponse en quelques centaines de cycles */
                                 pending += n_; since_flush = JIT_BATCH_CYCLES; J.st.idle_cycles += n_;
                             }
                             continue;

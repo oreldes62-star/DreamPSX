@@ -10,7 +10,7 @@
  * response, despite the parameter names. The payload is interleaved stereo
  * PCM16; keep the scratch area bounded and 32-byte aligned.
  */
-#define PSX_DREAMCAST_AUDIO_CALLBACK_MAX_FRAMES 1024u
+#define PSX_DREAMCAST_AUDIO_CALLBACK_MAX_FRAMES 2048u
 
 typedef struct {
     PsxAudioBuffer *source;
@@ -19,6 +19,10 @@ typedef struct {
     uint64_t callback_count;
     uint64_t silence_frames;
     uint64_t oversized_requests;
+    /* Reserve visee dans la file (trames), 0 = lecture directe. Sinon la lecture accelere ou ralentit de 4 % au plus pour garder cette
+     * reserve : une emulation a 97 % ou un pas plus long que les autres ne fait pas de trou dans le son. */
+    uint32_t target_frames;
+    int16_t work[(PSX_DREAMCAST_AUDIO_CALLBACK_MAX_FRAMES + PSX_DREAMCAST_AUDIO_CALLBACK_MAX_FRAMES / 16u) * PSX_AUDIO_CHANNEL_COUNT];
     bool initialized;
 } PsxDreamcastAudioStream;
 

@@ -55,7 +55,7 @@ int main(int argc, char **argv)
         psx_fast_run(&m, 338688u);
         if (use_hw && getenv("HWDBG") && i % 20 == 0) {
             fprintf(stderr, "t=%u disp=(%u,%u) draw=(%u,%u) :", i, m.gpu.display.start_x, m.gpu.display.start_y, m.gpu.draw_area_left, m.gpu.draw_area_top);
-            for (int k = 0; k < PSX_HW_LISTS; ++k) fprintf(stderr, " [%d used=%d key=%d,%d n=%u st=%d]", k, hw.list[k].used, hw.list[k].key_x, hw.list[k].key_y, hw.list[k].count, hw.list[k].stale);
+            for (int k = 0; k < PSX_HW_LISTS; ++k) fprintf(stderr, " [%d used=%d key=%d,%d n=%u st=%d]", k, hw.list[k]->used, hw.list[k]->key_x, hw.list[k]->key_y, hw.list[k]->count, hw.list[k]->stale);
             fprintf(stderr, " shown=%d\n", hw.shown_valid);
         }
     }

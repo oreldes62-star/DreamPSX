@@ -158,19 +158,20 @@ static void draw_pass(PsxMachine *m, const PsxHwList *l, TexSlot *const *slot_of
         {
             const float z = 0.001f + (float)i * 1e-5f;
             const unsigned alpha = t->blend == 1 ? 0x80u : (t->blend == 4 ? 0x40u : 0xffu);
-            for (int k = 0; k < 3; ++k) {
-                pvr_vertex_t v;
-                unsigned r = t->v[k].r, g = t->v[k].g, b = t->v[k].b;
+            for (int k = 0; k < 3; ++k) {                 /* ecrit directement dans la file d'attente du SH4 */
+                const PsxHwVertex *const p = &t->v[k];
+                pvr_vertex_t *const v = pvr_dr_target();
+                unsigned r = p->r, g = p->g, b = p->b;
                 if (textured) { r = r > 127u ? 255u : r * 2u; g = g > 127u ? 255u : g * 2u; b = b > 127u ? 255u : b * 2u; }
-                memset(&v, 0, sizeof v);
-                v.flags = k == 2 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
-                v.x = (t->v[k].x - ox) * sx;
-                v.y = (t->v[k].y - oy) * sy;
-                v.z = z;
-                v.u = (t->v[k].u + 0.0f) * (1.0f / 256.0f);
-                v.v = (t->v[k].v + 0.0f) * (1.0f / 256.0f);
-                v.argb = pack_argb(alpha, r, g, b);
-                pvr_prim(&v, sizeof v);
+                v->flags = k == 2 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+                v->x = (p->x - ox) * sx;
+                v->y = (p->y - oy) * sy;
+                v->z = z;
+                v->u = p->u * (1.0f / 256.0f);
+                v->v = p->v * (1.0f / 256.0f);
+                v->argb = pack_argb(alpha, r, g, b);
+                v->oargb = 0u;
+                pvr_dr_commit(v);
             }
         }
     }
@@ -221,6 +222,9 @@ static void update_text(const char *l0, const char *l1, const char *l2, const ch
     pvr_txr_load(g_txt_buf, g_txt_tex, sizeof g_txt_buf);
     g_txt_ready = true;
 }
+
+/* Numero de la derniere image complete du jeu (change quand il y a du nouveau a montrer). */
+uint32_t hwpvr_serial(void) { return g_hw.shown_serial; }
 
 bool hwpvr_present(PsxMachine *m, const char *l0, const char *l1, const char *l2, const char *l3)
 {

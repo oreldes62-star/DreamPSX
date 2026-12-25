@@ -16,6 +16,7 @@
 static char g_prof2[64] = "", g_prof3[64] = "", g_prof4[80] = "";
 
 #define TICK_CYCLES 338688u
+#define AUDIO_START_FRAMES 7680u         /* de quoi remplir le tampon de l'AICA et garder 70 ms d'avance */
 #define AUDIO_PREFILL_FRAMES PSX_AUDIO_BUFFER_CAPACITY_FRAMES
 
 static uint8_t ram[PSX_RAM_SIZE] __attribute__((aligned(32)));
@@ -284,7 +285,9 @@ static bool present_frame(void)
 {
     static uint64_t t0; static unsigned n; static char txt[40] = "vitesse: ...";
     if (!t0) t0 = timer_ms_gettime64();
-    if (++n >= 20u) {
+    static unsigned lines;
+    if (++n >= (lines < 12u ? 20u : 60u)) {
+        lines++;
         const uint64_t t1 = timer_ms_gettime64();
         const unsigned ms = (unsigned)(t1 - t0);
         /* temps PS1 reellement emule (une image affichee = 4 pas de 10 ms) */
@@ -566,14 +569,17 @@ int main(int argc, char **argv)
         }
     }
     uint64_t pc_cpu = 0, pc_vid = 0, pc_aud = 0, pc_t0 = timer_us_gettime64();
-    unsigned pc_n = 0, pc_tick = 0;
+    unsigned pc_n = 0, pc_tick = 0, since_shown = 0;
+    uint32_t last_serial = 0u;
     PsxJitStats st0; psx_jit_get_stats(&st0);
     unsigned speed_pct = 0u;
     int64_t ahead_us = 0;
-    bool audio_failed = false;
+    uint64_t due_us = 0u;                /* heure a laquelle le pas suivant devrait commencer */
+    bool audio_failed = false, priming = false;
+    audio_stream.target_frames = 3584u;          /* une demande de l AICA (2048) + 35 ms de marge */
     for (;;) {
         poll_pad();
-        machine.audio_muted = !audio_backend.initialized || audio_backend.paused;   /* pas de son a fabriquer si rien n'est joue */
+        machine.audio_muted = !priming && (!audio_backend.initialized || audio_backend.paused);   /* pas de son a fabriquer si rien n'est joue */
         uint64_t ta = timer_us_gettime64();
         /* mode rapide : instructions simples en ligne, cas rares via le coeur precis */
         if (!psx_jit_run(&machine, (uint32_t)TICK_CYCLES)) {
@@ -583,11 +589,26 @@ int main(int argc, char **argv)
         uint64_t tb = timer_us_gettime64();
         /* Son : seulement si l'emulation tient la cadence en moyenne (un seul pas rapide ne suffit pas), sinon il hacherait et ferait lire la
          * musique du disque pour rien. speed_pct = vitesse moyenne en %, mise a jour toutes les 20 mesures. */
-        if (!audio_backend.initialized) {
-            if (!has_opt('n') && !audio_failed && speed_pct >= 90u && !psx_kos_audio_backend_start(&audio_backend, &audio_stream)) audio_failed = true;
+        if (!audio_backend.initialized || audio_backend.paused) {
+            if (!priming) {
+                if (!has_opt('n') && !audio_failed && speed_pct >= 90u) { psx_audio_buffer_reset(&machine.audio_output); priming = true; }
+            } else if (speed_pct < 70u) priming = false;
+            else if (atomic_load(&machine.audio_output.frame_count) >= AUDIO_START_FRAMES) {      /* reserve faite : on lance la lecture */
+                priming = false;
+                if (audio_backend.initialized) psx_kos_audio_backend_resume(&audio_backend);
+                else if (!psx_kos_audio_backend_start(&audio_backend, &audio_stream)) audio_failed = true;
+            }
         } else if (speed_pct < 70u) psx_kos_audio_backend_pause(&audio_backend);
-        else if (speed_pct >= 90u) psx_kos_audio_backend_resume(&audio_backend);
-        if ((++pc_tick & 3u) == 0u && !present_frame()) {
+        /* une image nouvelle est montree au plus vite (jusqu'a 50 par seconde si l'emulation est en avance), sinon toutes les 40 ms */
+        ++pc_tick;
+        ++since_shown;
+        bool show = since_shown >= 4u;
+#ifdef DREAMPSX_HWGPU
+        if (!show && hwpvr_serial() != last_serial && since_shown >= (ahead_us > 0 ? 2u : 3u)) show = true;
+        if (show) last_serial = hwpvr_serial();
+#endif
+        if (show) since_shown = 0u;
+        if (show && !present_frame()) {
             psx_kos_audio_backend_stop(&audio_backend);
             fail_screen(18, "affichage");
         }
@@ -602,23 +623,32 @@ int main(int argc, char **argv)
             const uint64_t tot = td - pc_t0 ? td - pc_t0 : 1u;
             speed_pct = (unsigned)(20u * 10000u * 100ull / tot);
             PsxJitStats st; psx_jit_get_stats(&st);
-            snprintf(g_prof2, sizeof g_prof2, "cpu %u%% vid %u%% aud %u%% dsk %u%%",
-                     (unsigned)(pc_cpu * 100u / tot), (unsigned)(pc_vid * 100u / tot), (unsigned)(pc_aud * 100u / tot), (unsigned)(g_rc_us * 100u / tot)); g_rc_us = 0;
+            static unsigned shows;                         /* redessiner le texte coute cher : une mesure sur trois une fois lance */
+            if (shows < 12u || shows % 3u == 0u) {
+            /* son : reserve en ms / echantillons manquants (ms) depuis le debut */
+            snprintf(g_prof2, sizeof g_prof2, "cpu %u%% vid %u%% dsk %u%% son %u/%u", (unsigned)(pc_cpu * 100u / tot), (unsigned)(pc_vid * 100u / tot),
+                     (unsigned)(g_rc_us * 100u / tot), (unsigned)atomic_load(&machine.audio_output.frame_count) * 10u / 441u,
+                     (unsigned)(audio_stream.silence_frames * 10u / 441u)); g_rc_us = 0;
             snprintf(g_prof3, sizeof g_prof3, "ins %uk lents %uk runs %uk", (st.insns_in_blocks - st0.insns_in_blocks) / 1000u,
                      (st.fallback_steps - st0.fallback_steps) / 1000u, (st.block_runs - st0.block_runs) / 1000u);
             /* t = temps PS1 ecoule, att = part du temps passee a attendre, mm = acces aux registres, vid = vidages du code traduit */
             snprintf(g_prof4, sizeof g_prof4, "t%us att%u%% mm%uk bl%u vid%u", (unsigned)(machine.elapsed_system_cycles / 33868800u),
                      (st.idle_cycles - st0.idle_cycles) / (20u * TICK_CYCLES / 100u), (st.mmio_fast - st0.mmio_fast) / 1000u,
                      st.blocks_compiled - st0.blocks_compiled, st.flushes - st0.flushes);
+            }
+            shows++;
             st0 = st; pc_cpu = pc_vid = pc_aud = 0; pc_n = 0; pc_t0 = td;
         }
         /* cadence : dormir seulement si l'emulation est en avance sur le temps reel (et non des qu'un pas isole a ete rapide) */
-        ahead_us += 10000 - (int64_t)(timer_us_gettime64() - ta);
-        if (ahead_us < -30000) ahead_us = -30000;           /* retard ancien oublie : pas de rattrapage en accelere */
+        {
+            const uint64_t now = timer_us_gettime64();
+            if (!due_us) due_us = now;
+            due_us += 10000u;
+            if (now > due_us + 60000u) due_us = now - 60000u;   /* retard ancien oublie : pas de rattrapage en accelere */
+            ahead_us = (int64_t)(due_us - now);
+        }
         if (ahead_us > 1500) {
-            const uint64_t t0 = timer_us_gettime64();
             thd_sleep((unsigned)(ahead_us / 1000));
-            ahead_us -= (int64_t)(timer_us_gettime64() - t0);
         } else thd_pass();
     }
 }

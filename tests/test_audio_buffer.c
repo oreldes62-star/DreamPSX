@@ -47,12 +47,12 @@ int main(void)
            input[(PSX_AUDIO_BUFFER_CAPACITY_FRAMES - 1u) * 2u]);
 
     /* Consume most frames, then write across the physical end of the ring. */
-    assert(psx_audio_buffer_read(&buffer, output, 4090u) == 4090u);
+    assert(psx_audio_buffer_read(&buffer, output, PSX_AUDIO_BUFFER_CAPACITY_FRAMES - 6u) == PSX_AUDIO_BUFFER_CAPACITY_FRAMES - 6u);
     assert(psx_audio_buffer_write(&buffer, input, 6u) == 6u);
     assert(buffer.frame_count == 12u);
     assert(psx_audio_buffer_read(&buffer, output, 12u) == 12u);
-    assert(output[0] == input[8180u]);
-    assert(output[1] == input[8181u]);
+    assert(output[0] == input[(PSX_AUDIO_BUFFER_CAPACITY_FRAMES - 6u) * 2u]);
+    assert(output[1] == input[(PSX_AUDIO_BUFFER_CAPACITY_FRAMES - 6u) * 2u + 1u]);
     assert(output[12u] == input[0]);
     assert(output[13u] == input[1]);
     assert(buffer.frame_count == 0u);

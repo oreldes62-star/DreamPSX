@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <stdatomic.h>
 
-#define PSX_AUDIO_BUFFER_CAPACITY_FRAMES 4096u
+#define PSX_AUDIO_BUFFER_CAPACITY_FRAMES 8192u
 #define PSX_AUDIO_CHANNEL_COUNT 2u
 
 typedef struct {

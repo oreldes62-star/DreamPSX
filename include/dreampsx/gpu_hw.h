@@ -59,7 +59,9 @@ typedef struct {
 
 typedef struct PsxGpuHw {
     bool enabled;
-    PsxHwList list[PSX_HW_LISTS];
+    PsxHwList body[PSX_HW_LISTS + 1u];
+    PsxHwList *list[PSX_HW_LISTS];
+    PsxHwList *spare;            /* corps libre (NULL quand 'shown' n'est plus dans list[]) */
     int cur;                     /* liste courante (zone de dessin active), -1 si aucune */
     uint32_t page_gen[32];       /* compteurs de modification par page 64x256 de la VRAM */
     uint32_t clock;
@@ -67,7 +69,7 @@ typedef struct PsxGpuHw {
     bool prev_vblank;
     bool shown_valid;            /* 'shown' contient l'image complete a afficher par-dessus la VRAM */
     uint32_t shown_serial;       /* augmente a chaque nouvelle publication */
-    PsxHwList shown;             /* derniere image complete (copie prise au VBlank) */
+    PsxHwList *shown;            /* derniere image complete ; partagee avec list[] sans copie, jusqu'a ce que le jeu redessine dedans */
 } PsxGpuHw;
 
 void psx_gpu_hw_init(PsxGpuHw *hw);

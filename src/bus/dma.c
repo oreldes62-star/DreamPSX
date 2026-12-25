@@ -729,8 +729,14 @@ bool psx_dma_execute_gpu_linked_list_fifo_window(PsxDmaController *dma,
         uint32_t address = channel->madr & 0x00fffffcu, packets = 0u, words = 0u;
         while (!dma_list_end(address) && packets < 65536u && words < 1048576u) {
             const uint32_t *node = (const uint32_t *)(const void *)(memory->ram + (address & (PSX_RAM_SIZE - 4u)));
-            const uint32_t header = *node, count = header >> 24u;
+            uint32_t header = *node, count;
             ++packets;
+            while ((header >> 24u) == 0u && !dma_list_end(header) && packets < 65536u) {      /* case vide de la table de profondeur */
+                address = header & 0x00fffffcu;
+                node = (const uint32_t *)(const void *)(memory->ram + (address & (PSX_RAM_SIZE - 4u)));
+                header = *node; ++packets;
+            }
+            count = header >> 24u;
             if (count != 0u) {
                 if ((address & (PSX_RAM_SIZE - 1u)) + 4u + count * 4u > PSX_RAM_SIZE || !psx_gpu_gp0_direct(gpu, node + 1, count)) return false;
                 words += count;

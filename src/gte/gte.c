@@ -1174,6 +1174,16 @@ static bool gte_execute_immediate(PsxGte *gte, uint32_t instruction)
 
     if (!gte) return false;
     command = instruction & 0x3fu;
+    if (command == 0x06u) {                       /* NCLIP, coordonnees d'ecran habituelles (-1024..1023) : 32 bits suffisent */
+        const uint32_t p0 = gte->data[12], p1 = gte->data[13], p2 = gte->data[14];
+        const int32_t ax = (int16_t)p0, ay = (int32_t)p0 >> 16, bx = (int16_t)p1, by = (int32_t)p1 >> 16, cx = (int16_t)p2, cy = (int32_t)p2 >> 16;
+        if ((((uint32_t)(ax + 1024) | (uint32_t)(ay + 1024) | (uint32_t)(bx + 1024) | (uint32_t)(by + 1024) | (uint32_t)(cx + 1024) |
+              (uint32_t)(cy + 1024)) & ~2047u) == 0u) {
+            gte->data[24] = (uint32_t)((bx - ax) * (cy - ay) - (cx - ax) * (by - ay));
+            gte->control[31] = 0u;
+            return true;
+        }
+    }
     if (command == 0x01u) {
         uint32_t accumulated_flags = 0u;
         if (gte_rtps_can_be_fast(gte, instruction)) gte_execute_rtps_fast(gte, instruction, 0u, &accumulated_flags);

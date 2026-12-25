@@ -37,13 +37,13 @@ moins que la realite (une image affichee = 4 pas de 10 ms) ; il utilise maintena
 | Scene | 16 decembre | 25 decembre |
 |---|---|---|
 | Ecran du BIOS (800 ms de PS1) | 23 300 ms (3 %) | 2 200 ms (36 %) |
-| cube 3D | - | 75 % |
-| Snake (disque reel, BIOS SCPH1001), en partie | - | 63 a 66 % |
-| Snake, menu | - | 90 % |
-| Snake, chargement | - | 36 % (attente du disque : 0 %, lecture en avance) |
-| tetris (ecran titre) | arret de l'emulation | 44 % |
+| cube 3D | - | 99 % |
+| Snake (disque reel, BIOS SCPH1001), en partie, son actif | - | 99 a 100 % |
+| Snake, menu | - | 100 % (processeur occupe a 46 %) |
+| Snake, chargement | - | 58 % (attente du disque : 0 %, lecture en avance) |
+| tetris (ecran titre) | arret de l'emulation | 55 % |
 | theiere eclairee (GTE, ~500 triangles) | arret de l'emulation | 27 % |
-| life3d (~1000 triangles) | arret de l'emulation | 26 % |
+| life3d (~1000 triangles) | arret de l'emulation | 45 % |
 
 Banc sans Dreamcast : `tools/jit_boot.sh bios.bin GAME.CUE GAME.BIN 8 2` (qemu-sh4 ; DEFS=-DJIT_MMIO_HIST ou -DJIT_DEBUG_HIST pour le detail).
 Capture des triangles : `hw_dump bios.bin 9 1 image.ppm GAME.CUE GAME.BIN`.

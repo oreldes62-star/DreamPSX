@@ -16,17 +16,39 @@ void psx_gpu_hw_init(PsxGpuHw *hw)
     memset(hw, 0, sizeof *hw);
     hw->enabled = true;
     hw->cur = -1;
+    for (unsigned i = 0; i < PSX_HW_LISTS; ++i) hw->list[i] = &hw->body[i];
+    hw->spare = &hw->body[PSX_HW_LISTS];
+    hw->shown = NULL;
 }
 
 /* ------------------------------------------------------------------------------------------------------------- */
 /* Gestion des listes                                                                                              */
 
-static PsxHwList *hw_list_for(PsxGpuHw *hw, int key_x, int key_y, bool create, int disp_x, int disp_y)
+/* Avant de modifier la liste i : si c'est elle qui est affichee, lui donner un autre corps (keep : avec son contenu). */
+static PsxHwList *hw_detach(PsxGpuHw *hw, unsigned i, bool keep)
+{
+    PsxHwList *const l = hw->list[i];
+    PsxHwList *d;
+    if (l != hw->shown) return l;
+    d = hw->spare;
+    memcpy(d, l, offsetof(PsxHwList, tex));
+    if (keep) {
+        memcpy(d->tex, l->tex, sizeof(PsxHwTexKey) * l->ntex);
+        memcpy(d->tri, l->tri, sizeof(PsxHwTri) * l->count);
+    }
+    hw->list[i] = d;
+    hw->spare = NULL;
+    return d;
+}
+
+static void hw_restart(PsxHwList *l) { l->stale = false; l->count = 0u; l->ntex = 0u; l->overwritten = 0u; }
+
+static PsxHwList *hw_list_for(PsxGpuHw *hw, int key_x, int key_y, bool create, int disp_x, int disp_y, unsigned *index)
 {
     int free_i = -1, stale_i = -1, other_i = -1;
     for (unsigned i = 0; i < PSX_HW_LISTS; ++i) {
-        PsxHwList *l = &hw->list[i];
-        if (l->used && l->key_x == key_x && l->key_y == key_y) return l;
+        PsxHwList *l = hw->list[i];
+        if (l->used && l->key_x == key_x && l->key_y == key_y) { *index = i; return l; }
         if (!l->used) { if (free_i < 0) free_i = (int)i; continue; }
         if (l->stale && stale_i < 0) stale_i = (int)i;
         if (!(l->key_x == disp_x && l->key_y == disp_y) && other_i < 0) other_i = (int)i;
@@ -34,7 +56,8 @@ static PsxHwList *hw_list_for(PsxGpuHw *hw, int key_x, int key_y, bool create, i
     if (!create) return NULL;
     if (free_i < 0) free_i = other_i >= 0 ? other_i : (stale_i >= 0 ? stale_i : 0);
     {
-        PsxHwList *l = &hw->list[free_i];
+        PsxHwList *l = hw_detach(hw, (unsigned)free_i, false);
+        *index = (unsigned)free_i;
         l->used = true; l->stale = false;
         l->key_x = key_x; l->key_y = key_y;
         l->count = 0u; l->ntex = 0u; l->overwritten = 0u;
@@ -45,33 +68,40 @@ static PsxHwList *hw_list_for(PsxGpuHw *hw, int key_x, int key_y, bool create, i
 static PsxHwList *hw_current(PsxGpu *gpu)
 {
     PsxGpuHw *hw = gpu->hw;
-    PsxHwList *l = hw_list_for(hw, (int)gpu->draw_area_left, (int)gpu->draw_area_top, true,
-                               (int)gpu->display.start_x, (int)gpu->display.start_y);
-    hw->cur = (int)(l - hw->list);
+    PsxHwList *l;
+    unsigned i;
+    l = hw->cur >= 0 ? hw->list[hw->cur] : NULL;                    /* presque toujours la meme que la derniere fois */
+    if (l && l->used && l->key_x == (int)gpu->draw_area_left && l->key_y == (int)gpu->draw_area_top) i = (unsigned)hw->cur;
+    else l = hw_list_for(hw, (int)gpu->draw_area_left, (int)gpu->draw_area_top, true,
+                         (int)gpu->display.start_x, (int)gpu->display.start_y, &i);
+    hw->cur = (int)i;
+    if (l == hw->shown) l = hw_detach(hw, i, !l->stale);
     l->left = (int)gpu->draw_area_left; l->top = (int)gpu->draw_area_top;
     l->right = (int)gpu->draw_area_right; l->bottom = (int)gpu->draw_area_bottom;
-    if (l->stale) { l->stale = false; l->count = 0u; l->ntex = 0u; l->overwritten = 0u; }
+    if (l->stale) hw_restart(l);
     return l;
 }
 
 void psx_gpu_hw_area_changed(PsxGpu *gpu)
 {
     PsxHwList *l;
+    unsigned i;
     if (!gpu || !gpu->hw) return;
     /* ne cree pas de liste (fenetres de dessin partielles) : redemarre seulement une liste perimee */
-    l = hw_list_for(gpu->hw, (int)gpu->draw_area_left, (int)gpu->draw_area_top, false, 0, 0);
-    if (l && l->stale) { l->stale = false; l->count = 0u; l->ntex = 0u; l->overwritten = 0u; }
+    l = hw_list_for(gpu->hw, (int)gpu->draw_area_left, (int)gpu->draw_area_top, false, 0, 0, &i);
+    if (l && l->stale) hw_restart(hw_detach(gpu->hw, i, false));
 }
 
 void psx_gpu_hw_display_changed(PsxGpu *gpu, unsigned old_x, unsigned old_y)
 {
     PsxGpuHw *hw;
     PsxHwList *l;
+    unsigned i;
     if (!gpu || !gpu->hw) return;
     hw = gpu->hw;
     if (old_x == gpu->display.start_x && old_y == gpu->display.start_y) return;
     /* le tampon qui vient de quitter l'ecran sera redessine par le jeu */
-    l = hw_list_for(hw, (int)old_x, (int)old_y, false, 0, 0);
+    l = hw_list_for(hw, (int)old_x, (int)old_y, false, 0, 0, &i);
     if (l) l->stale = true;
 }
 
@@ -80,7 +110,7 @@ PsxHwList *psx_gpu_hw_find(PsxGpuHw *hw, int display_x, int display_y)
     PsxHwList *best = NULL;
     if (!hw || !hw->enabled) return NULL;
     for (unsigned i = 0; i < PSX_HW_LISTS; ++i) {
-        PsxHwList *l = &hw->list[i];
+        PsxHwList *l = hw->list[i];
         if (!l->used || l->count == 0u) continue;
         if (display_x >= l->left && display_x <= l->right && display_y >= l->top && display_y <= l->bottom)
             if (!best || l->stamp > best->stamp) best = l;
@@ -90,16 +120,17 @@ PsxHwList *psx_gpu_hw_find(PsxGpuHw *hw, int display_x, int display_y)
 
 const PsxHwList *psx_gpu_hw_shown(const PsxGpuHw *hw)
 {
-    return (hw && hw->shown_valid) ? &hw->shown : NULL;
+    return (hw && hw->shown_valid) ? hw->shown : NULL;
 }
 
-static void hw_publish(PsxGpuHw *hw, const PsxHwList *l)
+static void hw_publish(PsxGpuHw *hw, PsxHwList *l)
 {
-    /* en-tete + seulement les triangles et textures utilises */
-    PsxHwList *d = &hw->shown;
-    memcpy(d, l, offsetof(PsxHwList, tex));
-    memcpy(d->tex, l->tex, sizeof(PsxHwTexKey) * l->ntex);
-    memcpy(d->tri, l->tri, sizeof(PsxHwTri) * l->count);
+    if (hw->shown != l) {
+        bool shared = hw->shown == NULL;
+        for (unsigned i = 0; i < PSX_HW_LISTS; ++i) if (hw->list[i] == hw->shown) shared = true;
+        if (!shared) hw->spare = hw->shown;         /* l'ancienne image n'etait plus dans la table : son corps se libere */
+        hw->shown = l;
+    }
     hw->shown_valid = true;
     hw->shown_serial++;
 }
@@ -119,7 +150,7 @@ void psx_gpu_hw_scanline(PsxGpu *gpu, bool vblank)
         hw_publish(hw, l);
         l->dirty = false;
         /* le jeu dessine dans le tampon affiche (tampon simple) : la prochaine image repart de zero */
-        if (hw->cur >= 0 && &hw->list[hw->cur] == l) l->stale = true;
+        if (hw->cur >= 0 && hw->list[hw->cur] == l) l->stale = true;
     } else if (l->overwritten >= (uint32_t)(l->right - l->left + 1) * (uint32_t)(l->bottom - l->top + 1) / 2u) {
         /* une image a ete copiee par-dessus (video, ecran fixe) sans nouveau polygone : montrer la VRAM. Sinon on garde la derniere
          * scene : un jeu qui met plus d'une image a calculer la suivante ne doit pas clignoter. */
@@ -131,10 +162,18 @@ void psx_gpu_hw_scanline(PsxGpu *gpu, bool vblank)
 /* ------------------------------------------------------------------------------------------------------------- */
 /* Textures                                                                                                        */
 
+static inline bool hw_same_key(const PsxHwTexKey *a, const PsxHwTexKey *b)
+{
+    return a->page_x == b->page_x && a->clut == b->clut && a->page_y == b->page_y && a->depth == b->depth && a->win_mask_x == b->win_mask_x &&
+           a->win_mask_y == b->win_mask_y && a->win_off_x == b->win_off_x && a->win_off_y == b->win_off_y;
+}
+
 static unsigned hw_tex_index(PsxHwList *l, const PsxHwTexKey *k)
 {
+    static unsigned last;                        /* la texture du triangle precedent, le plus souvent */
+    if (last < l->ntex && hw_same_key(&l->tex[last], k)) return last + 1u;
     for (unsigned i = 0; i < l->ntex; ++i)
-        if (memcmp(&l->tex[i], k, sizeof *k) == 0) return i + 1u;
+        if (hw_same_key(&l->tex[i], k)) { last = i; return i + 1u; }
     if (l->ntex >= PSX_HW_MAX_TEX) return 1u;   /* table pleine : approximation */
     l->tex[l->ntex] = *k;
     return ++l->ntex;
@@ -166,7 +205,7 @@ void psx_gpu_hw_vram_dirty(PsxGpu *gpu, unsigned x, unsigned y, unsigned w, unsi
         for (unsigned c = c0; c <= c1; ++c) hw->page_gen[r * 16u + c]++;
     /* une video arrive par bandes : on additionne les surfaces recues dans la zone de chaque scene */
     for (unsigned i = 0; i < PSX_HW_LISTS; ++i) {
-        PsxHwList *l = &hw->list[i];
+        PsxHwList *l = hw->list[i];
         if (l->used && (int)x <= l->right && (int)(x + w) > l->left && (int)y <= l->bottom && (int)(y + h) > l->top) l->overwritten += w * h;
     }
 }
@@ -227,15 +266,26 @@ void psx_gpu_hw_decode_texture(const PsxGpu *gpu, const PsxHwTexKey *key, uint16
 
 #define HW_MAXV 8
 
+/* 5 mots : bien moins cher en ligne que l'appel a memcpy genere pour une affectation de structure */
+typedef uint32_t __attribute__((may_alias)) HwWord;
+_Static_assert(sizeof(PsxHwVertex) == 20u, "PsxHwVertex : 5 mots");
+static inline void hw_vcopy(PsxHwVertex *d, const PsxHwVertex *s)
+{
+    HwWord *const o = (HwWord *)(void *)d;
+    const HwWord *const i = (const HwWord *)(const void *)s;
+    const uint32_t a = i[0], b = i[1], c = i[2], e = i[3], f = i[4];
+    o[0] = a; o[1] = b; o[2] = c; o[3] = e; o[4] = f;
+}
+
 static int hw_clip_edge(const PsxHwVertex *in, int n, PsxHwVertex *out, int axis, float bound, int keep_greater)
 {
     int m = 0;
     for (int i = 0; i < n; ++i) {
-        const PsxHwVertex *a = &in[i], *b = &in[(i + 1) % n];
+        const PsxHwVertex *a = &in[i], *b = &in[i + 1 < n ? i + 1 : 0];
         const float av = axis ? a->y : a->x, bv = axis ? b->y : b->x;
         const bool ain = keep_greater ? av >= bound : av <= bound;
         const bool bin = keep_greater ? bv >= bound : bv <= bound;
-        if (ain && m < HW_MAXV) out[m++] = *a;
+        if (ain && m < HW_MAXV) hw_vcopy(&out[m++], a);
         if (ain != bin && m < HW_MAXV) {
             const float t = (bound - av) / (bv - av);
             PsxHwVertex c;
@@ -253,8 +303,8 @@ static int hw_clip_edge(const PsxHwVertex *in, int n, PsxHwVertex *out, int axis
 static void hw_push(PsxGpu *gpu, PsxHwList *l, const PsxHwVertex *src, int n, unsigned tex, unsigned blend, bool clip)
 {
     PsxHwVertex a[HW_MAXV], b[HW_MAXV];
+    const PsxHwVertex *o = src;
     int cnt = n;
-    memcpy(a, src, sizeof(PsxHwVertex) * (size_t)n);
     if (clip) {
         /* cas courant : tout est deja dans la zone de dessin */
         bool inside = true;
@@ -263,10 +313,11 @@ static void hw_push(PsxGpu *gpu, PsxHwList *l, const PsxHwVertex *src, int n, un
         clip = !inside;
     }
     if (clip) {
-        cnt = hw_clip_edge(a, cnt, b, 0, (float)l->left, 1);   if (cnt < 3) return;
+        cnt = hw_clip_edge(src, cnt, b, 0, (float)l->left, 1);   if (cnt < 3) return;
         cnt = hw_clip_edge(b, cnt, a, 0, (float)(l->right + 1), 0); if (cnt < 3) return;
         cnt = hw_clip_edge(a, cnt, b, 1, (float)l->top, 1);    if (cnt < 3) return;
         cnt = hw_clip_edge(b, cnt, a, 1, (float)(l->bottom + 1), 0); if (cnt < 3) return;
+        o = a;
     }
     for (int i = 1; i + 1 < cnt; ++i) {
         PsxHwTri *t;
@@ -279,7 +330,7 @@ static void hw_push(PsxGpu *gpu, PsxHwList *l, const PsxHwVertex *src, int n, un
         }
         l->stamp = ++gpu->hw->clock;
         t = &l->tri[l->count++];
-        t->v[0] = a[0]; t->v[1] = a[i]; t->v[2] = a[i + 1];
+        hw_vcopy(&t->v[0], &o[0]); hw_vcopy(&t->v[1], &o[i]); hw_vcopy(&t->v[2], &o[i + 1]);
         t->tex = (uint16_t)tex; t->blend = (uint8_t)blend;
         l->dirty = true; l->overwritten = 0u;
     }
@@ -287,11 +338,10 @@ static void hw_push(PsxGpu *gpu, PsxHwList *l, const PsxHwVertex *src, int n, un
 
 static bool hw_too_big(const PsxHwVertex *v)
 {
-    for (int i = 0; i < 3; ++i)
-        for (int j = i + 1; j < 3; ++j) {
-            const float dx = v[i].x - v[j].x, dy = v[i].y - v[j].y;
-            if (dx > 1023.0f || dx < -1023.0f || dy > 511.0f || dy < -511.0f) return true;
-        }
+    const float d0 = v[0].x - v[1].x, d1 = v[1].x - v[2].x, d2 = v[2].x - v[0].x;
+    const float e0 = v[0].y - v[1].y, e1 = v[1].y - v[2].y, e2 = v[2].y - v[0].y;
+    if (fabsf(d0) > 1023.0f || fabsf(d1) > 1023.0f || fabsf(d2) > 1023.0f) return true;
+    if (fabsf(e0) > 511.0f || fabsf(e1) > 511.0f || fabsf(e2) > 511.0f) return true;
     return false;
 }
 
@@ -397,7 +447,7 @@ void psx_gpu_hw_fill(PsxGpu *gpu, uint32_t command, uint32_t xy, uint32_t wh)
     if (w == 0u || h == 0u) return;
     /* la liste dont la zone contient le coin du remplissage */
     for (unsigned i = 0; i < PSX_HW_LISTS; ++i) {
-        PsxHwList *l = &hw->list[i];
+        PsxHwList *l = hw->list[i];
         if (l->used && (int)x >= l->left && (int)x <= l->right && (int)y >= l->top && (int)y <= l->bottom) { target = l; break; }
     }
     if (!target) return;

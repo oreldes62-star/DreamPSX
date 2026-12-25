@@ -264,7 +264,14 @@ static bool machine_cd_frame(PsxMachine *machine, int16_t *left, int16_t *right,
 {
     *have = false;
     if (machine->cdrom.cdda_play_active) {
-        psx_xa_resampler_reset(&machine->xa_resampler);
+        if (machine->xa_resampler.have_previous || machine->xa_resampler.have_next) psx_xa_resampler_reset(&machine->xa_resampler);
+        /* le secteur suivant est charge au moment precis ou le precedent est epuise : les blocs de 64 trames ne tombent pas juste sur les
+         * secteurs de 588, et un chargement a heure fixe en perdrait la fin */
+        if (machine->cdrom.cdda_pcm_index >= PSX_CDROM_CDDA_SECTOR_FRAMES && machine->cdrom.read_active &&
+            (machine->cdrom.data_count == 0u || machine->cdrom.command_latency_cycles != 0u)) {
+            (void)psx_machine_cdrom_advance_sector(machine);
+            machine->cdrom_sector_cycle_phase = 0u;
+        }
         *have = psx_cdrom_read_cdda_sample(&machine->cdrom, left, right);
         return true;
     }
@@ -328,6 +335,17 @@ static bool machine_drain_gpu(PsxMachine *machine)
 
 /* Mode allege : le temps avance d'une ligne video au plus par pas. HBlank tombe en fin de ligne au lieu de sa position exacte dans la ligne
  * (quelques microsecondes d'ecart), et seules les horloges reellement choisies par les compteurs sont calculees. */
+/* Cas courant en ligne : pas de synchronisation, et ni la cible ni le debordement ne sont atteints. */
+static inline bool timer_ticks(PsxMachine *machine, unsigned i, PsxTimerClock clock, uint32_t ticks)
+{
+    PsxTimer *const t = &machine->timers.timer[i];
+    if ((t->mode & PSX_TIMER_MODE_SYNC_ENABLE) == 0u) {
+        const uint32_t c = t->counter, n = c + ticks;
+        if (n < 0x10000u && (c >= t->target || n < t->target)) { t->counter = (uint16_t)n; return true; }
+    }
+    return psx_machine_timer_advance_clock(machine, i, clock, ticks);
+}
+
 static bool machine_advance_lite(PsxMachine *machine, uint32_t cycles)
 {
     while (cycles != 0u) {
@@ -359,23 +377,23 @@ static bool machine_advance_lite(PsxMachine *machine, uint32_t cycles)
         }
         /* compteurs : 0 = systeme ou point video, 1 = systeme ou HBlank (en fin de ligne), 2 = systeme ou systeme/8 */
         if (((t[0].mode >> PSX_TIMER_MODE_CLOCK_SHIFT) & 3u) != 1u) {
-            if (!psx_machine_timer_advance_clock(machine, 0u, PSX_TIMER_CLOCK_SYSTEM, step)) return false;
+            if (!timer_ticks(machine, 0u, PSX_TIMER_CLOCK_SYSTEM, step)) return false;
         } else {
             static const uint8_t divisors[5] = { 10u, 8u, 5u, 4u, 7u };
             const uint32_t div = divisors[(mode & (1u << 6u)) != 0u ? 4u : (mode & 3u)];
             uint32_t ticks, phase;
             acc_divmod(machine->gpu_clock_phase, step, 11u, 7u * div, &ticks, &phase);      /* horloge GPU = 11/7 de l'horloge systeme */
             machine->gpu_clock_phase = phase;
-            if (ticks != 0u && !psx_machine_timer_advance_clock(machine, 0u, PSX_TIMER_CLOCK_DOT, ticks)) return false;
+            if (ticks != 0u && !timer_ticks(machine, 0u, PSX_TIMER_CLOCK_DOT, ticks)) return false;
         }
         if (((t[1].mode >> PSX_TIMER_MODE_CLOCK_SHIFT) & 3u) != 1u &&
-            !psx_machine_timer_advance_clock(machine, 1u, PSX_TIMER_CLOCK_SYSTEM, step)) return false;
+            !timer_ticks(machine, 1u, PSX_TIMER_CLOCK_SYSTEM, step)) return false;
         if (((t[2].mode >> PSX_TIMER_MODE_CLOCK_SHIFT) & 3u) != 1u) {
-            if (!psx_machine_timer_advance_clock(machine, 2u, PSX_TIMER_CLOCK_SYSTEM, step)) return false;
+            if (!timer_ticks(machine, 2u, PSX_TIMER_CLOCK_SYSTEM, step)) return false;
         } else {
             const uint32_t acc = machine->timer2_div8_phase + step;
             machine->timer2_div8_phase = (uint8_t)(acc & 7u);
-            if ((acc >> 3) != 0u && !psx_machine_timer_advance_clock(machine, 2u, PSX_TIMER_CLOCK_SYSTEM_DIV8, acc >> 3)) return false;
+            if ((acc >> 3) != 0u && !timer_ticks(machine, 2u, PSX_TIMER_CLOCK_SYSTEM_DIV8, acc >> 3)) return false;
         }
         machine->gpu_scanline_cycle_phase += step;
         cycles -= step;
@@ -726,7 +744,7 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
             machine->cdrom.cdda_pcm_index >=
                 PSX_CDROM_CDDA_SECTOR_FRAMES;
         if (sector_period != 0u &&
-            (machine->cdrom_sector_cycle_phase >= sector_period ||
+            ((machine->cdrom_sector_cycle_phase >= sector_period && !(machine->lite && machine->cdrom.cdda_play_active)) ||
              cdda_sector_drained) &&
             (machine->cdrom.data_count == 0u || machine->cdrom.command_latency_cycles != 0u)) {
             if (psx_machine_cdrom_advance_sector(machine))
