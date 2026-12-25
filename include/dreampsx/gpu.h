@@ -144,6 +144,7 @@ typedef struct {
     size_t transfer_pixel_index;
     unsigned transfer_column, transfer_row;    /* position courante dans l'image (evite deux divisions par pixel) */
     size_t transfer_pixel_count;
+    bool transfer_changed;                     /* l'image recue differe de ce qui etait deja dans la VRAM */
     PsxGpuDisplay display;
     uint32_t display_mode_generation;
     bool initialized;

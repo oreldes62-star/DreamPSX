@@ -40,10 +40,11 @@ moins que la realite (une image affichee = 4 pas de 10 ms) ; il utilise maintena
 | cube 3D | - | 99 % |
 | Snake (disque reel, BIOS SCPH1001), en partie, son actif | - | 99 a 100 % |
 | Snake, menu | - | 100 % (processeur occupe a 46 %) |
-| Snake, chargement | - | 58 % (attente du disque : 0 %, lecture en avance) |
-| tetris (ecran titre) | arret de l'emulation | 55 % |
-| theiere eclairee (GTE, ~500 triangles) | arret de l'emulation | 27 % |
-| life3d (~1000 triangles) | arret de l'emulation | 45 % |
+| Snake, chargement | - | 60 a 66 % (attente du disque : 0 %, lecture en avance) |
+| tetris (ecran titre) | arret de l'emulation | 63 % |
+| theiere eclairee (GTE, ~500 triangles) | arret de l'emulation | 48 % |
+| tore (calcul pur sur le processeur) | - | 34 % |
+| life3d (jusqu'a ~1000 triangles) | arret de l'emulation | 59 % |
 
 Banc sans Dreamcast : `tools/jit_boot.sh bios.bin GAME.CUE GAME.BIN 8 2` (qemu-sh4 ; DEFS=-DJIT_MMIO_HIST ou -DJIT_DEBUG_HIST pour le detail).
 Capture des triangles : `hw_dump bios.bin 9 1 image.ppm GAME.CUE GAME.BIN`.

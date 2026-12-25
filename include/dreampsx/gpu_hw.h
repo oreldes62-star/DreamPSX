@@ -83,7 +83,9 @@ void psx_gpu_hw_textured_rect(PsxGpu *gpu, unsigned width, unsigned height, bool
 void psx_gpu_hw_fill(PsxGpu *gpu, uint32_t command, uint32_t xy, uint32_t wh);
 void psx_gpu_hw_area_changed(PsxGpu *gpu);
 void psx_gpu_hw_display_changed(PsxGpu *gpu, unsigned old_x, unsigned old_y);
-void psx_gpu_hw_vram_dirty(PsxGpu *gpu, unsigned x, unsigned y, unsigned w, unsigned h);
+void psx_gpu_hw_vram_dirty(PsxGpu *gpu, unsigned x, unsigned y, unsigned w, unsigned h);      /* les deux a la fois : */
+void psx_gpu_hw_texture_dirty(PsxGpu *gpu, unsigned x, unsigned y, unsigned w, unsigned h);   /* des pixels ont change : textures a refaire */
+void psx_gpu_hw_covered(PsxGpu *gpu, unsigned x, unsigned y, unsigned w, unsigned h);         /* une image arrive par-dessus la scene */
 
 /* Decodage d'une texture PS1 en 256x256 ARGB1555 (PowerVR) ; *has_alpha vrai si des texels transparents existent.
  * psx_gpu_hw_tex_version change des que la texture (page ou CLUT) a ete modifiee dans la VRAM. */

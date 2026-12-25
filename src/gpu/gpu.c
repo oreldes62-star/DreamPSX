@@ -1294,8 +1294,45 @@ static void begin_image_transfer(PsxGpu *gpu, PsxGpuTransferMode mode)
     gpu->transfer_pixel_index = 0u;
     gpu->transfer_pixel_count =
         (size_t)gpu->transfer_width * gpu->transfer_height;
-    if (gpu->hw && mode == PSX_GPU_TRANSFER_CPU_TO_VRAM) psx_gpu_hw_vram_dirty(gpu, gpu->transfer_x, gpu->transfer_y, gpu->transfer_width, gpu->transfer_height);
+    if (gpu->hw && mode == PSX_GPU_TRANSFER_CPU_TO_VRAM) psx_gpu_hw_covered(gpu, gpu->transfer_x, gpu->transfer_y, gpu->transfer_width, gpu->transfer_height);
+    gpu->transfer_changed = false;
     gpu->transfer_mode = mode;
+}
+
+/* Signale les textures a refaire : au premier pixel different, puis a la fin de l'image. */
+static void transfer_mark(PsxGpu *gpu)
+{
+    gpu->transfer_changed = true;
+    if (gpu->hw) psx_gpu_hw_texture_dirty(gpu, gpu->transfer_x, gpu->transfer_y, gpu->transfer_width, gpu->transfer_height);
+}
+
+/* Image recue d'un bloc : copie ligne par ligne. Retourne le nombre de mots utilises. */
+static uint32_t write_transfer_words(PsxGpu *gpu, const uint32_t *words, uint32_t count)
+{
+    const uint8_t *src = (const uint8_t *)words;
+    size_t left = gpu->transfer_pixel_count - gpu->transfer_pixel_index;
+    uint32_t used;
+    if (left > (size_t)count * 2u) left = (size_t)count * 2u;
+    used = (uint32_t)((left + 1u) / 2u);
+    gpu->transfer_pixel_index += left;
+    while (left != 0u) {
+        const unsigned x = (gpu->transfer_x + gpu->transfer_column) % PSX_GPU_VRAM_WIDTH;
+        const unsigned y = (gpu->transfer_y + gpu->transfer_row) % PSX_GPU_VRAM_HEIGHT;
+        uint16_t *const dst = &gpu->vram[y * PSX_GPU_VRAM_WIDTH + x];
+        size_t run = gpu->transfer_width - gpu->transfer_column;
+        if (run > left) run = left;
+        if (run > PSX_GPU_VRAM_WIDTH - x) run = PSX_GPU_VRAM_WIDTH - x;
+        if (gpu->transfer_changed) memcpy(dst, src, run * 2u);
+        else if (memcmp(dst, src, run * 2u) != 0) { transfer_mark(gpu); memcpy(dst, src, run * 2u); }
+        src += run * 2u; left -= run;
+        gpu->transfer_column += (unsigned)run;
+        if (gpu->transfer_column >= gpu->transfer_width) { gpu->transfer_column = 0u; ++gpu->transfer_row; }
+    }
+    if (gpu->transfer_pixel_index >= gpu->transfer_pixel_count) {
+        gpu->transfer_mode = PSX_GPU_TRANSFER_IDLE;
+        if (gpu->transfer_changed) transfer_mark(gpu);
+    }
+    return used;
 }
 
 static void write_transfer_pixel(PsxGpu *gpu, uint16_t pixel)
@@ -1311,11 +1348,14 @@ static void write_transfer_pixel(PsxGpu *gpu, uint16_t pixel)
         if (!gpu->check_mask_bit || (background & 0x8000u) == 0u) {
             if (gpu->force_mask_bit)
                 pixel |= 0x8000u;
+            if (gpu->hw && !gpu->transfer_changed && pixel != background) transfer_mark(gpu);
             gpu->vram[destination] = pixel;
         }
     }
-    if (gpu->transfer_pixel_index >= gpu->transfer_pixel_count)
+    if (gpu->transfer_pixel_index >= gpu->transfer_pixel_count) {
         gpu->transfer_mode = PSX_GPU_TRANSFER_IDLE;
+        if (gpu->transfer_changed) transfer_mark(gpu);
+    }
 }
 
 static void execute_vram_copy(PsxGpu *gpu)
@@ -1998,6 +2038,11 @@ bool psx_gpu_gp0_direct(PsxGpu *gpu, const uint32_t *words, uint32_t count)
         if (!psx_gpu_gp0_service(gpu, 4096u, &serviced)) return false;
     }
     while (count != 0u) {
+        if (gpu->transfer_mode == PSX_GPU_TRANSFER_CPU_TO_VRAM && !gpu->check_mask_bit && !gpu->force_mask_bit) {
+            const uint32_t used = write_transfer_words(gpu, words, count);
+            words += used; count -= used;
+            continue;
+        }
         /* parametres d'une commande : copie groupee, seul le dernier mot declenche l'execution */
         if (gpu->transfer_mode != PSX_GPU_TRANSFER_CPU_TO_VRAM && !gpu->polyline_active &&
             gpu->parameter_expected > gpu->parameter_count + 1u) {

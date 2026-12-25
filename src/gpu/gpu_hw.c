@@ -192,22 +192,30 @@ static void hw_make_key(const PsxGpu *gpu, PsxHwTexKey *k, unsigned tpage, unsig
     k->win_off_y = (uint8_t)gpu->texture_window_offset_y;
 }
 
-void psx_gpu_hw_vram_dirty(PsxGpu *gpu, unsigned x, unsigned y, unsigned w, unsigned h)
+void psx_gpu_hw_texture_dirty(PsxGpu *gpu, unsigned x, unsigned y, unsigned w, unsigned h)
 {
-    PsxGpuHw *hw;
     unsigned c0, c1, r0, r1;
-    if (!gpu || !gpu->hw || w == 0u || h == 0u) return;
-    hw = gpu->hw;
-    if (x >= 1024u || y >= 512u) return;
+    if (!gpu || !gpu->hw || w == 0u || h == 0u || x >= 1024u || y >= 512u) return;
     c0 = x / 64u; c1 = (x + w - 1u) / 64u; if (c1 > 15u) c1 = 15u;
     r0 = y / 256u; r1 = (y + h - 1u) / 256u; if (r1 > 1u) r1 = 1u;
     for (unsigned r = r0; r <= r1; ++r)
-        for (unsigned c = c0; c <= c1; ++c) hw->page_gen[r * 16u + c]++;
+        for (unsigned c = c0; c <= c1; ++c) gpu->hw->page_gen[r * 16u + c]++;
+}
+
+void psx_gpu_hw_covered(PsxGpu *gpu, unsigned x, unsigned y, unsigned w, unsigned h)
+{
+    if (!gpu || !gpu->hw || w == 0u || h == 0u || x >= 1024u || y >= 512u) return;
     /* une video arrive par bandes : on additionne les surfaces recues dans la zone de chaque scene */
     for (unsigned i = 0; i < PSX_HW_LISTS; ++i) {
-        PsxHwList *l = hw->list[i];
+        PsxHwList *l = gpu->hw->list[i];
         if (l->used && (int)x <= l->right && (int)(x + w) > l->left && (int)y <= l->bottom && (int)(y + h) > l->top) l->overwritten += w * h;
     }
+}
+
+void psx_gpu_hw_vram_dirty(PsxGpu *gpu, unsigned x, unsigned y, unsigned w, unsigned h)
+{
+    psx_gpu_hw_texture_dirty(gpu, x, y, w, h);
+    psx_gpu_hw_covered(gpu, x, y, w, h);
 }
 
 uint32_t psx_gpu_hw_tex_version(const PsxGpu *gpu, const PsxHwTexKey *key)
@@ -226,6 +234,12 @@ uint32_t psx_gpu_hw_tex_version(const PsxGpu *gpu, const PsxHwTexKey *key)
     return ver;
 }
 
+/* Couleur PS1 (BGR555) vers ARGB1555 ; 0 = transparent. */
+static inline uint16_t hw_argb(uint32_t c)
+{
+    return c == 0u ? 0u : (uint16_t)(0x8000u | ((c & 0x1fu) << 10u) | (c & 0x03e0u) | ((c >> 10u) & 0x1fu));
+}
+
 void psx_gpu_hw_decode_texture(const PsxGpu *gpu, const PsxHwTexKey *key, uint16_t *out, bool *has_alpha)
 {
     uint16_t clut[256];
@@ -238,6 +252,32 @@ void psx_gpu_hw_decode_texture(const PsxGpu *gpu, const PsxHwTexKey *key, uint16
         const unsigned n = key->depth == 0u ? 16u : 256u;
         const unsigned cx = (key->clut & 0x3fu) * 16u, cy = (key->clut >> 6u) & 0x1ffu;
         for (unsigned i = 0; i < n; ++i) clut[i] = gpu->vram[cy * PSX_GPU_VRAM_WIDTH + ((cx + i) & 1023u)];
+    }
+    if (key->depth != 2u) for (unsigned i = 0; i < (key->depth == 0u ? 16u : 256u); ++i) clut[i] = hw_argb(clut[i]);
+    if (wmx == 0u && key->page_x + (key->depth == 0u ? 64u : key->depth == 1u ? 128u : 256u) <= 1024u) {
+        /* cas courant (pas de fenetre horizontale) : un mot de la VRAM a la fois */
+        uint32_t all = 0x8000u;
+        for (unsigned v = 0; v < 256u; ++v) {
+            const uint16_t *p = &gpu->vram[((key->page_y + ((v & ~wmy) | woy)) & 511u) * PSX_GPU_VRAM_WIDTH + key->page_x];
+            uint16_t *o = &out[v * 256u];
+            if (key->depth == 0u) {
+                for (unsigned n = 64u; n != 0u; --n, o += 4) {
+                    const uint32_t w = *p++;
+                    const uint16_t a = clut[w & 15u], b = clut[(w >> 4u) & 15u], c = clut[(w >> 8u) & 15u], d = clut[w >> 12u];
+                    o[0] = a; o[1] = b; o[2] = c; o[3] = d; all &= a & b & c & d;
+                }
+            } else if (key->depth == 1u) {
+                for (unsigned n = 128u; n != 0u; --n, o += 2) {
+                    const uint32_t w = *p++;
+                    const uint16_t a = clut[w & 255u], b = clut[w >> 8u];
+                    o[0] = a; o[1] = b; all &= a & b;
+                }
+            } else {
+                for (unsigned n = 256u; n != 0u; --n) { const uint16_t a = hw_argb(*p++); *o++ = a; all &= a; }
+            }
+        }
+        if (has_alpha) *has_alpha = all == 0u;
+        return;
     }
     for (unsigned v = 0; v < 256u; ++v) {
         const unsigned wv = (v & ~wmy) | woy;
@@ -254,8 +294,9 @@ void psx_gpu_hw_decode_texture(const PsxGpu *gpu, const PsxHwTexKey *key, uint16
             } else {
                 c = row[(key->page_x + wu) & 1023u];
             }
-            if (c == 0u) { out[v * 256u + u] = 0u; alpha = true; }
-            else out[v * 256u + u] = (uint16_t)(0x8000u | ((c & 0x1fu) << 10u) | (c & 0x03e0u) | ((c >> 10u) & 0x1fu));
+            if (key->depth == 2u) c = hw_argb(c);
+            if (c == 0u) alpha = true;
+            out[v * 256u + u] = c;
         }
     }
     if (has_alpha) *has_alpha = alpha;
