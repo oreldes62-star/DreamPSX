@@ -218,12 +218,13 @@ static void draw_pass(PsxMachine *m, const PsxHwList *l, TexSlot *const *slot_of
             const unsigned alpha = blend == 1u ? 0x80u : (blend == 4u ? 0x40u : 0xffu);
             const float u0 = textured ? (float)s->u0 : 0.0f, v0 = textured ? (float)s->v0 : 0.0f;
             const float ku = textured ? s->ku : 0.0f, kv = textured ? s->kv : 0.0f;
-            for (int k = 0; k < 3; ++k) {                 /* ecrit directement dans la file d'attente du SH4 */
+            const int last = t->n - 1;
+            for (int k = 0; k <= last; ++k) {                 /* ecrit directement dans la file d'attente du SH4 */
                 const PsxHwVertex *const p = &t->v[k];
                 pvr_vertex_t *const v = pvr_dr_target();
                 unsigned r = p->r, g = p->g, b = p->b;
                 if (textured) { r = r > 127u ? 255u : r * 2u; g = g > 127u ? 255u : g * 2u; b = b > 127u ? 255u : b * 2u; }
-                v->flags = k == 2 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+                v->flags = k == last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
                 v->x = (p->x - ox) * sx;
                 v->y = (p->y - oy) * sy;
                 v->z = z;

@@ -65,7 +65,8 @@ static void shot(const char *out, int use_hw)
                 }
                 fprintf(stderr, "textures : %lu Kio\n", texbytes / 1024);
                 for (unsigned i = 0; i < l->count; ++i) {
-                    const PsxHwTri *t = &l->tri[i];
+                    for (int part = 0; part < l->tri[i].n - 2; ++part) {
+                    const PsxHwTri two = { .v = { l->tri[i].v[part], l->tri[i].v[part + 1], l->tri[i].v[part + 2] }, .tex = l->tri[i].tex, .blend = l->tri[i].blend, .n = 3 }, *t = &two;
                     float X[3], Y[3];
                     for (int k = 0; k < 3; ++k) { X[k] = (t->v[k].x - (float)l->disp_x) * sx; Y[k] = (t->v[k].y - (float)l->disp_y) * sy; }
                     {
@@ -96,6 +97,7 @@ static void shot(const char *out, int use_hw)
                                 }
                                 put(x, y, (int)r, (int)g, (int)bl, t->tex && !texsemi[t->tex - 1] ? 0 : t->blend);
                             }
+                    }
                     }
                 }
             }

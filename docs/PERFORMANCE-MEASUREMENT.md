@@ -67,3 +67,19 @@ Ce qui a le plus compté pour Crash Bandicoot 2 :
 - sauts par registre (retours de fonction) enchaînés dans le code généré ; LWL/LWR/SWL/SWR traduits.
 
 Profil restant (écran titre de Crash 2) : code généré 28 %, répartiteur 16 %, accès à la mémoire rapide et aux registres 11 %, GTE 14 %.
+
+### Suite (nuit du 25 decembre 2026)
+
+| Jeu | Avant | Apres |
+|---|---|---|
+| Tomb Raider, Lara immobile dans les Grottes | 63 a 72 % | 100 % |
+| Tekken 3, presentation et combats de demonstration | environ 30 % | 45 a 61 % |
+| Crash Bandicoot 2, ecran titre | 29 % | 42 a 48 % |
+| Crash Bandicoot 2, logos (fin de l'intro) | 25 a 40 % | 47 a 65 % |
+| Demo life3d | 59 % | 84 % |
+| Snake | 99 % | 99 % |
+
+- Attentes a dependances : une boucle dont la sortie ne depend de rien de ce qu'elle modifie ne peut etre arretee que par une interruption.
+  Tekken 3 attend l'image suivante en remuant un generateur aleatoire : 43 % du temps.
+- Cache de registres par bloc (r4-r7), constantes connues a la traduction, sorties de bloc plus courtes.
+- Polygones envoyes directement a la liste, quadrilateres en une seule bande ; GTE en 32 bits, verifie contre la version complete.

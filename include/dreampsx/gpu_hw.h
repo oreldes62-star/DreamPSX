@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define PSX_HW_MAX_TRIS  6144u
+#define PSX_HW_MAX_TRIS  4608u      /* triangles ou quadrilateres */
 #define PSX_HW_MAX_TEX   512u
 #define PSX_HW_TEX_HASH  1024u
 #define PSX_HW_LISTS     3u
@@ -43,10 +43,12 @@ typedef struct {
 /* Partie de la page reellement utilisee par les triangles de la liste (u1, v1 exclus). */
 typedef struct { uint16_t u0, v0, u1, v1; } PsxHwTexBox;
 
+/* Triangle (n = 3) ou quadrilatere (n = 4) : une bande, triangles 0-1-2 et 1-2-3, comme sur PS1 et PowerVR. Peut depasser de l'ecran. */
 typedef struct {
-    PsxHwVertex v[3];
+    PsxHwVertex v[4];
     uint16_t tex;                /* 0 = sans texture, sinon indice+1 dans la table de textures */
     uint8_t  blend;              /* 0 = opaque ; 1..4 = semi-transparent mode 0..3 */
+    uint8_t  n;
 } PsxHwTri;
 
 typedef struct {
@@ -93,6 +95,8 @@ void psx_gpu_hw_init(PsxGpuHw *hw);
 /* Prepare la liste visee ; faux si la zone de dessin est hors ecran : la primitive doit alors etre rasterisee en VRAM. */
 bool psx_gpu_hw_capture(PsxGpu *gpu);
 void psx_gpu_hw_line(PsxGpu *gpu, uint32_t xy0, uint32_t c0, uint32_t xy1, uint32_t c1);
+/* Polygone complet (commandes 0x20 a 0x3f, tous les mots a la suite) ; faux : a traiter par le chemin general. */
+bool psx_gpu_hw_poly(PsxGpu *gpu, const uint32_t *words);
 void psx_gpu_hw_flat_tri(PsxGpu *gpu);
 void psx_gpu_hw_gouraud_tri(PsxGpu *gpu);
 void psx_gpu_hw_textured_tri(PsxGpu *gpu, bool modulate, bool semi, bool gouraud);

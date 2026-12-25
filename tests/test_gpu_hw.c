@@ -58,8 +58,8 @@ int main(void)
         assert(psx_gpu_gp1_write(&gpu, 0x05000000u | draw));
         frame();
         l = psx_gpu_hw_shown(&hw);
-        assert(l && l->disp_x == (int)draw && l->count == 3u && !l->vram_bg);          /* fond (2) + triangle */
-        assert(l->tri[2].v[0].x == (float)draw && l->tri[2].v[0].y == 12.0f);
+        assert(l && l->disp_x == (int)draw && l->count == 2u && !l->vram_bg);          /* fond + triangle */
+        assert(l->tri[0].n == 4u && l->tri[1].n == 3u && l->tri[1].v[0].x == (float)draw && l->tri[1].v[0].y == 12.0f);
     }
 
     /* Hors ecran : c'est une texture calculee par le jeu, dessinee pour de vrai dans la VRAM. */

@@ -231,7 +231,7 @@ static void hw_settle(PsxHwList *l)
         for (unsigned i = 0; i < l->count; ++i) {
             bool again = false;
             if (i < first && n <= HW_KEEP_MAX)
-                for (unsigned k = first; k < l->count && !again; ++k) again = memcmp(l->tri[k].v, l->tri[i].v, sizeof l->tri[i].v) == 0 && l->tri[k].tex == l->tri[i].tex;
+                for (unsigned k = first; k < l->count && !again; ++k) again = l->tri[k].n == l->tri[i].n && l->tri[k].tex == l->tri[i].tex && memcmp(l->tri[k].v, l->tri[i].v, sizeof l->tri[i].v[0] * l->tri[i].n) == 0;
             if (!again) { if (o != i) l->tri[o] = l->tri[i]; ++o; }
         }
         l->count = o;
@@ -264,10 +264,12 @@ void psx_gpu_hw_scanline(PsxGpu *gpu, bool vblank)
 /* ------------------------------------------------------------------------------------------------------------- */
 /* Textures                                                                                                        */
 
+_Static_assert(sizeof(PsxHwTexKey) == 12u, "PsxHwTexKey : 3 mots");
 static inline bool hw_same_key(const PsxHwTexKey *a, const PsxHwTexKey *b)
 {
-    return a->page_x == b->page_x && a->clut == b->clut && a->page_y == b->page_y && a->depth == b->depth && a->win_mask_x == b->win_mask_x &&
-           a->win_mask_y == b->win_mask_y && a->win_off_x == b->win_off_x && a->win_off_y == b->win_off_y;
+    typedef uint32_t __attribute__((may_alias, aligned(2))) KeyWord;
+    const KeyWord *const x = (const KeyWord *)(const void *)a, *const y = (const KeyWord *)(const void *)b;
+    return x[0] == y[0] && x[1] == y[1] && x[2] == y[2];
 }
 
 static unsigned hw_tex_index(PsxHwList *l, const PsxHwTexKey *k)
@@ -437,6 +439,21 @@ static int hw_clip_edge(const PsxHwVertex *in, int n, PsxHwVertex *out, int axis
     return m;
 }
 
+static PsxHwTri *hw_new_prim(PsxGpu *gpu, PsxHwList *l)
+{
+    if (l->count >= PSX_HW_MAX_TRIS) {
+        /* liste pleine : on oublie la moitie la plus ancienne (en grande partie recouverte par la suite) */
+        const unsigned keep = PSX_HW_MAX_TRIS / 2u;
+        memmove(l->tri, l->tri + (l->count - keep), sizeof(PsxHwTri) * keep);
+        l->count = keep; l->frame_start = 0u;
+        gpu->hw->dropped++;
+    }
+    l->stamp = ++gpu->hw->clock;
+    l->dirty = true; l->overwritten = 0u;
+    return &l->tri[l->count++];
+}
+
+/* Polygone convexe donne en eventail. */
 static void hw_push(PsxGpu *gpu, PsxHwList *l, const PsxHwVertex *src, int n, unsigned tex, unsigned blend, const HwRect *area)
 {
     bool clip = area != NULL;
@@ -457,21 +474,14 @@ static void hw_push(PsxGpu *gpu, PsxHwList *l, const PsxHwVertex *src, int n, un
         cnt = hw_clip_edge(b, cnt, a, 1, (float)(area->b + 1), 0); if (cnt < 3) return;
         o = a;
     }
-    for (int i = 1; i + 1 < cnt; ++i) {
-        PsxHwTri *t;
-        if (l->count >= PSX_HW_MAX_TRIS) {
-            /* liste pleine : on oublie la moitie la plus ancienne (en grande partie recouverte par la suite) */
-            const unsigned keep = PSX_HW_MAX_TRIS / 2u;
-            memmove(l->tri, l->tri + (l->count - keep), sizeof(PsxHwTri) * keep);
-            l->count = keep; l->frame_start = 0u;
-            gpu->hw->dropped++;
-        }
-        l->stamp = ++gpu->hw->clock;
-        t = &l->tri[l->count++];
-        hw_vcopy(&t->v[0], &o[0]); hw_vcopy(&t->v[1], &o[i]); hw_vcopy(&t->v[2], &o[i + 1]);
-        t->tex = (uint16_t)tex; t->blend = (uint8_t)blend;
-        if (!blend) l->area += 0.5f * fabsf((o[i].x - o[0].x) * (o[i + 1].y - o[0].y) - (o[i + 1].x - o[0].x) * (o[i].y - o[0].y));
-        l->dirty = true; l->overwritten = 0u;
+    for (int i = 1; i + 1 < cnt; i += 2) {
+        PsxHwTri *const t = hw_new_prim(gpu, l);
+        const bool quad = i + 2 < cnt;
+        hw_vcopy(&t->v[0], &o[0]); hw_vcopy(&t->v[1], &o[i]);
+        if (quad) { hw_vcopy(&t->v[2], &o[i + 2]); hw_vcopy(&t->v[3], &o[i + 1]); } else hw_vcopy(&t->v[2], &o[i + 1]);
+        t->tex = (uint16_t)tex; t->blend = (uint8_t)blend; t->n = quad ? 4u : 3u;
+        if (!blend) for (int k = i; k <= i + (quad ? 1 : 0); ++k)
+            l->area += 0.5f * fabsf((o[k].x - o[0].x) * (o[k + 1].y - o[0].y) - (o[k + 1].x - o[0].x) * (o[k].y - o[0].y));
     }
 }
 
@@ -516,6 +526,89 @@ static void hw_vertex(PsxGpu *gpu, PsxHwVertex *v, uint32_t xy, uint32_t color)
     v->y = (float)(hw_sign_extend_11(xy >> 16u) + gpu->draw_offset_y);
     v->u = v->v = 0.0f;
     v->r = (uint8_t)(color & 0xffu); v->g = (uint8_t)((color >> 8u) & 0xffu); v->b = (uint8_t)((color >> 16u) & 0xffu);
+}
+
+/* Les coordonnees PS1 designent le coin d'un texel : l'arrondi du moteur 3D peut tomber juste avant, sur le voisin. Une forme d'une seule couleur
+ * (un seul texel, comme la peau dans Tomb Raider) vise le centre ; les autres sont decalees d'un rien. */
+#define HW_TEXEL_BIAS(low, high) ((low) == (high) ? 0.5f : 0.03125f)
+
+bool psx_gpu_hw_poly(PsxGpu *gpu, const uint32_t *w)
+{
+    const uint32_t first = w[0], op = first >> 24u;
+    const bool gouraud = (op & 0x10u) != 0u, textured = (op & 4u) != 0u, raw = textured && (op & 1u) != 0u;
+    const unsigned n = (op & 8u) ? 4u : 3u;
+    uint32_t c[4], uv[4];
+    int x[4], y[4], x0, x1, y0, y1;
+    unsigned tex = 0u, blend = 0u;
+    float du = 0.0f, dv = 0.0f;
+    PsxHwList *l;
+    HwRect area;
+    c[0] = first; uv[0] = uv[1] = 0u;
+    ++w;
+    for (unsigned i = 0u; i < n; ++i) {
+        if (i) c[i] = gouraud ? *w++ : first;
+        x[i] = hw_sign_extend_11(*w) + gpu->draw_offset_x;
+        y[i] = hw_sign_extend_11(*w++ >> 16u) + gpu->draw_offset_y;
+        if (textured) uv[i] = *w++;
+    }
+    x0 = x1 = x[0]; y0 = y1 = y[0];
+    for (unsigned i = 1u; i < n; ++i) {
+        if (x[i] < x0) x0 = x[i]; else if (x[i] > x1) x1 = x[i];
+        if (y[i] < y0) y0 = y[i]; else if (y[i] > y1) y1 = y[i];
+    }
+    if (x1 - x0 > 1023 || y1 - y0 > 511) return false;              /* la PS1 refuse les trop grands triangles, un par un */
+    if (textured) {
+        const uint32_t tpage = uv[1] >> 16u;
+        if (((tpage >> 7u) & 3u) == 3u) return false;
+        gpu->draw_mode = (gpu->draw_mode & ~0x1ffu) | (tpage & 0x1ffu);      /* reste en place pour les formes suivantes */
+    }
+    l = hw_current(gpu);
+    area = hw_clip_area(gpu, l);
+    if (x1 < area.l || x0 > area.r || y1 < area.t || y0 > area.b) return true;
+    if (op & 2u) blend = ((gpu->draw_mode >> 5u) & 3u) + 1u;
+    if (textured) {
+        PsxHwTexKey key;
+        unsigned u0 = uv[0] & 255u, u1 = u0, v0 = (uv[0] >> 8u) & 255u, v1 = v0;
+        for (unsigned i = 1u; i < n; ++i) {
+            const unsigned u = uv[i] & 255u, v = (uv[i] >> 8u) & 255u;
+            if (u < u0) u0 = u; else if (u > u1) u1 = u;
+            if (v < v0) v0 = v; else if (v > v1) v1 = v;
+        }
+        hw_make_key(gpu, &key, uv[1] >> 16u, uv[0] >> 16u);
+        tex = hw_tex_index(l, &key);
+        hw_use_tex(l, tex, u0, v0, u1 + 1u, v1 + 1u);
+        du = HW_TEXEL_BIAS(u0, u1); dv = HW_TEXEL_BIAS(v0, v1);
+    }
+    {
+        /* le PowerVR coupe lui-meme ce qui depasse de l'ecran : on ne decoupe que contre un bord interieur (bandes noires, fenetres) */
+        const bool cut = (x0 < area.l && area.l > l->left) || (x1 > area.r + 1 && area.r < l->right) || (y0 < area.t && area.t > l->top) ||
+                         (y1 > area.b + 1 && area.b < l->bottom);
+        PsxHwVertex tmp[4], *v = tmp;
+        PsxHwTri *t = NULL;
+        if (!cut) { t = hw_new_prim(gpu, l); v = t->v; t->tex = (uint16_t)tex; t->blend = (uint8_t)blend; t->n = (uint8_t)n; }
+        for (unsigned i = 0u; i < n; ++i) {
+            const uint32_t color = raw ? 0x808080u : c[i];
+            v[i].x = (float)x[i]; v[i].y = (float)y[i];
+            if (textured) { v[i].u = (float)(uv[i] & 255u) + du; v[i].v = (float)((uv[i] >> 8u) & 255u) + dv; } else v[i].u = v[i].v = 0.0f;
+            v[i].r = (uint8_t)color; v[i].g = (uint8_t)(color >> 8u); v[i].b = (uint8_t)(color >> 16u);
+        }
+        if (cut) {
+            hw_push(gpu, l, tmp, 3, tex, blend, &area);
+            if (n == 4u) hw_push(gpu, l, tmp + 1, 3, tex, blend, &area);
+        } else if (!blend) {
+            /* surface visible, au plus celle du rectangle qui l'entoure */
+            int s = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]), box;
+            if (s < 0) s = -s;
+            if (n == 4u) { const int q = (x[2] - x[1]) * (y[3] - y[1]) - (x[3] - x[1]) * (y[2] - y[1]); s += q < 0 ? -q : q; }
+            if (x0 < area.l) x0 = area.l;
+            if (y0 < area.t) y0 = area.t;
+            if (x1 > area.r) x1 = area.r;
+            if (y1 > area.b) y1 = area.b;
+            box = (x1 - x0) * (y1 - y0) * 2;
+            l->area += (float)(s < box ? s : box) * 0.5f;
+        }
+    }
+    return true;
 }
 
 void psx_gpu_hw_flat_tri(PsxGpu *gpu)
@@ -569,6 +662,7 @@ void psx_gpu_hw_textured_tri(PsxGpu *gpu, bool modulate, bool semi, bool gouraud
         const unsigned lu = a < b ? a : b, hu = a > b ? a : b, lv = d < e ? d : e, hv = d > e ? d : e;
         tex = hw_tex_index(l, &key);
         hw_use_tex(l, tex, lu < c ? lu : c, lv < f ? lv : f, (hu > c ? hu : c) + 1u, (hv > f ? hv : f) + 1u);
+        for (int i = 0; i < 3; ++i) { v[i].u += a == b && b == c ? 0.5f : 0.03125f; v[i].v += d == e && e == f ? 0.5f : 0.03125f; }
     }
     hw_push(gpu, l, v, 3, tex, semi ? ((tpage >> 5u) & 3u) + 1u : 0u, &area);
 }

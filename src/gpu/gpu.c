@@ -1564,7 +1564,7 @@ static void execute_quad(PsxGpu *gpu, unsigned opcode)
         gpu->parameters[0] = p[0]; gpu->parameters[1] = p[1]; gpu->parameters[2] = p[2];
         gpu->parameters[3] = p[3]; gpu->parameters[4] = p[4];
         execute_gouraud_triangle(gpu);
-        gpu->command = p[1];
+        gpu->command = (cmd & 0xff000000u) | (p[1] & 0xffffffu);      /* garder la semi-transparence */
         gpu->parameters[0] = p[2]; gpu->parameters[1] = p[3]; gpu->parameters[2] = p[4];
         gpu->parameters[3] = p[5]; gpu->parameters[4] = p[6];
         execute_gouraud_triangle(gpu);
@@ -1583,7 +1583,7 @@ static void execute_quad(PsxGpu *gpu, unsigned opcode)
         const bool mod = (opcode & 1u) == 0u, semi = (opcode & 2u) != 0u;
         for (unsigned i = 0u; i < 8u; ++i) gpu->parameters[i] = p[i];
         execute_textured_triangle(gpu, mod, semi, true);
-        gpu->command = p[2];
+        gpu->command = (cmd & 0xff000000u) | (p[2] & 0xffffffu);
         gpu->parameters[0] = p[3]; gpu->parameters[1] = (p[4] & 0xffffu) | clut; gpu->parameters[2] = p[5];
         gpu->parameters[3] = p[6]; gpu->parameters[4] = (p[7] & 0xffffu) | page; gpu->parameters[5] = p[8];
         gpu->parameters[6] = p[9]; gpu->parameters[7] = p[10] & 0xffffu;
@@ -2071,6 +2071,12 @@ bool psx_gpu_gp0_direct(PsxGpu *gpu, const uint32_t *words, uint32_t count)
             const uint32_t used = write_transfer_words(gpu, words, count);
             words += used; count -= used;
             continue;
+        }
+        /* polygone entier : directement vers la liste du PowerVR */
+        if (gpu->hw && (*words >> 29u) == 1u && gpu->parameter_expected == 0u && !gpu->polyline_active && gpu->transfer_mode != PSX_GPU_TRANSFER_CPU_TO_VRAM) {
+            static const uint8_t length[8] = { 4u, 7u, 5u, 9u, 6u, 9u, 8u, 12u };          /* selon les bits texture, quad, Gouraud */
+            const uint32_t size = length[(*words >> 26u) & 7u];
+            if (count >= size && psx_gpu_hw_capture(gpu) && psx_gpu_hw_poly(gpu, words)) { words += size; count -= size; continue; }
         }
         /* parametres d'une commande : copie groupee, seul le dernier mot declenche l'execution */
         if (gpu->transfer_mode != PSX_GPU_TRANSFER_CPU_TO_VRAM && !gpu->polyline_active &&
