@@ -247,7 +247,7 @@ bool hwpvr_present(PsxMachine *m, const char *l0, const char *l1, const char *l2
         pvr_txr_load(g_fb_stage, g_fb_tex, g_fb_w * h * 2u);
     }
     {
-        const float ox = (float)m->gpu.display.start_x, oy = (float)m->gpu.display.start_y;
+        const float ox = l ? (float)l->disp_x : 0.0f, oy = l ? (float)l->disp_y : 0.0f;
         const float sx = 640.0f / (float)w, sy = 480.0f / (float)h;
         pvr_scene_begin();
         draw_pass(m, l, slot_of, 0u, ox, oy, sx, sy);

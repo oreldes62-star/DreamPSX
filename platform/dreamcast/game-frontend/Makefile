@@ -41,7 +41,7 @@ libdreampsx_game_core.a: $(CORE_OBJECTS)
 	kos-ar rcs $@ $(CORE_OBJECTS)
 
 $(TARGET): main.o hw_pvr.o libdreampsx_game_core.a
-	kos-cc -o $@ main.o hw_pvr.o libdreampsx_game_core.a
+	kos-cc -Wl,--wrap=cdrom_read_toc -o $@ main.o hw_pvr.o libdreampsx_game_core.a
 
 clean:
 	-rm -f $(TARGET) main.o hw_pvr.o libdreampsx_game_core.a $(CORE_OBJECTS)

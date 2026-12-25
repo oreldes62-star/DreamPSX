@@ -45,10 +45,12 @@ typedef struct {
 typedef struct {
     bool used;
     uint32_t stamp;              /* date de la derniere primitive ajoutee */
+    uint32_t overwritten;        /* pixels copies par-dessus la scene depuis son dernier polygone */
     bool stale;                  /* le tampon n'est plus affiche : la prochaine primitive repart de zero */
     bool dirty;                  /* des primitives ont ete ajoutees depuis la derniere publication */
     int key_x, key_y;            /* coin haut-gauche de la zone de dessin */
     int left, top, right, bottom;
+    int disp_x, disp_y;          /* coin de l'ecran au moment de la publication (le jeu change souvent de tampon juste apres le VBlank) */
     unsigned count;
     unsigned ntex;
     PsxHwTexKey tex[PSX_HW_MAX_TEX];

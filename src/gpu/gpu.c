@@ -146,15 +146,13 @@ static void execute_fill_rectangle(PsxGpu *gpu, uint32_t command,
     const unsigned height = (wh >> 16u) & 0x1ffu;
     const uint16_t color = rgb24_to_rgb15(command);
 
-    for (unsigned row = 0; row < height; ++row) {
-        const unsigned py = y + row;
-        if (py >= PSX_GPU_VRAM_HEIGHT) break;
-        for (unsigned column = 0; column < width; ++column) {
-            const unsigned px = x + column;
-            if (px >= PSX_GPU_VRAM_WIDTH) break;
-            gpu->vram[py * PSX_GPU_VRAM_WIDTH + px] = color;
-        }
-    }
+    /* x et width sont multiples de 16 : premiere ligne ecrite pixel par pixel, les suivantes copiees */
+    const unsigned columns = width > PSX_GPU_VRAM_WIDTH - x ? PSX_GPU_VRAM_WIDTH - x : width;
+    const uint16_t *const first = &gpu->vram[y * PSX_GPU_VRAM_WIDTH + x];
+    for (unsigned column = 0; height != 0u && column < columns; ++column)
+        gpu->vram[y * PSX_GPU_VRAM_WIDTH + x + column] = color;
+    for (unsigned row = 1u; row < height && y + row < PSX_GPU_VRAM_HEIGHT; ++row)
+        memcpy(&gpu->vram[(y + row) * PSX_GPU_VRAM_WIDTH + x], first, columns * sizeof *first);
 }
 
 
@@ -1017,6 +1015,7 @@ static void execute_flat_triangle(PsxGpu *gpu)
 
 uint64_t psx_gpu_estimate_flat_triangle_cycles_x100(const PsxGpu *gpu)
 {
+    if (gpu && gpu->hw) return 100u;      /* triangles dessines par le PowerVR : inutile de compter les pixels */
     int x0, y0, x1, y1, x2, y2;
     int min_x, max_x, min_y, max_y;
     int start_x, end_x, start_y, end_y;
@@ -1093,6 +1092,7 @@ uint64_t psx_gpu_estimate_flat_triangle_cycles_x100(const PsxGpu *gpu)
 
 uint64_t psx_gpu_estimate_gouraud_triangle_cycles_x100(const PsxGpu *gpu)
 {
+    if (gpu && gpu->hw) return 100u;      /* triangles dessines par le PowerVR : inutile de compter les pixels */
     int x0, y0, x1, y1, x2, y2;
     int min_x, max_x, min_y, max_y;
     int start_x, end_x, start_y, end_y;
@@ -1172,6 +1172,7 @@ uint64_t psx_gpu_estimate_textured_triangle_cycles_x100(const PsxGpu *gpu,
                                                          bool gouraud,
                                                          bool semi_transparent)
 {
+    if (gpu && gpu->hw) return 100u;      /* triangles dessines par le PowerVR : inutile de compter les pixels */
     const unsigned i0 = 0u;
     const unsigned i1 = gouraud ? 3u : 2u;
     const unsigned i2 = gouraud ? 6u : 4u;
@@ -1289,6 +1290,7 @@ static void begin_image_transfer(PsxGpu *gpu, PsxGpuTransferMode mode)
                                           PSX_GPU_VRAM_WIDTH);
     gpu->transfer_height = transfer_extent(wh >> 16u, 0x1ffu,
                                            PSX_GPU_VRAM_HEIGHT);
+    gpu->transfer_column = gpu->transfer_row = 0u;
     gpu->transfer_pixel_index = 0u;
     gpu->transfer_pixel_count =
         (size_t)gpu->transfer_width * gpu->transfer_height;
@@ -1298,13 +1300,10 @@ static void begin_image_transfer(PsxGpu *gpu, PsxGpuTransferMode mode)
 
 static void write_transfer_pixel(PsxGpu *gpu, uint16_t pixel)
 {
-    const size_t index = gpu->transfer_pixel_index++;
-    const unsigned x = (gpu->transfer_x +
-                        (unsigned)(index % gpu->transfer_width)) %
-                       PSX_GPU_VRAM_WIDTH;
-    const unsigned y = (gpu->transfer_y +
-                        (unsigned)(index / gpu->transfer_width)) %
-                       PSX_GPU_VRAM_HEIGHT;
+    const unsigned x = (gpu->transfer_x + gpu->transfer_column) % PSX_GPU_VRAM_WIDTH;
+    const unsigned y = (gpu->transfer_y + gpu->transfer_row) % PSX_GPU_VRAM_HEIGHT;
+    ++gpu->transfer_pixel_index;
+    if (++gpu->transfer_column >= gpu->transfer_width) { gpu->transfer_column = 0u; ++gpu->transfer_row; }
 
     {
         const size_t destination = (size_t)y * PSX_GPU_VRAM_WIDTH + x;
@@ -1481,6 +1480,7 @@ void psx_gpu_reset(PsxGpu *gpu)
     gpu->transfer_y = 0u;
     gpu->transfer_width = 0u;
     gpu->transfer_height = 0u;
+    gpu->transfer_column = gpu->transfer_row = 0u;
     gpu->transfer_pixel_index = 0u;
     gpu->transfer_pixel_count = 0u;
     gpu->display.start_x = 0u;
@@ -1988,6 +1988,31 @@ bool psx_gpu_gp0_service(PsxGpu *gpu, size_t max_words, size_t *serviced)
     return true;
 }
 
+bool psx_gpu_gp0_direct(PsxGpu *gpu, const uint32_t *words, uint32_t count)
+{
+    if (!gpu || !gpu->initialized) return false;
+    for (unsigned guard = 0u; guard < 64u; ++guard) {            /* terminer d'abord ce qui est en cours, dans l'ordre */
+        size_t serviced = 0u;
+        if (!psx_gpu_advance_cycles_x100(gpu, (uint64_t)1u << 40)) return false;
+        if (gpu->gp0_fifo_count == 0u) break;
+        if (!psx_gpu_gp0_service(gpu, 4096u, &serviced)) return false;
+    }
+    while (count != 0u) {
+        /* parametres d'une commande : copie groupee, seul le dernier mot declenche l'execution */
+        if (gpu->transfer_mode != PSX_GPU_TRANSFER_CPU_TO_VRAM && !gpu->polyline_active &&
+            gpu->parameter_expected > gpu->parameter_count + 1u) {
+            uint32_t n = gpu->parameter_expected - gpu->parameter_count - 1u;
+            if (n > count) n = count;
+            for (uint32_t i = 0u; i < n; ++i) gpu->parameters[gpu->parameter_count++] = *words++;
+            count -= n;
+            continue;
+        }
+        if (!gpu_consume_gp0_word(gpu, *words++)) return false;
+        --count;
+    }
+    return true;
+}
+
 size_t psx_gpu_gp0_pending(const PsxGpu *gpu)
 {
     return gpu && gpu->initialized ? gpu->gp0_fifo_count : 0u;
@@ -2120,7 +2145,8 @@ bool psx_gpu_gp1_write(PsxGpu *gpu, uint32_t value)
         gpu->polyline_expect_color = false;
         gpu->polyline_vertex_count = 0u;
         gpu->transfer_mode = PSX_GPU_TRANSFER_IDLE;
-        gpu->transfer_pixel_index = 0u;
+        gpu->transfer_column = gpu->transfer_row = 0u;
+    gpu->transfer_pixel_index = 0u;
         gpu->transfer_pixel_count = 0u;
         break;
     default:

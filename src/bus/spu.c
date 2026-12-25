@@ -1358,3 +1358,173 @@ bool psx_spu_write8(PsxSpu *spu, uint32_t address, uint8_t value)
                       ((uint16_t)value << shift));
     return psx_spu_write16(spu, aligned, word);
 }
+
+/* ------------------------------------------------------------------------------------------------ */
+/* Mixeur leger (mode allege, Dreamcast) : une voix a la fois sur un petit bloc, interpolation lineaire, enveloppe mise a jour par
+ * bloc, pas de reverb. Les positions de lecture, les drapeaux de fin et l'enveloppe restent justes, meme quand rien n'est entendu. */
+
+#define LITE_MAX 64u
+
+/* Avance l'enveloppe de n echantillons. Retourne faux si la voix s'eteint. */
+static bool lite_envelope(PsxSpu *spu, unsigned index, unsigned n)
+{
+    PsxSpuVoice *v = &spu->voices[index];
+    const uint32_t sustain = ((v->adsr1 & 0x0fu) + 1u) << 11u;
+    while (n != 0u) {
+        unsigned shift, step_value, down, ticks;
+        bool exponential, decreasing;
+        int32_t step, next;
+        if (v->envelope_phase == PSX_SPU_ADSR_ATTACK && v->envelope_level >= PSX_SPU_ENVELOPE_MAX) v->envelope_phase = PSX_SPU_ADSR_DECAY;
+        if (v->envelope_phase == PSX_SPU_ADSR_DECAY && v->envelope_level <= sustain) v->envelope_phase = PSX_SPU_ADSR_SUSTAIN;
+        if (v->envelope_phase == PSX_SPU_ADSR_OFF || (v->envelope_phase == PSX_SPU_ADSR_RELEASE && v->envelope_level == 0u)) {
+            v->envelope_phase = PSX_SPU_ADSR_OFF;
+            v->current_volume = 0u;
+            spu->active_voices &= ~(1u << index);
+            return false;
+        }
+        adsr_rate_parameters(v, v->envelope_phase, &shift, &step_value, &exponential, &decreasing);
+        if ((step_value | (shift << 2u)) == 0x7fu || (decreasing ? v->envelope_level == 0u : v->envelope_level >= PSX_SPU_ENVELOPE_MAX)) break;
+        step = (int32_t)(7u - step_value);
+        if (decreasing) step = ~step;
+        step *= (int32_t)(1u << ((shift < 11u) ? (11u - shift) : 0u));
+        down = shift > 11u ? shift - 11u : 0u;                          /* compteur : + (0x8000 >> down) par echantillon */
+        if (exponential && !decreasing && v->envelope_level > 0x6000u) {
+            if (shift < 10u) step >>= 2; else if (shift >= 11u) down += 2u; else { step >>= 1; down += 1u; }
+        } else if (exponential && decreasing) step = (step * (int32_t)v->envelope_level) >> 15;
+        if (down > 15u) down = 15u;
+        v->envelope_counter &= 0x7fffu;
+        ticks = (0x8000u - v->envelope_counter + (0x8000u >> down) - 1u) >> (15u - down);
+        if (ticks > n) { v->envelope_counter = (uint16_t)(v->envelope_counter + (n << (15u - down))); break; }
+        n -= ticks;
+        v->envelope_counter = 0u;
+        next = (int32_t)v->envelope_level + step;
+        if (next > (int32_t)PSX_SPU_ENVELOPE_MAX) next = (int32_t)PSX_SPU_ENVELOPE_MAX;
+        if (next < 0) next = 0;
+        if (v->envelope_phase == PSX_SPU_ADSR_DECAY && next < (int32_t)sustain) next = (int32_t)sustain;
+        v->envelope_level = (uint16_t)next;
+    }
+    v->current_volume = v->envelope_level;
+    return true;
+}
+
+/* Bloc ADPCM suivant. decode = faux : on ne lit que les drapeaux (voix inaudible). Retourne faux si la voix est finie. */
+static bool lite_next_block(PsxSpu *spu, unsigned index, bool decode)
+{
+    PsxSpuVoice *v = &spu->voices[index];
+    uint32_t at;
+    const uint8_t *block;
+    if (v->block_valid && (v->block_flags & 0x01u) != 0u) {             /* fin du bloc precedent marque "fin" */
+        v->block_valid = false;
+        if ((v->block_flags & 0x04u) == 0u) { spu->active_voices &= ~(1u << index); return false; }
+        v->playback_address = ((uint32_t)v->repeat_address * 8u) & (PSX_SPU_RAM_BYTES - 1u);
+    }
+    at = v->playback_address & (PSX_SPU_RAM_BYTES - 1u) & ~15u;
+    block = &spu->ram[at];
+    if ((spu->control & PSX_SPU_IRQ_ENABLE) != 0u) for (unsigned i = 0u; i < PSX_SPU_ADPCM_BLOCK_BYTES; ++i) spu_check_irq_address(spu, at + i);
+    if (decode) {
+        if (!psx_spu_adpcm_decode_block(&v->adpcm_state, block, v->decoded_samples, &v->block_flags)) {
+            spu->active_voices &= ~(1u << index); v->block_valid = false; return false;
+        }
+    } else {
+        v->block_flags = block[1];
+        memset(v->decoded_samples, 0, sizeof v->decoded_samples);
+    }
+    if ((v->block_flags & 0x02u) != 0u) {
+        v->repeat_address = (uint16_t)(at / 8u);
+        store_le16(&spu->registers[index * PSX_SPU_VOICE_REGISTER_BYTES + 0x0eu], v->repeat_address);
+    }
+    v->playback_address = (at + PSX_SPU_ADPCM_BLOCK_BYTES) & (PSX_SPU_RAM_BYTES - 1u);
+    v->sample_index = 0u;
+    v->block_valid = true;
+    return true;
+}
+
+static int32_t lite_volume(uint16_t control, PsxSpuVolumeSweep *sweep, unsigned n)
+{
+    if ((control & 0x8000u) == 0u) { sweep->level = (int16_t)(control << 1u); sweep->counter = 0u; }
+    else while (n--) (void)psx_spu_volume_sweep_tick(control, sweep);
+    return sweep->level;
+}
+
+void psx_spu_mix_lite(PsxSpu *spu, const int16_t *cd, int16_t *out, unsigned frames, bool muted)
+{
+    int32_t left[LITE_MAX], right[LITE_MAX];
+    int16_t noise[LITE_MAX];
+    uint32_t noise_mask;
+    if (!spu || !spu->initialized || !out || frames == 0u || frames > LITE_MAX) return;
+    memset(left, 0, sizeof(left[0]) * frames);
+    memset(right, 0, sizeof(right[0]) * frames);
+    noise_mask = (load_le16(&spu->registers[PSX_SPU_NOISE_ENABLE_LOW_OFFSET]) |
+                  ((uint32_t)load_le16(&spu->registers[PSX_SPU_NOISE_ENABLE_HIGH_OFFSET]) << 16u)) & spu->active_voices;
+    if (noise_mask != 0u) for (unsigned f = 0u; f < frames; ++f) (void)psx_spu_noise_tick(spu, &noise[f]);
+
+    for (unsigned i = 0u; i < PSX_SPU_VOICE_COUNT; ++i) {
+        PsxSpuVoice *v = &spu->voices[i];
+        const int32_t vol_l = lite_volume(v->volume_left, &v->volume_sweep_left, frames);
+        const int32_t vol_r = lite_volume(v->volume_right, &v->volume_sweep_right, frames);
+        const uint32_t step = v->pitch > 0x3fffu ? 0x4000u : v->pitch;
+        uint32_t phase = v->pitch_phase;
+        int32_t gl, gr;
+        if ((spu->active_voices & (1u << i)) == 0u || !lite_envelope(spu, i, frames)) continue;
+        gl = (vol_l * (int32_t)v->envelope_level) >> 15;
+        gr = (vol_r * (int32_t)v->envelope_level) >> 15;
+        if (muted || (gl == 0 && gr == 0) || (noise_mask & (1u << i)) != 0u) {
+            uint32_t skip;
+            phase += step * frames;
+            skip = phase >> 12u;
+            v->pitch_phase = (uint16_t)(phase & 0xfffu);
+            while (skip != 0u) {
+                uint32_t k;
+                if ((!v->block_valid || v->sample_index >= PSX_SPU_ADPCM_BLOCK_SAMPLES) && !lite_next_block(spu, i, false)) break;
+                k = PSX_SPU_ADPCM_BLOCK_SAMPLES - v->sample_index;
+                if (k > skip) k = skip;
+                v->sample_index = (uint8_t)(v->sample_index + k);
+                skip -= k;
+            }
+            if (!muted && (noise_mask & (1u << i)) != 0u)
+                for (unsigned f = 0u; f < frames; ++f) { left[f] += (noise[f] * gl) >> 15; right[f] += (noise[f] * gr) >> 15; }
+            continue;
+        }
+        {
+            int32_t s0 = v->sample_history[2], s1 = v->sample_history[3];
+            unsigned at = v->block_valid ? v->sample_index : PSX_SPU_ADPCM_BLOCK_SAMPLES;
+            for (unsigned f = 0u; f < frames; ++f) {
+                const int32_t s = s0 + (((s1 - s0) * (int32_t)phase) >> 12);
+                left[f] += (s * gl) >> 15;
+                right[f] += (s * gr) >> 15;
+                phase += step;
+                while (phase >= 0x1000u) {
+                    phase -= 0x1000u;
+                    if (at >= PSX_SPU_ADPCM_BLOCK_SAMPLES) {
+                        if (!lite_next_block(spu, i, true)) goto voice_done;
+                        at = 0u;
+                    }
+                    s0 = s1; s1 = v->decoded_samples[at++];
+                }
+            }
+voice_done:
+            v->sample_index = (uint8_t)at;
+            v->sample_history[2] = (int16_t)s0; v->sample_history[3] = (int16_t)s1;
+            v->current_sample_valid = true;
+            v->pitch_phase = (uint16_t)(phase & 0xfffu);
+        }
+    }
+
+    {
+        const int32_t ml = lite_volume(load_le16(&spu->registers[PSX_SPU_MASTER_VOLUME_LEFT_OFFSET]), &spu->master_volume_sweep_left, frames);
+        const int32_t mr = lite_volume(load_le16(&spu->registers[PSX_SPU_MASTER_VOLUME_RIGHT_OFFSET]), &spu->master_volume_sweep_right, frames);
+        const bool use_cd = cd && (spu->control & PSX_SPU_CD_AUDIO_ENABLE) != 0u;
+        const int32_t cl = (int16_t)load_le16(&spu->registers[PSX_SPU_CD_VOLUME_LEFT_OFFSET]);
+        const int32_t cr = (int16_t)load_le16(&spu->registers[PSX_SPU_CD_VOLUME_RIGHT_OFFSET]);
+        if (muted) return;
+        for (unsigned f = 0u; f < frames; ++f) {
+            int32_t l = left[f], r = right[f];
+            if (use_cd) { l += (cd[f * 2u] * cl) >> 15; r += (cd[f * 2u + 1u] * cr) >> 15; }
+            /* borne avant le volume general : evite tout depassement 32 bits */
+            l = l > 65535 ? 65535 : l < -65535 ? -65535 : l; r = r > 65535 ? 65535 : r < -65535 ? -65535 : r;
+            l = (l * (ml >> 1)) >> 14; r = (r * (mr >> 1)) >> 14;
+            out[f * 2u] = (int16_t)(l > 32767 ? 32767 : l < -32768 ? -32768 : l);
+            out[f * 2u + 1u] = (int16_t)(r > 32767 ? 32767 : r < -32768 ? -32768 : r);
+        }
+    }
+}

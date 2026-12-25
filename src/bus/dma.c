@@ -1,4 +1,17 @@
+#include <string.h>
 #include "dreampsx/dma.h"
+
+static inline bool dma_read32(const PsxMemory *memory, uint32_t address, uint32_t *value)
+{
+    if (address < PSX_RAM_SIZE && !(address & 3u)) { *value = *(const uint32_t *)(const void *)(memory->ram + address); return true; }
+    return psx_memory_read32(memory, address, value);
+}
+
+/* Fin d'une liste chainee GPU : le materiel s'arrete des que le bit 23 de l'adresse suivante vaut 1 (0xffffff n'est que la valeur habituelle). */
+static bool dma_list_end(uint32_t next) { return (next & 0x00800000u) != 0u; }
+
+/* Sens RAM -> GPU : GP1(04h) = 2 (CPU vers GP0) ou 1 (FIFO : demande tant que la file n'est pas pleine). */
+static bool dma_gpu_accepts_ram(const PsxGpu *gpu) { return gpu->dma_direction == 2u || gpu->dma_direction == 1u; }
 
 void psx_dma_reset(PsxDmaController *dma)
 {
@@ -434,7 +447,7 @@ bool psx_dma_execute_gpu_manual_window(PsxDmaController *dma,
         return false;
 
     if (ram_to_gpu) {
-        if (gpu->dma_direction != 2u) return false;
+        if (!dma_gpu_accepts_ram(gpu)) return false;
     } else if (gpu->dma_direction != 3u ||
                gpu->transfer_mode != PSX_GPU_TRANSFER_VRAM_TO_CPU) {
         return false;
@@ -449,7 +462,7 @@ bool psx_dma_execute_gpu_manual_window(PsxDmaController *dma,
     for (uint32_t i = 0u; i < count; ++i) {
         uint32_t data;
         if (ram_to_gpu) {
-            if (!psx_memory_read32(memory, channel->madr, &data) ||
+            if (!dma_read32(memory, channel->madr, &data) ||
                 !psx_gpu_gp0_write(gpu, data))
                 return false;
         } else {
@@ -497,7 +510,7 @@ bool psx_dma_execute_gpu_manual_fifo_window(PsxDmaController *dma,
         ((control >> 9u) & 3u) != 0u ||
         !psx_dma_channel_enabled(dma, 2u))
         return false;
-    if (gpu->dma_direction != 2u) return false;
+    if (!dma_gpu_accepts_ram(gpu)) return false;
 
     if (!dma->gpu_manual_fifo_active) {
         uint32_t words = channel->bcr & 0xffffu;
@@ -512,7 +525,7 @@ bool psx_dma_execute_gpu_manual_fifo_window(PsxDmaController *dma,
     for (uint32_t i = 0u;
          i < max_words && dma->gpu_manual_words_remaining != 0u; ++i) {
         uint32_t data;
-        if (!psx_memory_read32(memory, dma->gpu_manual_next_address, &data))
+        if (!dma_read32(memory, dma->gpu_manual_next_address, &data))
             return false;
         if (!psx_gpu_gp0_enqueue(gpu, data)) break;
 
@@ -575,7 +588,7 @@ bool psx_dma_execute_gpu_manual(PsxDmaController *dma,
         return true;
 
     if (ram_to_gpu) {
-        if (gpu->dma_direction != 2u) return false;
+        if (!dma_gpu_accepts_ram(gpu)) return false;
     } else {
         if (gpu->dma_direction != 3u ||
             gpu->transfer_mode != PSX_GPU_TRANSFER_VRAM_TO_CPU)
@@ -590,7 +603,7 @@ bool psx_dma_execute_gpu_manual(PsxDmaController *dma,
     for (uint32_t i = 0u; i < words; ++i) {
         uint32_t data;
         if (ram_to_gpu) {
-            if (!psx_memory_read32(memory, address, &data))
+            if (!dma_read32(memory, address, &data))
                 return false;
             if (!psx_gpu_gp0_write(gpu, data))
                 return false;
@@ -644,7 +657,7 @@ bool psx_dma_execute_gpu_linked_list(PsxDmaController *dma,
         ((control >> 9u) & 3u) != 2u ||
         (dma->dpcr & (1u << 11u)) == 0u)
         return true;
-    if (gpu->dma_direction != 2u) return false;
+    if (!dma_gpu_accepts_ram(gpu)) return false;
 
     address = channel->madr & 0x00fffffcu;
     for (;;) {
@@ -660,7 +673,7 @@ bool psx_dma_execute_gpu_linked_list(PsxDmaController *dma,
             if (recent_addresses[i] == address) return false;
         recent_addresses[(packet_count - 1u) & 7u] = address;
         channel->madr = address;
-        if (!psx_memory_read32(memory, address, &header)) return false;
+        if (!dma_read32(memory, address, &header)) return false;
         ++dma->linked_list_headers_read;
 
         count = header >> 24u;
@@ -670,7 +683,7 @@ bool psx_dma_execute_gpu_linked_list(PsxDmaController *dma,
         if (total_words > 1048576u - count) return false;
         for (uint32_t i = 0u; i < count; ++i) {
             uint32_t data;
-            if (!psx_memory_read32(memory, payload_address, &data) ||
+            if (!dma_read32(memory, payload_address, &data) ||
                 !psx_gpu_gp0_write(gpu, data))
                 return false;
             payload_address = (payload_address + 4u) & 0x00fffffcu;
@@ -679,8 +692,8 @@ bool psx_dma_execute_gpu_linked_list(PsxDmaController *dma,
             ++dma->linked_list_words_transferred;
         }
 
-        if (next == 0x00ffffffu) {
-            channel->madr = 0x00ffffffu;
+        if (dma_list_end(next)) {
+            channel->madr = next;
             return psx_dma_complete_channel(dma, 2u);
         }
         if ((next & 3u) != 0u) return false;
@@ -710,7 +723,29 @@ bool psx_dma_execute_gpu_linked_list_fifo_window(PsxDmaController *dma,
         ((channel->chcr >> 9u) & 3u) != 2u ||
         !psx_dma_channel_enabled(dma, 2u))
         return true;
-    if (gpu->dma_direction != 2u) return false;
+    if (!dma_gpu_accepts_ram(gpu)) return false;
+    if (dma->direct && !dma->gpu_linked_fifo_active) {
+        /* toute la liste d'un coup ; une liste sans fin (bug du jeu) est simplement coupee */
+        uint32_t address = channel->madr & 0x00fffffcu, packets = 0u, words = 0u;
+        while (!dma_list_end(address) && packets < 65536u && words < 1048576u) {
+            const uint32_t *node = (const uint32_t *)(const void *)(memory->ram + (address & (PSX_RAM_SIZE - 4u)));
+            const uint32_t header = *node, count = header >> 24u;
+            ++packets;
+            if (count != 0u) {
+                if ((address & (PSX_RAM_SIZE - 1u)) + 4u + count * 4u > PSX_RAM_SIZE || !psx_gpu_gp0_direct(gpu, node + 1, count)) return false;
+                words += count;
+            }
+            address = header & 0x00ffffffu;
+            if (!dma_list_end(address)) address &= 0x00fffffcu;
+        }
+        dma->linked_list_headers_read += packets;
+        dma->data_words_transferred += words;
+        dma->linked_list_words_transferred += words;
+        dma->gpu_linked_fifo_waiting = false;
+        channel->madr = address;
+        *completed = true;
+        return psx_dma_complete_channel(dma, 2u);
+    }
 
     /* Keep FIFO backpressure state local to the endpoint service. A retry
      * while GP0 is still full must not reread RAM; once space is available,
@@ -738,7 +773,7 @@ bool psx_dma_execute_gpu_linked_list_fifo_window(PsxDmaController *dma,
         if (dma->gpu_linked_payload_remaining == 0u) {
             uint32_t header;
             const uint32_t address = dma->gpu_linked_header_address;
-            if (address == 0x00ffffffu) {
+            if (dma_list_end(address)) {
                 channel->madr = address;
                 dma->gpu_linked_fifo_active = false;
                 dma->gpu_linked_fifo_waiting = false;
@@ -755,7 +790,7 @@ bool psx_dma_execute_gpu_linked_list_fifo_window(PsxDmaController *dma,
                 address;
             dma->gpu_linked_recent_index =
                 (uint8_t)((dma->gpu_linked_recent_index + 1u) & 7u);
-            if (!psx_memory_read32(memory, address, &header)) return false;
+            if (!dma_read32(memory, address, &header)) return false;
             ++dma->linked_list_headers_read;
             dma->gpu_linked_payload_remaining = header >> 24u;
             dma->gpu_linked_next_header = header & 0x00ffffffu;
@@ -768,7 +803,7 @@ bool psx_dma_execute_gpu_linked_list_fifo_window(PsxDmaController *dma,
                 dma->gpu_linked_payload_remaining;
             channel->madr = address;
             if (dma->gpu_linked_payload_remaining == 0u) {
-                if (dma->gpu_linked_next_header != 0x00ffffffu &&
+                if (!dma_list_end(dma->gpu_linked_next_header) &&
                     (dma->gpu_linked_next_header & 3u) != 0u)
                     return false;
                 dma->gpu_linked_header_address =
@@ -780,7 +815,7 @@ bool psx_dma_execute_gpu_linked_list_fifo_window(PsxDmaController *dma,
 
         {
             uint32_t data;
-            if (!psx_memory_read32(memory,
+            if (!dma_read32(memory,
                                    dma->gpu_linked_payload_address, &data))
                 return false;
             if (!psx_gpu_gp0_enqueue(gpu, data)) {
@@ -796,7 +831,7 @@ bool psx_dma_execute_gpu_linked_list_fifo_window(PsxDmaController *dma,
         ++dma->data_words_transferred;
         ++dma->linked_list_words_transferred;
         if (dma->gpu_linked_payload_remaining == 0u) {
-            if (dma->gpu_linked_next_header != 0x00ffffffu &&
+            if (!dma_list_end(dma->gpu_linked_next_header) &&
                 (dma->gpu_linked_next_header & 3u) != 0u)
                 return false;
             dma->gpu_linked_header_address = dma->gpu_linked_next_header;
@@ -805,8 +840,8 @@ bool psx_dma_execute_gpu_linked_list_fifo_window(PsxDmaController *dma,
     }
 
     if (dma->gpu_linked_payload_remaining == 0u &&
-        dma->gpu_linked_header_address == 0x00ffffffu) {
-        channel->madr = 0x00ffffffu;
+        dma_list_end(dma->gpu_linked_header_address)) {
+        channel->madr = dma->gpu_linked_header_address;
         dma->gpu_linked_fifo_active = false;
         dma->gpu_linked_fifo_waiting = false;
         *completed = true;
@@ -845,7 +880,7 @@ static bool dma_execute_gpu_request_window(PsxDmaController *dma,
 
     ram_to_gpu = (control & 1u) != 0u;
     if (ram_to_gpu) {
-        if (gpu->dma_direction != 2u) return false;
+        if (!dma_gpu_accepts_ram(gpu)) return false;
     } else if (gpu->dma_direction != 3u ||
                gpu->transfer_mode != PSX_GPU_TRANSFER_VRAM_TO_CPU) {
         return false;
@@ -873,13 +908,27 @@ static bool dma_execute_gpu_request_window(PsxDmaController *dma,
     words_limit = words_in_block +
                   block_size * (blocks_remaining - 1u);
     if (words_limit > 1048576u) return false;
+    if (dma->direct && ram_to_gpu && (control & 2u) == 0u && (channel->madr & 3u) == 0u &&
+        (channel->madr & 0x00ffffffu) < PSX_RAM_SIZE && (channel->madr & 0x00ffffffu) + words_limit * 4u <= PSX_RAM_SIZE) {
+        const uint32_t from = channel->madr & 0x00ffffffu;
+        if (!psx_gpu_gp0_direct(gpu, (const uint32_t *)(const void *)(memory->ram + from), words_limit)) return false;
+        dma->data_words_transferred += words_limit;
+        dma->request_words_transferred += words_limit;
+        channel->madr = (from + words_limit * 4u) & 0x00fffffcu;
+        channel->bcr = 0u;
+        dma->gpu_request_block_size = 0u;
+        dma->gpu_request_blocks_remaining = 0u;
+        dma->gpu_request_delay_cycles_remaining = 0u;
+        *completed = true;
+        return psx_dma_complete_channel(dma, 2u);
+    }
     if (words_limit > max_words) words_limit = max_words;
     address = channel->madr;
     step = (control & 2u) != 0u ? -4 : 4;
     for (uint32_t i = 0u; i < words_limit; ++i) {
         uint32_t data;
         if (ram_to_gpu) {
-            if (!psx_memory_read32(memory, address, &data)) {
+            if (!dma_read32(memory, address, &data)) {
                 channel->madr = address;
                 return false;
             }
@@ -1016,7 +1065,7 @@ bool psx_dma_execute_spu_request_block(PsxDmaController *dma,
     for (uint32_t i = 0u; i < available_words; ++i) {
         if (ram_to_spu) {
             uint32_t data;
-            if (!psx_memory_read32(memory, channel->madr, &data) ||
+            if (!dma_read32(memory, channel->madr, &data) ||
                 !psx_spu_write16(spu, PSX_SPU_BASE_ADDR +
                                  PSX_SPU_TRANSFER_DATA_OFFSET,
                                  (uint16_t)data) ||
@@ -1085,6 +1134,22 @@ bool psx_dma_execute_otc(PsxDmaController *dma, PsxMemory *memory)
     words = channel->bcr & 0xffffu;
     if (words == 0u) words = 0x10000u;
     address = channel->madr & 0x00fffffcu;
+
+    /* Voie rapide : toute la table est en RAM, sans repliement (cas normal, une table par image dans presque tous les jeux 3D) */
+    if (address < PSX_RAM_SIZE && address / 4u + 1u >= words) {
+        uint32_t *at = (uint32_t *)(void *)(memory->ram + address);
+        uint32_t link = address;
+        for (uint32_t i = 1u; i < words; ++i) { link -= 4u; *at-- = link; }
+        *at = 0x00ffffffu;
+        if (memory->code_map) {
+            const uint32_t low = (address - (words - 1u) * 4u) >> PSX_CODE_MAP_SHIFT, high = address >> PSX_CODE_MAP_SHIFT;
+            if (memchr(&memory->code_map[low], 1, high - low + 1u)) memory->code_dirty = 1u;
+        }
+        dma->data_words_transferred += words;
+        channel->madr = (link - 4u) & 0x00fffffcu;
+        channel->bcr &= 0xffff0000u;
+        return psx_dma_complete_channel(dma, 6u);
+    }
 
     for (uint32_t i = 0u; i < words; ++i) {
         const uint32_t next = (i + 1u == words)
@@ -1264,7 +1329,7 @@ bool psx_dma_execute_spu_manual_window(PsxDmaController *dma,
         if (ram_to_spu) {
             uint32_t data;
             size_t serviced = 0u;
-            if (!psx_memory_read32(memory, channel->madr, &data) ||
+            if (!dma_read32(memory, channel->madr, &data) ||
                 !psx_spu_write16(spu, PSX_SPU_BASE_ADDR +
                                  PSX_SPU_TRANSFER_DATA_OFFSET,
                                  (uint16_t)data) ||

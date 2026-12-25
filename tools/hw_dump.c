@@ -27,6 +27,10 @@ static void put(int x, int y, int r, int g, int b, int blend)
     else { p[0] = (uint8_t)r; p[1] = (uint8_t)g; p[2] = (uint8_t)b; }
 }
 
+static FILE *g_bin;
+static bool rd(void *x, size_t off, void *d, size_t n) { (void)x; return !fseek(g_bin, (long)off, SEEK_SET) && fread(d, 1, n, g_bin) == n; }
+
+/* hw_dump bios.bin secondes 0|1 image.ppm [jeu.cue jeu.bin] */
 int main(int argc, char **argv)
 {
     FILE *f = fopen(argv[1], "rb");
@@ -39,6 +43,13 @@ int main(int argc, char **argv)
     psx_machine_init(&m, ram, sizeof ram, bios, sizeof bios, vram, PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT);
     psx_machine_reset(&m);
     psx_cdrom_set_command_latency(&m.cdrom, 50000u); psx_sio0_set_ack_delay(&m.sio, 300u);
+    if (argc > 6) {
+        static PsxDiscImage disc; static char cue[4096]; FILE *c = fopen(argv[5], "rb"); size_t n = c ? fread(cue, 1, sizeof cue - 1, c) : 0u; if (c) fclose(c);
+        g_bin = fopen(argv[6], "rb"); if (!g_bin) return 1;
+        fseek(g_bin, 0, SEEK_END);
+        if (!psx_disc_mount_cue_reader(&disc, cue, n, (size_t)ftell(g_bin), rd, NULL) || !psx_cdrom_mount_disc(&m.cdrom, &disc)) return 1;
+        psx_irq_set_line(&m.irq, 2u, psx_cdrom_irq_output(&m.cdrom)); psx_machine_refresh_interrupts(&m);
+    }
     if (use_hw) { psx_gpu_hw_init(&hw); m.gpu.hw = &hw; }
     for (unsigned i = 0; i < frames; ++i) {
         psx_fast_run(&m, 338688u);
@@ -75,7 +86,7 @@ int main(int argc, char **argv)
                 for (unsigned i = 0; i < l->count; ++i) {
                     const PsxHwTri *t = &l->tri[i];
                     float X[3], Y[3];
-                    for (int k = 0; k < 3; ++k) { X[k] = (t->v[k].x - (float)m.gpu.display.start_x) * sx; Y[k] = (t->v[k].y - (float)m.gpu.display.start_y) * sy; }
+                    for (int k = 0; k < 3; ++k) { X[k] = (t->v[k].x - (float)l->disp_x) * sx; Y[k] = (t->v[k].y - (float)l->disp_y) * sy; }
                     {
                         const float den = (Y[1] - Y[2]) * (X[0] - X[2]) + (X[2] - X[1]) * (Y[0] - Y[2]);
                         float minx = fminf(X[0], fminf(X[1], X[2])), maxx = fmaxf(X[0], fmaxf(X[1], X[2]));

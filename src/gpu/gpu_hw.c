@@ -37,7 +37,7 @@ static PsxHwList *hw_list_for(PsxGpuHw *hw, int key_x, int key_y, bool create, i
         PsxHwList *l = &hw->list[free_i];
         l->used = true; l->stale = false;
         l->key_x = key_x; l->key_y = key_y;
-        l->count = 0u; l->ntex = 0u;
+        l->count = 0u; l->ntex = 0u; l->overwritten = 0u;
         return l;
     }
 }
@@ -50,7 +50,7 @@ static PsxHwList *hw_current(PsxGpu *gpu)
     hw->cur = (int)(l - hw->list);
     l->left = (int)gpu->draw_area_left; l->top = (int)gpu->draw_area_top;
     l->right = (int)gpu->draw_area_right; l->bottom = (int)gpu->draw_area_bottom;
-    if (l->stale) { l->stale = false; l->count = 0u; l->ntex = 0u; }
+    if (l->stale) { l->stale = false; l->count = 0u; l->ntex = 0u; l->overwritten = 0u; }
     return l;
 }
 
@@ -60,7 +60,7 @@ void psx_gpu_hw_area_changed(PsxGpu *gpu)
     if (!gpu || !gpu->hw) return;
     /* ne cree pas de liste (fenetres de dessin partielles) : redemarre seulement une liste perimee */
     l = hw_list_for(gpu->hw, (int)gpu->draw_area_left, (int)gpu->draw_area_top, false, 0, 0);
-    if (l && l->stale) { l->stale = false; l->count = 0u; l->ntex = 0u; }
+    if (l && l->stale) { l->stale = false; l->count = 0u; l->ntex = 0u; l->overwritten = 0u; }
 }
 
 void psx_gpu_hw_display_changed(PsxGpu *gpu, unsigned old_x, unsigned old_y)
@@ -115,14 +115,16 @@ void psx_gpu_hw_scanline(PsxGpu *gpu, bool vblank)
     l = psx_gpu_hw_find(hw, (int)gpu->display.start_x, (int)gpu->display.start_y);
     if (!l) { hw->shown_valid = false; return; }
     if (l->dirty || !hw->shown_valid) {
+        l->disp_x = (int)gpu->display.start_x; l->disp_y = (int)gpu->display.start_y;
         hw_publish(hw, l);
         l->dirty = false;
         /* le jeu dessine dans le tampon affiche (tampon simple) : la prochaine image repart de zero */
         if (hw->cur >= 0 && &hw->list[hw->cur] == l) l->stale = true;
-    } else if (l->stale) {
-        /* plus rien de nouveau dans un tampon simple : l'image n'est plus faite de polygones */
+    } else if (l->overwritten >= (uint32_t)(l->right - l->left + 1) * (uint32_t)(l->bottom - l->top + 1) / 2u) {
+        /* une image a ete copiee par-dessus (video, ecran fixe) sans nouveau polygone : montrer la VRAM. Sinon on garde la derniere
+         * scene : un jeu qui met plus d'une image a calculer la suivante ne doit pas clignoter. */
         hw->shown_valid = false;
-        l->count = 0u; l->ntex = 0u;
+        l->count = 0u; l->ntex = 0u; l->overwritten = 0u;
     }
 }
 
@@ -162,6 +164,11 @@ void psx_gpu_hw_vram_dirty(PsxGpu *gpu, unsigned x, unsigned y, unsigned w, unsi
     r0 = y / 256u; r1 = (y + h - 1u) / 256u; if (r1 > 1u) r1 = 1u;
     for (unsigned r = r0; r <= r1; ++r)
         for (unsigned c = c0; c <= c1; ++c) hw->page_gen[r * 16u + c]++;
+    /* une video arrive par bandes : on additionne les surfaces recues dans la zone de chaque scene */
+    for (unsigned i = 0; i < PSX_HW_LISTS; ++i) {
+        PsxHwList *l = &hw->list[i];
+        if (l->used && (int)x <= l->right && (int)(x + w) > l->left && (int)y <= l->bottom && (int)(y + h) > l->top) l->overwritten += w * h;
+    }
 }
 
 uint32_t psx_gpu_hw_tex_version(const PsxGpu *gpu, const PsxHwTexKey *key)
@@ -249,6 +256,13 @@ static void hw_push(PsxGpu *gpu, PsxHwList *l, const PsxHwVertex *src, int n, un
     int cnt = n;
     memcpy(a, src, sizeof(PsxHwVertex) * (size_t)n);
     if (clip) {
+        /* cas courant : tout est deja dans la zone de dessin */
+        bool inside = true;
+        for (int i = 0; i < n && inside; ++i)
+            inside = src[i].x >= (float)l->left && src[i].x <= (float)(l->right + 1) && src[i].y >= (float)l->top && src[i].y <= (float)(l->bottom + 1);
+        clip = !inside;
+    }
+    if (clip) {
         cnt = hw_clip_edge(a, cnt, b, 0, (float)l->left, 1);   if (cnt < 3) return;
         cnt = hw_clip_edge(b, cnt, a, 0, (float)(l->right + 1), 0); if (cnt < 3) return;
         cnt = hw_clip_edge(a, cnt, b, 1, (float)l->top, 1);    if (cnt < 3) return;
@@ -267,7 +281,7 @@ static void hw_push(PsxGpu *gpu, PsxHwList *l, const PsxHwVertex *src, int n, un
         t = &l->tri[l->count++];
         t->v[0] = a[0]; t->v[1] = a[i]; t->v[2] = a[i + 1];
         t->tex = (uint16_t)tex; t->blend = (uint8_t)blend;
-        l->dirty = true;
+        l->dirty = true; l->overwritten = 0u;
     }
 }
 
@@ -387,7 +401,7 @@ void psx_gpu_hw_fill(PsxGpu *gpu, uint32_t command, uint32_t xy, uint32_t wh)
         if (l->used && (int)x >= l->left && (int)x <= l->right && (int)y >= l->top && (int)y <= l->bottom) { target = l; break; }
     }
     if (!target) return;
-    if (target->stale) { target->stale = false; target->count = 0u; target->ntex = 0u; }
+    if (target->stale) { target->stale = false; target->count = 0u; target->ntex = 0u; target->overwritten = 0u; }
     memset(&p, 0, sizeof p);
     p.r = (uint8_t)(command & 0xffu); p.g = (uint8_t)((command >> 8u) & 0xffu); p.b = (uint8_t)((command >> 16u) & 0xffu);
     {

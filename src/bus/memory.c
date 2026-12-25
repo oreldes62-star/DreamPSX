@@ -1,4 +1,5 @@
 #include "dreampsx/memory.h"
+#include <string.h>
 
 static uint32_t physical_address(uint32_t address)
 {
@@ -84,9 +85,22 @@ bool psx_memory_read16(const PsxMemory *memory, uint32_t address, uint16_t *valu
     return true;
 }
 
+/* Voie rapide : mot aligne en RAM (de loin le cas le plus frequent, surtout pour les DMA). NULL sinon. */
+static inline uint8_t *ram_word(const PsxMemory *memory, uint32_t address)
+{
+    if (!memory || !memory->initialized || (address & 3u)) return NULL;
+    address = physical_address(address);
+    return address < PSX_RAM_MIRROR_END ? memory->ram + (address & (PSX_RAM_SIZE - 1u)) : NULL;
+}
+
 bool psx_memory_read32(const PsxMemory *memory, uint32_t address, uint32_t *value)
 {
     uint16_t lo, hi;
+    const uint8_t *const fast = ram_word(memory, address);
+    if (fast && value) {
+        memcpy(value, __builtin_assume_aligned(fast, 4), 4u);   /* PS1 et hotes (SH4, x86) : petit-boutistes */
+        return true;
+    }
     if (!value || (address & 3u) ||
         !psx_memory_read16(memory, address, &lo) ||
         !psx_memory_read16(memory, address + 2u, &hi)) return false;
@@ -101,7 +115,7 @@ bool psx_memory_write8(PsxMemory *memory, uint32_t address, uint8_t value)
     if (ptr) *ptr = value; /* Writes to the ROM window are ignored. */
     if (memory->code_map && ptr) {
         const size_t off = (size_t)(ptr - memory->ram);
-        if (off < PSX_RAM_SIZE && memory->code_map[off >> 8]) memory->code_dirty = 1u;
+        if (off < PSX_RAM_SIZE && memory->code_map[off >> PSX_CODE_MAP_SHIFT]) memory->code_dirty = 1u;
     }
     return true;
 }
@@ -129,6 +143,12 @@ bool psx_memory_can_write32(const PsxMemory *memory, uint32_t address)
 
 bool psx_memory_write32(PsxMemory *memory, uint32_t address, uint32_t value)
 {
+    uint8_t *const fast = ram_word(memory, address);
+    if (fast) {
+        memcpy(__builtin_assume_aligned(fast, 4), &value, 4u);
+        if (memory->code_map && memory->code_map[(size_t)(fast - memory->ram) >> PSX_CODE_MAP_SHIFT]) memory->code_dirty = 1u;
+        return true;
+    }
     if ((address & 3u) || !span_is_mapped(memory, address, 4u))
         return false;
     if (!psx_memory_write16(memory, address, (uint16_t)value) ||

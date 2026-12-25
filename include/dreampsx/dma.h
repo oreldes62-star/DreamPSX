@@ -37,6 +37,7 @@ typedef struct {
     PsxDmaChannel channel[PSX_DMA_CHANNEL_COUNT];
     uint32_t dpcr;
     uint32_t dicr;
+    bool direct;                /* mode allege : listes et images envoyees d'un coup au GPU, sans passer par sa petite file */
     uint32_t queued_mask;
     uint32_t active_mask;
     uint64_t data_words_transferred;

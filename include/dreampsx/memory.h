@@ -6,6 +6,8 @@
 #include <stdint.h>
 
 #define PSX_RAM_SIZE       (2u * 1024u * 1024u)
+/* Cases fines (16 octets) : le noyau PS1 melange code et variables ; des cases larges videraient le cache de blocs pour rien. */
+#define PSX_CODE_MAP_SHIFT 4u
 #define PSX_RAM_MIRROR_END 0x00800000u
 #define PSX_SCRATCH_BASE   0x1f800000u
 #define PSX_SCRATCH_SIZE   0x00000400u
@@ -19,7 +21,7 @@ typedef struct {
     bool initialized;
     /* Compilateur dynamique : une case par bloc de 256 octets de RAM contenant du code traduit. Une ecriture (CPU ou DMA)
      * dans une case marquee positionne code_dirty : le cache de blocs est alors vide par le compilateur. */
-    uint8_t *code_map;         /* NULL si inactif, sinon PSX_RAM_SIZE / 256 octets. */
+    uint8_t *code_map;         /* NULL si inactif, sinon un octet par case de (1 << PSX_CODE_MAP_SHIFT) octets de RAM. */
     volatile uint32_t code_dirty;
 } PsxMemory;
 

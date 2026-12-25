@@ -28,3 +28,22 @@ Equivalence : tests/test_fast_cpu.c compare l'etat (registres, HI/LO, PC, RAM) a
 (instructions R3000A reelles), maintenant ajoutees avec exception Overflow.
 Limite : mesure sur PC. Sur SH4 (200 MHz) le gain relatif est attendu comparable mais la vitesse absolue
 reste a mesurer ; le besoin est ~34 M instr/s.
+
+## Mesures dans Flycast (25 decembre 2026)
+
+Demos libres PSYQo + BIOS libre OpenBIOS (pcsx-redux, licence MIT), Flycast a 200 MHz. L'ancien compteur "vitesse" affichait 4 fois
+moins que la realite (une image affichee = 4 pas de 10 ms) ; il utilise maintenant le temps PS1 reel.
+
+| Scene | 16 decembre | 25 decembre |
+|---|---|---|
+| Ecran du BIOS (800 ms de PS1) | 23 300 ms (3 %) | 2 200 ms (36 %) |
+| cube 3D | - | 75 % |
+| Snake (disque reel, BIOS SCPH1001), en partie | - | 63 a 66 % |
+| Snake, menu | - | 90 % |
+| Snake, chargement | - | 36 % (attente du disque : 0 %, lecture en avance) |
+| tetris (ecran titre) | arret de l'emulation | 44 % |
+| theiere eclairee (GTE, ~500 triangles) | arret de l'emulation | 27 % |
+| life3d (~1000 triangles) | arret de l'emulation | 26 % |
+
+Banc sans Dreamcast : `tools/jit_boot.sh bios.bin GAME.CUE GAME.BIN 8 2` (qemu-sh4 ; DEFS=-DJIT_MMIO_HIST ou -DJIT_DEBUG_HIST pour le detail).
+Capture des triangles : `hw_dump bios.bin 9 1 image.ppm GAME.CUE GAME.BIN`.

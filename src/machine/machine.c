@@ -2,6 +2,7 @@
 #include "dreampsx/gpu_hw.h"
 #include "dreampsx/cop0_irq.h"
 #include "dreampsx/cop0.h"
+#include <string.h>
 
 bool psx_machine_boot_from_iso(PsxMachine *machine, const PsxIso9660 *iso,
                                PsxBootConfig *config)
@@ -127,6 +128,15 @@ bool psx_machine_init(PsxMachine *machine,
     if (!psx_spu_init(&machine->spu)) return false;
     if (!psx_sio0_init(&machine->sio)) return false;
     if (!psx_audio_buffer_init(&machine->audio_output)) return false;
+    /* options choisies ensuite par le frontend : valeurs sures par defaut, meme si la structure n'etait pas a zero */
+    machine->lite = false;
+    machine->audio_muted = false;
+    machine->lite_audio_due = 0u;
+    machine->debug_noadv = false;
+    machine->debug_spu_skip = false;
+    machine->fast_timing = false;
+    machine->defer_advance = false;
+    machine->deferred_cycles = 0u;
     psx_machine_reset(machine);
     if (!psx_bus_init(&machine->bus, &machine->memory, &machine->irq,
                      &machine->gpu, &machine->timers))
@@ -249,6 +259,147 @@ static inline void acc_divmod(uint32_t phase, uint32_t step, uint32_t mul, uint3
     }
 }
 
+/* Trame audio suivante venant du disque (XA ou CDDA). *have : une trame a ete lue. */
+static bool machine_cd_frame(PsxMachine *machine, int16_t *left, int16_t *right, bool *have)
+{
+    *have = false;
+    if (machine->cdrom.cdda_play_active) {
+        psx_xa_resampler_reset(&machine->xa_resampler);
+        *have = psx_cdrom_read_cdda_sample(&machine->cdrom, left, right);
+        return true;
+    }
+    while (psx_xa_resampler_needs_input(&machine->xa_resampler)) {
+        int16_t l = 0, r = 0;
+        size_t n = 0u;
+        uint16_t rate = 0u;
+        if (!psx_cdrom_read_xa_audio_timed(&machine->cdrom, &l, &r, 1u, &n, &rate)) return false;
+        if (n == 0u) {
+            if (machine->xa_resampler.have_previous || machine->xa_resampler.have_next) psx_xa_resampler_reset(&machine->xa_resampler);
+            break;
+        }
+        if (rate == 0u) rate = machine->cdrom.xa_audio_clock_rate_hz;
+        if (machine->xa_resampler.input_rate_hz != rate && !psx_xa_resampler_init(&machine->xa_resampler, rate)) return false;
+        if (!psx_xa_resampler_push(&machine->xa_resampler, l, r)) return false;
+    }
+    *have = psx_xa_resampler_read(&machine->xa_resampler, left, right);
+    return true;
+}
+
+static bool machine_render_audio_lite(PsxMachine *machine, unsigned frames)
+{
+    int16_t out[64u * 2u], cd[64u * 2u];
+    const bool cd_on = machine->cdrom.cdda_play_active || machine->cdrom.xa_pcm_count != 0u ||
+                       machine->xa_resampler.have_previous || machine->xa_resampler.have_next;
+    if (cd_on) {
+        for (unsigned f = 0u; f < frames; ++f) {
+            bool have;
+            cd[f * 2u] = cd[f * 2u + 1u] = 0;
+            if (!machine_cd_frame(machine, &cd[f * 2u], &cd[f * 2u + 1u], &have)) return false;
+            if (!have) cd[f * 2u] = cd[f * 2u + 1u] = 0;
+        }
+    }
+    if (!machine->debug_spu_skip) psx_spu_mix_lite(&machine->spu, cd_on ? cd : NULL, out, frames, machine->audio_muted);
+    else memset(out, 0, sizeof out);
+    if (psx_spu_take_irq_event(&machine->spu)) {
+        psx_irq_set_line(&machine->irq, 9u, true);
+        psx_irq_set_line(&machine->irq, 9u, false);
+        psx_machine_refresh_interrupts(machine);
+    }
+    if (!machine->audio_muted) (void)psx_audio_buffer_write(&machine->audio_output, out, frames);
+    return true;
+}
+
+/* Mode allege : GPU instantane. Les commandes en file et les operations "occupees" se terminent tout de suite, ce qui supprime les sondages
+ * de GPUSTAT et le decoupage du temps en pas de 1-16 cycles. */
+static bool machine_drain_gpu(PsxMachine *machine)
+{
+    PsxGpu *g = &machine->gpu;
+    for (unsigned it = 0u; it < 64u; ++it) {
+        const size_t pend = g->gp0_fifo_count;
+        size_t serviced = 0u;
+        if (!pend && !g->gp0_fill_busy && !g->gp0_copy_busy && !g->gp0_rectangle_busy && !g->gp0_triangle_busy &&
+            !g->gp0_gouraud_triangle_busy && !g->gp0_textured_triangle_busy) break;
+        if (!psx_gpu_advance_cycles_x100(g, (uint64_t)1u << 40)) return false;
+        if (pend && !psx_gpu_gp0_service(g, 4096u, &serviced)) return false;
+        psx_irq_set_line(&machine->irq, 1u, psx_gpu_irq_output(g));
+    }
+    return true;
+}
+
+/* Mode allege : le temps avance d'une ligne video au plus par pas. HBlank tombe en fin de ligne au lieu de sa position exacte dans la ligne
+ * (quelques microsecondes d'ecart), et seules les horloges reellement choisies par les compteurs sont calculees. */
+static bool machine_advance_lite(PsxMachine *machine, uint32_t cycles)
+{
+    while (cycles != 0u) {
+        const unsigned mode = machine->gpu.display.mode;
+        const bool pal = (mode & (1u << 3u)) != 0u;
+        const uint32_t line = pal ? 2169u : 2153u;
+        const PsxTimer *const t = machine->timers.timer;
+        PsxDmaController *const dma = &machine->dma;
+        uint32_t step;
+        if (!machine->gpu_timing_initialized || machine->gpu_timing_pal != pal || !machine->gpu_mode_generation_initialized ||
+            machine->gpu_mode_generation != machine->gpu.display_mode_generation) {
+            machine->gpu_scanline_cycle_phase = 0u;
+            machine->gpu_clock_phase = 0u;
+            machine->gpu_line_clock_count = 0u;
+            machine->gpu_dot_divider_phase = 0u;
+            machine->gpu_hblank_fired = false;
+            machine->gpu_timing_pal = pal;
+            machine->gpu_timing_initialized = true;
+            machine->gpu_mode_generation = machine->gpu.display_mode_generation;
+            machine->gpu_mode_generation_initialized = true;
+        }
+        step = machine->gpu_scanline_cycle_phase < line ? line - machine->gpu_scanline_cycle_phase : 1u;
+        if (step > cycles) step = cycles;
+        if (((dma->channel[2].chcr | dma->channel[4].chcr) & (1u << 24u)) != 0u) {
+            if ((dma->channel[2].chcr & ((1u << 24u) | (3u << 9u))) == ((1u << 24u) | (1u << 9u)) && step > 16u) step = 16u;
+            if ((dma->channel[4].chcr & ((1u << 24u) | (3u << 9u))) == ((1u << 24u) | (1u << 9u)) &&
+                dma->spu_request_delay_cycles_remaining != 0u && step > dma->spu_request_delay_cycles_remaining)
+                step = dma->spu_request_delay_cycles_remaining;
+        }
+        /* compteurs : 0 = systeme ou point video, 1 = systeme ou HBlank (en fin de ligne), 2 = systeme ou systeme/8 */
+        if (((t[0].mode >> PSX_TIMER_MODE_CLOCK_SHIFT) & 3u) != 1u) {
+            if (!psx_machine_timer_advance_clock(machine, 0u, PSX_TIMER_CLOCK_SYSTEM, step)) return false;
+        } else {
+            static const uint8_t divisors[5] = { 10u, 8u, 5u, 4u, 7u };
+            const uint32_t div = divisors[(mode & (1u << 6u)) != 0u ? 4u : (mode & 3u)];
+            uint32_t ticks, phase;
+            acc_divmod(machine->gpu_clock_phase, step, 11u, 7u * div, &ticks, &phase);      /* horloge GPU = 11/7 de l'horloge systeme */
+            machine->gpu_clock_phase = phase;
+            if (ticks != 0u && !psx_machine_timer_advance_clock(machine, 0u, PSX_TIMER_CLOCK_DOT, ticks)) return false;
+        }
+        if (((t[1].mode >> PSX_TIMER_MODE_CLOCK_SHIFT) & 3u) != 1u &&
+            !psx_machine_timer_advance_clock(machine, 1u, PSX_TIMER_CLOCK_SYSTEM, step)) return false;
+        if (((t[2].mode >> PSX_TIMER_MODE_CLOCK_SHIFT) & 3u) != 1u) {
+            if (!psx_machine_timer_advance_clock(machine, 2u, PSX_TIMER_CLOCK_SYSTEM, step)) return false;
+        } else {
+            const uint32_t acc = machine->timer2_div8_phase + step;
+            machine->timer2_div8_phase = (uint8_t)(acc & 7u);
+            if ((acc >> 3) != 0u && !psx_machine_timer_advance_clock(machine, 2u, PSX_TIMER_CLOCK_SYSTEM_DIV8, acc >> 3)) return false;
+        }
+        machine->gpu_scanline_cycle_phase += step;
+        cycles -= step;
+
+        if (!psx_sio0_advance_cycles(&machine->sio, step)) return false;
+        if (psx_sio0_take_irq_event(&machine->sio)) {
+            psx_irq_set_line(&machine->irq, 7u, true);
+            psx_irq_set_line(&machine->irq, 7u, false);
+            psx_machine_refresh_interrupts(machine);
+        }
+        if (!psx_bus_advance_dma_cycles(&machine->bus, step)) return false;
+        if (machine->gpu.gp0_fifo_count != 0u && !machine_drain_gpu(machine)) return false;
+
+        if (machine->gpu_scanline_cycle_phase >= line) {
+            PsxGpuVideoState video;
+            machine->gpu_scanline_cycle_phase = 0u;
+            machine->gpu_line_clock_count = 0u;
+            machine->gpu_hblank_fired = false;
+            if (!psx_machine_video_advance_scanline(machine, &video)) return false;
+        }
+    }
+    return true;
+}
+
 bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
 {
     if (!machine) return false;
@@ -256,26 +407,18 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
     /* NTSC and PAL horizontal periods expressed in PS1 master-clock cycles.
      * The GPU currently exposes whole-line timing, so half-line phase is
      * intentionally deferred to the interlace scheduler refinement. */
-    if (machine->lite) {
-        /* GPU instantane : les commandes en file et les operations "occupees" se terminent tout de suite, ce qui supprime les
-         * sondages de GPUSTAT et le decoupage du temps en pas de 1-16 cycles. */
-        PsxGpu *g = &machine->gpu;
-        for (unsigned it = 0u; it < 64u; ++it) {
-            const size_t pend = psx_gpu_gp0_pending(g);
-            if (!pend && !g->gp0_fill_busy && !g->gp0_copy_busy && !g->gp0_rectangle_busy && !g->gp0_triangle_busy &&
-                !g->gp0_gouraud_triangle_busy && !g->gp0_textured_triangle_busy) break;
-            if (!psx_gpu_advance_cycles_x100(g, (uint64_t)1u << 40)) return false;
-            size_t serviced = 0u;
-            if (pend && !psx_gpu_gp0_service(g, 4096u, &serviced)) return false;
-            psx_irq_set_line(&machine->irq, 1u, psx_gpu_irq_output(g));
-        }
-    }
+    machine->bus.dma->direct = machine->lite;
+    if (machine->lite && !machine_drain_gpu(machine)) return false;
     uint32_t remaining = cycles;
     if (remaining == 0u &&
         !psx_timers_set_sync_signal(&machine->timers, 1u,
                                     machine->gpu.display.video_vblank))
         return false;
 
+    if (machine->lite) {
+        if (!machine_advance_lite(machine, cycles)) return false;
+        remaining = 0u;
+    }
     while (remaining != 0u) {
         const unsigned mode = machine->gpu.display.mode;
         const bool pal = (mode & (1u << 3u)) != 0u;
@@ -548,7 +691,14 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
         acc_divmod(machine->spu_audio_cycle_phase, cycles, 1u, 768u, &audio_q, &audio_r);
         const size_t due_frames = (size_t)audio_q;
         machine->spu_audio_cycle_phase = audio_r;
-        if (due_frames != 0u) {
+        if (machine->lite) {
+            machine->cdrom.cdda_skip_read = machine->audio_muted;
+            machine->lite_audio_due += (uint32_t)due_frames;
+            while (machine->lite_audio_due >= 64u) {
+                if (!machine_render_audio_lite(machine, 64u)) return false;
+                machine->lite_audio_due -= 64u;
+            }
+        } else if (due_frames != 0u) {
             size_t queued = 0u;
             if (!psx_machine_render_audio(machine, due_frames, &queued))
                 return false;

@@ -142,6 +142,7 @@ typedef struct {
     unsigned transfer_width;
     unsigned transfer_height;
     size_t transfer_pixel_index;
+    unsigned transfer_column, transfer_row;    /* position courante dans l'image (evite deux divisions par pixel) */
     size_t transfer_pixel_count;
     PsxGpuDisplay display;
     uint32_t display_mode_generation;
@@ -155,6 +156,8 @@ bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value);
 /* Bounded GP0 staging queue. Service consumes at most max_words in FIFO order.
  * The legacy immediate write API remains available during integration.
  */
+/* Mode allege : execute tout de suite des mots GP0 consecutifs (la file d'attente est d'abord videe). */
+bool psx_gpu_gp0_direct(PsxGpu *gpu, const uint32_t *words, uint32_t count);
 bool psx_gpu_gp0_enqueue(PsxGpu *gpu, uint32_t value);
 bool psx_gpu_gp0_service(PsxGpu *gpu, size_t max_words, size_t *serviced);
 size_t psx_gpu_gp0_pending(const PsxGpu *gpu);

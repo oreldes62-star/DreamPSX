@@ -51,6 +51,8 @@ typedef struct {
     uint32_t deferred_cycles;   /* temps CPU pas encore applique aux peripheriques (mode JIT) */
     bool defer_advance;
     bool lite;                  /* mode allege (facon Bleemcast) : GPU instantanee, timing simplifie */
+    bool audio_muted;           /* mode allege : la sortie audio est arretee, inutile de fabriquer le son */
+    uint32_t lite_audio_due;    /* mode allege : trames audio dues, regroupees par blocs */
     bool debug_noadv;           /* experience : ne pas faire avancer les peripheriques */
     bool debug_spu_skip;        /* experience : ne pas mixer le SPU */
     bool fast_timing;           /* vitesse avant exactitude : pas de 16 cycles au lieu de 1 pendant les transferts GPU */

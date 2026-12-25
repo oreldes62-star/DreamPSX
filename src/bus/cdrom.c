@@ -281,7 +281,8 @@ static bool load_current_sector(PsxCdrom *cdrom)
             return false;
         if (track_mode == PSX_DISC_AUDIO_2352) {
             uint8_t raw_audio[2352u];
-            if (!cdrom->cdda_play_active ||
+            if (cdrom->cdda_play_active && cdrom->cdda_skip_read) memset(raw_audio, 0, sizeof raw_audio);
+            else if (!cdrom->cdda_play_active ||
                 !psx_disc_read_audio_sector(&cdrom->disc, offset, raw_audio))
                 return false;
             for (size_t i = 0u; i < PSX_CDROM_CDDA_SECTOR_FRAMES; ++i) {

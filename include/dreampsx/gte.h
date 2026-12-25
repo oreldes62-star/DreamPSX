@@ -13,6 +13,7 @@ typedef struct PsxGte {
     uint32_t pending_control[PSX_GTE_REGISTER_COUNT];
     uint8_t busy_cycles;
     bool pending;
+    bool immediate;   /* mode allege : les commandes donnent leur resultat tout de suite */
 } PsxGte;
 
 /* Reset the GTE register file to its deterministic power-on state. */

@@ -90,6 +90,7 @@ typedef struct {
     uint16_t cdda_pcm_index;
     bool cdda_play_active;
     bool cdda_paused;
+    bool cdda_skip_read;      /* sortie audio arretee : la musique avance sans que le disque soit lu */
     const uint8_t *iso_data;
     size_t iso_size;
     uint8_t location[3];

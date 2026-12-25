@@ -21,7 +21,7 @@ static inline void fast_note_store(PsxMachine *m, const uint8_t *p)
 {
     if (m->memory.code_map) {
         const size_t off = (size_t)(p - m->memory.ram);
-        if (off < PSX_RAM_SIZE && m->memory.code_map[off >> 8]) m->memory.code_dirty = 1u;
+        if (off < PSX_RAM_SIZE && m->memory.code_map[off >> PSX_CODE_MAP_SHIFT]) m->memory.code_dirty = 1u;
     }
 }
 

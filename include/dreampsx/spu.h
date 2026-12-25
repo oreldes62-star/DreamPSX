@@ -196,6 +196,8 @@ int16_t psx_spu_gaussian_interpolate(const int16_t samples[4], uint16_t pitch_ph
 int16_t psx_spu_gaussian_interpolate(const int16_t samples[4], uint16_t pitch_phase);
 bool psx_spu_noise_tick(PsxSpu *spu, int16_t *sample);
 bool psx_spu_mix_sample(PsxSpu *spu, int16_t *left, int16_t *right);
+/* Mixeur leger par bloc (64 trames au plus). cd : trames stereo du disque ou NULL ; muted : avance les voix sans rien produire. */
+void psx_spu_mix_lite(PsxSpu *spu, const int16_t *cd, int16_t *out, unsigned frames, bool muted);
 bool psx_spu_push_cd_audio_sample(PsxSpu *spu, int16_t left, int16_t right);
 int16_t psx_spu_reverb_saturate(int32_t value);
 int32_t psx_spu_reverb_multiply_q15(int16_t lhs, int16_t rhs);
