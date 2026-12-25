@@ -183,7 +183,7 @@ static inline Entry *tbl_find(uint32_t pc, unsigned entry_ld)
 /* Etat d'emission                                                                                     */
 
 typedef struct { size_t at; uint32_t val; bool is32; unsigned uniq; } Lit;
-typedef struct { size_t bra_at; uint32_t pc, info; uint32_t ins; size_t resume; uint8_t kind; } Stub;   /* kind : 0 abandon, 1 chargement, 2 ecriture (aide C d'abord) */
+typedef struct { size_t bra_at; uint32_t pc, info; uint32_t ins; size_t resume; uint8_t kind, host; } Stub;   /* kind : 0 abandon, 1 chargement, 2 ecriture (aide C d'abord) */
 typedef struct { bool valid; uint8_t reg, slot; } Pend;
 
 static struct {
@@ -192,9 +192,17 @@ static struct {
     bool fail, too_far;
     Lit lit[160];  unsigned nlit;
     size_t uniq_at[4];
-    size_t rbra[4]; unsigned nrbra;
     Stub stub[24]; unsigned nstub;
     bool in_delay;
+    /* cache de registres du bloc : r4-r7 gardent des registres PS1 deja lus ou calcules. Toute ecriture va aussi en memoire : l'etat PS1 est donc
+     * toujours complet dans gpr[], et un abandon peut se faire n'importe ou. */
+    uint8_t cached[4];          /* registre PS1 + 1, 0 = libre */
+    uint8_t turn, locked, held; /* locked : utilises par l'instruction en cours ; held : jusqu'a la fin du bloc */
+    uint32_t known, value[32];  /* registres dont la valeur est connue a la traduction */
+    /* cible de la branche finale : 0 = deja dans ctx->next_pc, 1 = constante tg[0], 2 = tg[0] ou tg[1] selon le registre cond */
+    uint8_t npc_mode, cond;
+    bool taken_if_set;
+    uint32_t tg[2];
     bool commit;        /* le chargement en cours peut etre ecrit tout de suite */
 } E;
 
@@ -230,18 +238,77 @@ static void em_const(unsigned reg, uint32_t v)
 }
 
 /* registres PS1 */
-static void ldg(unsigned host, unsigned g)
+static void rc_clear(void) { memset(E.cached, 0, sizeof E.cached); }
+
+static void rc_drop(unsigned g) { for (unsigned i = 0u; i < 4u; ++i) if (E.cached[i] == g + 1u) E.cached[i] = 0u; }
+
+/* Un registre SH4 libre parmi r4-r7. */
+static unsigned rc_alloc(void)
+{
+    const unsigned busy = E.locked | E.held;
+    unsigned i;
+    for (i = 0u; i < 4u; ++i) if (E.cached[i] == 0u && !((busy >> i) & 1u)) break;
+    if (i == 4u) do { i = E.turn++ & 3u; } while ((busy >> i) & 1u);
+    E.cached[i] = 0u;
+    E.locked |= (uint8_t)(1u << i);
+    return 4u + i;
+}
+
+static void ld_memory(unsigned host, unsigned g)
 {
     if (g == 0u) em(OP_MOVI(host, 0));
     else if (g < 16u) em(OP_LDL(host, 8, g));
     else em(OP_LDL(host, 9, g - 16u));
 }
+
+/* Registre SH4 contenant le registre PS1 g (a ne pas modifier). */
+static unsigned src(unsigned g)
+{
+    unsigned h;
+    for (unsigned i = 0u; i < 4u; ++i) if (E.cached[i] == g + 1u) { E.locked |= (uint8_t)(1u << i); return 4u + i; }
+    h = rc_alloc();
+    ld_memory(h, g);
+    E.cached[h - 4u] = (uint8_t)(g + 1u);
+    return h;
+}
+
+/* Copie du registre PS1 g dans un registre SH4 donne. */
+static void ldg(unsigned host, unsigned g)
+{
+    for (unsigned i = 0u; i < 4u; ++i) if (E.cached[i] == g + 1u) { if (host != 4u + i) em(OP_MOV(host, 4u + i)); return; }
+    ld_memory(host, g);
+}
+
+static void st_memory(unsigned g, unsigned host) { if (g < 16u) em(OP_STL(8, host, g)); else em(OP_STL(9, host, g - 16u)); }
+
 static void stg(unsigned g, unsigned host)
 {
     if (g == 0u) return;
-    if (g < 16u) em(OP_STL(8, host, g));
-    else em(OP_STL(9, host, g - 16u));
+    st_memory(g, host);
+    rc_drop(g); E.known &= ~(1u << g);
 }
+
+/* Destination de l'instruction en cours : un registre SH4 neuf, ou celui de `from` s'il contient deja g (calcul sur place). */
+static unsigned dst_new(unsigned g) { rc_drop(g); { const unsigned h = rc_alloc(); E.cached[h - 4u] = (uint8_t)(g + 1u); return h; } }
+static unsigned dst_from(unsigned g, unsigned from)
+{
+    unsigned h;
+    if (from >= 4u && from < 8u && E.cached[from - 4u] == g + 1u) return from;
+    h = dst_new(g);
+    em(OP_MOV(h, from));
+    return h;
+}
+static void put(unsigned g, unsigned host) { st_memory(g, host); E.known &= ~(1u << g); }
+static void put_const(unsigned g, uint32_t v)
+{
+    const unsigned d = dst_new(g);
+    em_const(d, v);
+    st_memory(g, d);
+    E.known |= 1u << g; E.value[g] = v;
+}
+static bool is_known(unsigned g) { return g == 0u || ((E.known >> g) & 1u) != 0u; }
+static uint32_t known_value(unsigned g) { return g == 0u ? 0u : E.value[g]; }
+
 
 /* Garde : apres un test positionnant T. ok_if_t : T=1 signifie "tout va bien". Sinon on saute vers un stub d'abandon. */
 static void em_guard(bool ok_if_t, uint32_t pc, uint32_t ndone, uint32_t cyc, const Pend *p)
@@ -382,6 +449,7 @@ static void em_call(const void *fn)
     em(0x4f22u);                                          /* sts.l pr,@-r15 */
     em(0x430bu); em(OP_NOP);                              /* jsr @r3 */
     em(0x4f26u);                                          /* lds.l @r15+,pr */
+    rc_clear();
 }
 
 static void h_div(uint32_t a, uint32_t b)
@@ -413,6 +481,7 @@ static void em_gte_read(unsigned i)                       /* -> r1 */
         if (gte_signed_reg(i)) em(OP_EXTSW(1, 1)); else if (gte_unsigned_reg(i)) em(OP_EXTUW(1, 1));
         return;
     }
+    rc_clear();
     em(OP_MOVI(4, (int)i)); em_call((const void *)h_gte_rd); em(OP_MOV(1, 0));
 }
 static void em_gte_write(unsigned i)                      /* r1 -> registre */
@@ -421,6 +490,7 @@ static void em_gte_write(unsigned i)                      /* r1 -> registre */
         if (gte_signed_reg(i)) em(OP_EXTSW(1, 1)); else if (gte_unsigned_reg(i)) em(OP_EXTUW(1, 1));
         em_lit32(2, (uint32_t)(uintptr_t)&J.m->gte.data[i]); em(OP_STL_AT(2, 1)); return;
     }
+    rc_clear();
     em(OP_MOV(5, 1)); em(OP_MOVI(4, (int)i)); em_call((const void *)h_gte_wd);
 }
 
@@ -485,32 +555,39 @@ uint32_t __attribute__((used)) dreampsx_h_store(uint32_t ea, uint32_t ins, uint3
 }
 
 /* Ecriture a cote de code traduit ou dessus. Dessus : le chainage s'arrete a la fin de ce bloc et le code sera refait. */
-static void h_code_hit(uint32_t offset)
+void __attribute__((used)) dreampsx_h_code_hit(uint32_t offset)
 {
     if (psx_memory_is_code(&J.m->memory, offset)) { J.ctx.dirty = 1u; J.ctx.lim = 0u; }
 }
 
 /* Lectures et ecritures hors de la RAM : la memoire rapide (scratchpad) est traitee ici en quelques instructions, le reste va a l'aide C.
- * r4 = adresse, r5 = instruction, r6 = pc ou valeur, r11 = ctx ; retour r0 = 1 (valeur lue dans ctx->tmp). */
+ * r0 = adresse, r2 = instruction, r1 = valeur a ecrire, r11 = ctx ; retour r0 = 1 (valeur lue dans r1). r4-r7 sont preserves. */
 #define ASM_STR2(x) #x
 #define ASM_STR(x) ASM_STR2(x)
 #define ASM_SYM(n) ASM_STR(__USER_LABEL_PREFIX__) #n
-#define ACCESS_LOAD(name, op, ext, bits) \
-    "\n\t.align 5\n" ASM_SYM(name) ":\n\tmov.l 91f,r2\n\tmov.l 92f,r3\n\txor r4,r2\n\ttst r3,r2\n\tbf/s 90f\n\tmov r4,r0\n\tmov.l @(52,r11),r3\n\t" op " @(r0,r3),r1\n\t" ext \
-    "\n\tmov.l r1,@(48,r11)\n\trts\n\tmov #1,r0\n90:\tmov.l 93f,r1\n\tjmp @r1\n\tnop\n\t.align 2\n91:\t.long 0x1f800000\n92:\t.long 0xfffffc00+" bits "\n93:\t.long " ASM_SYM(dreampsx_h_load) "\n"
-#define ACCESS_STORE(name, op, bits) \
-    "\n\t.align 5\n" ASM_SYM(name) ":\n\tmov.l 91f,r2\n\tmov.l 92f,r3\n\txor r4,r2\n\ttst r3,r2\n\tbf/s 90f\n\tmov r4,r0\n\tmov.l @(52,r11),r3\n\t" op " r6,@(r0,r3)" \
-    "\n\trts\n\tmov #1,r0\n\tnop\n90:\tmov.l 93f,r1\n\tjmp @r1\n\tnop\n\t.align 2\n91:\t.long 0x1f800000\n92:\t.long 0xfffffc00+" bits "\n93:\t.long " ASM_SYM(dreampsx_h_store) "\n"
+#define ACCESS_TEST(slow, align) "\n\t.align 5\n" align "\tmov.l 91f,r3\n\txor r0,r3\n\tshlr8 r3\n\tshlr2 r3\n\ttst r3,r3\n\tbf " slow "\n\tmov.l @(52,r11),r3\n"
+#define ALIGN4 "\ttst #3,r0\n\tbf 90f\n"
+#define ALIGN2 "\ttst #1,r0\n\tbf 90f\n"
+#define ACCESS_LOAD(name, op, ext, align) \
+    ACCESS_TEST("90f", ASM_SYM(name) ":\n" align) "\t" op " @(r0,r3),r1\n\t" ext "\n\trts\n\tmov #1,r0\n90:\tbra 99f\n\tnop\n\t.align 2\n91:\t.long 0x1f800000\n"
+#define ACCESS_STORE(name, op, align) \
+    ACCESS_TEST("90f", ASM_SYM(name) ":\n" align) "\t" op " r1,@(r0,r3)\n\trts\n\tmov #1,r0\n90:\tbra 98f\n\tnop\n\t.align 2\n91:\t.long 0x1f800000\n"
+#define SAVE47 "\tmov.l r4,@-r15\n\tmov.l r5,@-r15\n\tmov.l r6,@-r15\n\tmov.l r7,@-r15\n\tsts.l pr,@-r15\n"
+#define LOAD47 "\tlds.l @r15+,pr\n\tmov.l @r15+,r7\n\tmov.l @r15+,r6\n\tmov.l @r15+,r5\n\trts\n\tmov.l @r15+,r4\n"
 __asm__("\t.text\n"
-    ACCESS_LOAD(dreampsx_lw, "mov.l", "nop", "3") ACCESS_LOAD(dreampsx_lh, "mov.w", "nop", "1") ACCESS_LOAD(dreampsx_lhu, "mov.w", "extu.w r1,r1", "1")
-    ACCESS_LOAD(dreampsx_lb, "mov.b", "nop", "0") ACCESS_LOAD(dreampsx_lbu, "mov.b", "extu.b r1,r1", "0")
-    ACCESS_STORE(dreampsx_sw, "mov.l", "3") ACCESS_STORE(dreampsx_sh, "mov.w", "1") ACCESS_STORE(dreampsx_sb, "mov.b", "0") "\t.align 2\n");
+    ACCESS_LOAD(dreampsx_lw, "mov.l", "nop", ALIGN4) ACCESS_LOAD(dreampsx_lh, "mov.w", "nop", ALIGN2) ACCESS_LOAD(dreampsx_lhu, "mov.w", "extu.w r1,r1", ALIGN2)
+    ACCESS_LOAD(dreampsx_lb, "mov.b", "nop", "") ACCESS_LOAD(dreampsx_lbu, "mov.b", "extu.b r1,r1", "")
+    "\t.align 2\n99:\n" SAVE47 "\tsts pr,r6\n\tmov r0,r4\n\tmov.l 97f,r1\n\tjsr @r1\n\tmov r2,r5\n\tmov.l @(48,r11),r1\n" LOAD47 "\t.align 2\n97:\t.long " ASM_SYM(dreampsx_h_load) "\n"
+    ACCESS_STORE(dreampsx_sw, "mov.l", ALIGN4) ACCESS_STORE(dreampsx_sh, "mov.w", ALIGN2) ACCESS_STORE(dreampsx_sb, "mov.b", "")
+    "\t.align 2\n98:\n" SAVE47 "\tmov r1,r6\n\tmov r0,r4\n\tmov.l 97f,r1\n\tjsr @r1\n\tmov r2,r5\n" LOAD47 "\t.align 2\n97:\t.long " ASM_SYM(dreampsx_h_store) "\n"
+    "\t.align 2\n" ASM_SYM(dreampsx_code_hit) ":\n" SAVE47 "\tmov.l 97f,r0\n\tjsr @r0\n\tmov r1,r4\n" LOAD47 "\t.align 2\n97:\t.long " ASM_SYM(dreampsx_h_code_hit) "\n");
+extern char dreampsx_code_hit[];
 
 /* Fin de bloc par un saut dont la cible n'est connue qu'a l'execution : on la cherche dans la table des cibles recentes ; sinon (ou budget de
- * temps epuise), retour au dispatcher. dreampsx_jr_load : idem avec un chargement en attente (r6 = valeur, r7 = registre). */
-#define JR_RETURN "\tmov #0,r0\n\tmov.l @r15+,r14\n\tmov.l @r15+,r13\n\tmov.l @r15+,r12\n\tmov.l @r15+,r11\n\tmov.l @r15+,r10\n\tmov.l @r15+,r9\n\trts\n\tmov.l @r15+,r8\n"
+ * temps epuise), retour au dispatcher. dreampsx_jr_load : idem avec un chargement en attente (r6 = valeur, r7 = registre). r14 = cumul. */
+#define JR_RETURN "\tmov.l r14,@(36,r11)\n\tmov #0,r0\n\tmov.l @r15+,r14\n\tmov.l @r15+,r13\n\tmov.l @r15+,r12\n\tmov.l @r15+,r11\n\tmov.l @r15+,r10\n\tmov.l @r15+,r9\n\trts\n\tmov.l @r15+,r8\n"
 #define JR_PROBE(table, key) \
-    "\tmov.l @(36,r11),r1\n\tmov.l @(32,r11),r2\n\tcmp/hs r2,r1\n\tbt 90f\n\tmov.l @r11,r0\n\tmov.w 91f,r2\n\tmov r0,r1\n\tshll r1\n\tand r2,r1\n" key \
+    "\tmov.l @(32,r11),r2\n\tcmp/hs r2,r14\n\tbt 90f\n\tmov.l @r11,r0\n\tmov.w 91f,r2\n\tmov r0,r1\n\tshll r1\n\tand r2,r1\n" key \
     "\tmov.l @(" table ",r11),r3\n\tadd r3,r1\n\tmov.l @r1,r2\n\tcmp/eq r2,r0\n\tbf 90f\n\tmov.l @(4,r1),r0\n\tjmp @r0\n\tnop\n"
 __asm__("\t.text\n\t.align 5\n"
     ASM_SYM(dreampsx_jr) ":\n" JR_PROBE("56", "") "90:\n" JR_RETURN "91:\t.word 0x1ff8\n\t.align 5\n"
@@ -567,7 +644,7 @@ static uint32_t h_unaligned_store(uint32_t ea, uint32_t ins, uint32_t v)
     w = *(const uint32_t *)(const void *)p;
     w = (ins >> 26) == 0x2au ? (w & (n == 24u ? 0u : 0xffffff00u << n)) | (v >> (24u - n)) : (w & ((1u << n) - 1u)) | (v << n);
     *(uint32_t *)(void *)p = w;
-    if (p >= J.m->memory.ram && p < J.m->memory.ram + PSX_RAM_SIZE) h_code_hit((uint32_t)(p - J.m->memory.ram));
+    if (p >= J.m->memory.ram && p < J.m->memory.ram + PSX_RAM_SIZE) dreampsx_h_code_hit((uint32_t)(p - J.m->memory.ram));
     return 1u;
 }
 
@@ -590,10 +667,12 @@ static void em_alu(uint32_t ins, uint32_t pc, uint32_t ndone, uint32_t cyc, cons
         switch (fn) {
         case 0x00: case 0x02: case 0x03:                                 /* SLL SRL SRA */
             if (rd == 0u) return;
-            ldg(1, rt);
-            if (fn == 0x03u) { if (sh) { em(OP_MOVI(2, -(int)sh)); em(OP_SHAD(1, 2)); } }
-            else em_shift_const(1, fn == 0x00u, sh);
-            stg(rd, 1); return;
+            {
+                const unsigned d = dst_from(rd, src(rt));
+                if (fn == 0x03u) { if (sh) { em(OP_MOVI(2, -(int)sh)); em(OP_SHAD(d, 2)); } }
+                else em_shift_const(d, fn == 0x00u, sh);
+                put(rd, d); return;
+            }
         case 0x04: case 0x06: case 0x07:                                 /* SLLV SRLV SRAV */
             if (rd == 0u) return;
             ldg(1, rt); ldg(2, rs); em(OP_MOVI(3, 31)); em(OP_AND(2, 3));
@@ -601,72 +680,111 @@ static void em_alu(uint32_t ins, uint32_t pc, uint32_t ndone, uint32_t cyc, cons
             em(fn == 0x07u ? OP_SHAD(1, 2) : OP_SHLD(1, 2));
             stg(rd, 1); return;
         case 0x20: case 0x22: case 0x21: case 0x23:                      /* ADD SUB ADDU SUBU */
-            ldg(1, rs); ldg(2, rt);
-            if (fn == 0x20u || fn == 0x22u) { em_addsub_checked(fn == 0x22u); em_guard(true, pc, ndone, cyc, pend); }
-            else em(fn == 0x21u ? OP_ADD(1, 2) : OP_SUB(1, 2));
-            stg(rd, 1); return;
+            if (fn == 0x20u || fn == 0x22u) {
+                ldg(1, rs); ldg(2, rt); em_addsub_checked(fn == 0x22u); em_guard(true, pc, ndone, cyc, pend);
+                if (rd) put(rd, dst_from(rd, 1));
+                return;
+            }
+            if (rd == 0u) return;
+            if (rt == 0u || (rs == 0u && fn == 0x21u)) { put(rd, dst_from(rd, src(rt == 0u ? rs : rt))); return; }      /* copie */
+            {
+                unsigned a = src(rs), b = src(rt), d;
+                if (fn == 0x21u && rd == rt) { const unsigned t = a; a = b; b = t; }
+                d = dst_from(rd, a);
+                em(fn == 0x21u ? OP_ADD(d, b) : OP_SUB(d, b));
+                put(rd, d); return;
+            }
         case 0x24: case 0x25: case 0x26: case 0x27:
             if (rd == 0u) return;
-            ldg(1, rs); ldg(2, rt);
-            em(fn == 0x24u ? OP_AND(1, 2) : (fn == 0x25u || fn == 0x27u) ? OP_OR(1, 2) : OP_XOR(1, 2));
-            if (fn == 0x27u) em(OP_NOT(1, 1));
-            stg(rd, 1); return;
+            {
+                unsigned a, b = 0u, d;
+                const bool copy = fn != 0x24u && (rs == 0u || rt == 0u);
+                if (copy) a = src(rs == 0u ? rt : rs);
+                else { a = src(rs); b = src(rt); if (rd == rt) { const unsigned t = a; a = b; b = t; } }
+                d = dst_from(rd, a);
+                if (!copy) em(fn == 0x24u ? OP_AND(d, b) : (fn == 0x25u || fn == 0x27u) ? OP_OR(d, b) : OP_XOR(d, b));
+                if (fn == 0x27u) em(OP_NOT(d, d));
+                put(rd, d); return;
+            }
         case 0x2a: case 0x2b:                                            /* SLT SLTU : rs < rt  <=>  rt > rs */
             if (rd == 0u) return;
-            ldg(1, rs); ldg(2, rt);
-            em(fn == 0x2au ? OP_CMPGT(2, 1) : OP_CMPHI(2, 1)); em(OP_MOVT(1));
-            stg(rd, 1); return;
+            {
+                const unsigned a = src(rs), b = src(rt), d = dst_new(rd);
+                em(fn == 0x2au ? OP_CMPGT(b, a) : OP_CMPHI(b, a)); em(OP_MOVT(d));
+                put(rd, d); return;
+            }
         case 0x10: case 0x12:                                            /* MFHI MFLO */
             if (rd == 0u) return;
             em(OP_MOVI(0, fn == 0x10u ? OFF_HI : OFF_LO)); em(OP_LDL_R0(1, 9)); stg(rd, 1); return;
         case 0x11: case 0x13:                                            /* MTHI MTLO */
             ldg(1, rs); em(OP_MOVI(0, fn == 0x11u ? OFF_HI : OFF_LO)); em(OP_STL_R0(9, 1)); return;
         case 0x18: case 0x19:                                            /* MULT MULTU */
-            ldg(1, rs); ldg(2, rt); em(fn == 0x18u ? OP_DMULS(1, 2) : OP_DMULU(1, 2));
+            { const unsigned a = src(rs), b = src(rt); em(fn == 0x18u ? OP_DMULS(a, b) : OP_DMULU(a, b)); }
             em(OP_STS_MACL(1)); em(OP_STS_MACH(2));
             em(OP_MOVI(0, OFF_LO)); em(OP_STL_R0(9, 1)); em(OP_MOVI(0, OFF_HI)); em(OP_STL_R0(9, 2)); return;
         case 0x1a: case 0x1b:                                            /* DIV DIVU */
-            ldg(4, rs); ldg(5, rt); em_call(fn == 0x1au ? (const void *)h_div : (const void *)h_divu); return;
+            rc_clear(); ldg(4, rs); ldg(5, rt); em_call(fn == 0x1au ? (const void *)h_div : (const void *)h_divu); return;
         default: return;
         }
     }
     switch (op) {
     case 0x08:                                                           /* ADDI (piege au depassement) */
         ldg(1, rs); em_const(2, (uint32_t)simm); em_addsub_checked(false); em_guard(true, pc, ndone, cyc, pend);
-        stg(rt, 1); return;
+        if (rt) put(rt, dst_from(rt, 1));
+        return;
     case 0x09:                                                           /* ADDIU */
         if (rt == 0u) return;
-        if (rs == 0u) { em_const(1, (uint32_t)simm); stg(rt, 1); return; }
-        ldg(1, rs);
-        if (simm >= -128 && simm <= 127) { if (simm) em(OP_ADDI(1, simm)); }
-        else { em_lit16(2, simm); em(OP_ADD(1, 2)); }
-        stg(rt, 1); return;
+        if (is_known(rs)) { put_const(rt, known_value(rs) + (uint32_t)simm); return; }
+        {
+            const unsigned d = dst_from(rt, src(rs));
+            if (simm >= -128 && simm <= 127) { if (simm) em(OP_ADDI(d, simm)); }
+            else { em_lit16(2, simm); em(OP_ADD(d, 2)); }
+            put(rt, d); return;
+        }
     case 0x0a: case 0x0b:                                                /* SLTI SLTIU : rs < imm <=> imm > rs */
         if (rt == 0u) return;
-        ldg(1, rs); em_const(2, (uint32_t)simm);
-        em(op == 0x0au ? OP_CMPGT(2, 1) : OP_CMPHI(2, 1)); em(OP_MOVT(1));
-        stg(rt, 1); return;
+        {
+            const unsigned a = src(rs), d = dst_new(rt);
+            em_const(2, (uint32_t)simm);
+            em(op == 0x0au ? OP_CMPGT(2, a) : OP_CMPHI(2, a)); em(OP_MOVT(d));
+            put(rt, d); return;
+        }
     case 0x0c: case 0x0d: case 0x0e:                                     /* ANDI ORI XORI */
         if (rt == 0u) return;
-        ldg(1, rs);
-        if (uimm < 128u) em(OP_MOVI(2, (int)uimm));
-        else if (uimm < 32768u) em_lit16(2, (int32_t)uimm);
-        else em_lit32(2, uimm);
-        em(op == 0x0cu ? OP_AND(1, 2) : op == 0x0du ? OP_OR(1, 2) : OP_XOR(1, 2));
-        stg(rt, 1); return;
+        if (is_known(rs)) { const uint32_t v = known_value(rs); put_const(rt, op == 0x0cu ? v & uimm : op == 0x0du ? v | uimm : v ^ uimm); return; }
+        {
+            const unsigned a = src(rs);
+            unsigned d;
+            if (op == 0x0cu && (uimm == 0xffu || uimm == 0xffffu)) {
+                d = E.cached[a - 4u] == rt + 1u ? a : dst_new(rt);
+                em(uimm == 0xffu ? OP_EXTUB(d, a) : OP_EXTUW(d, a));
+                put(rt, d); return;
+            }
+            d = dst_from(rt, a);
+            if (uimm < 128u) em(OP_MOVI(2, (int)uimm));
+            else if (uimm < 32768u) em_lit16(2, (int32_t)uimm);
+            else em_lit32(2, uimm);
+            em(op == 0x0cu ? OP_AND(d, 2) : op == 0x0du ? OP_OR(d, 2) : OP_XOR(d, 2));
+            put(rt, d); return;
+        }
     case 0x0f:                                                           /* LUI */
         if (rt == 0u) return;
-        em_const(1, uimm << 16); stg(rt, 1); return;
+        put_const(rt, uimm << 16); return;
     default: return;
     }
 }
 
 /* Adresse effective dans r0 + garde d'alignement/plage (RAM seulement). Retourne apres le "bt ok". */
+#define NO_STUB 0xffffu
 static unsigned em_address(uint32_t ins, uint32_t pc, unsigned align_bits, uint32_t ndone, uint32_t cyc, const Pend *pend, unsigned kind)
 {
     const unsigned st = E.nstub;
     const uint32_t rs = (ins >> 21) & 31u;
     const int32_t simm = (int16_t)ins;
+    if (is_known(rs)) {                             /* adresse connue : RAM ou memoire rapide, aucun controle a faire */
+        const uint32_t ea = known_value(rs) + (uint32_t)simm, ph = ea & 0x1fffffffu;
+        if ((ea & (0x5f800000u | align_bits)) == 0u) { em_const(0, ph & (PSX_RAM_SIZE - 1u)); return NO_STUB; }
+    }
     ldg(0, rs);
     if (simm) {
         if (simm >= -128 && simm <= 127) em(OP_ADDI(0, simm));
@@ -677,7 +795,7 @@ static unsigned em_address(uint32_t ins, uint32_t pc, unsigned align_bits, uint3
     else { em_lit32(2, 0x5f800000u | align_bits); em(OP_TST(2, 0)); }
     em_guard(true, pc, ndone, cyc, pend);                 /* T=1 : dans la RAM (miroirs compris) et aligne */
     em(OP_AND(0, 13));
-    if (st < 24u) { E.stub[st].kind = (uint8_t)kind; E.stub[st].ins = ins; }
+    if (st < 24u) { E.stub[st].kind = (uint8_t)kind; E.stub[st].ins = ins; E.stub[st].host = 1u; }
     return st;
 }
 static void em_resume(unsigned st) { if (st < 24u) E.stub[st].resume = E.n; }      /* point de retour apres l'aide C */
@@ -726,19 +844,24 @@ static void em_plain(uint32_t ins, uint32_t pc, Kind k, uint32_t n, uint32_t *cy
 {
     const uint32_t op = ins >> 26, rt = (ins >> 16) & 31u;
     const unsigned dst = dest_of(ins);
+    E.locked = 0u;
     if (k == K_LOAD) {
+        unsigned h = 1u;
+        const bool commit = E.commit && rt && !(pend->valid && pend->reg == rt);    /* l'instruction suivante ne lit pas ce registre */
         const unsigned align = (op == 0x23u) ? 3u : (op == 0x21u || op == 0x25u) ? 1u : 0u;
         const unsigned st_ = em_address(ins, pc, align, n, *cyc, pend, 1u);
+        if (commit) { E.locked = 0u; h = dst_new(rt); }
         switch (op) {
-        case 0x23: em(OP_LDL_R0(1, 10)); break;
-        case 0x21: em(OP_LDW_R0(1, 10)); break;
-        case 0x25: em(OP_LDW_R0(1, 10)); em(OP_EXTUW(1, 1)); break;
-        case 0x20: em(OP_LDB_R0(1, 10)); break;
-        default:   em(OP_LDB_R0(1, 10)); em(OP_EXTUB(1, 1)); break;
+        case 0x23: em(OP_LDL_R0(h, 10)); break;
+        case 0x21: em(OP_LDW_R0(h, 10)); break;
+        case 0x25: em(OP_LDW_R0(h, 10)); em(OP_EXTUW(h, h)); break;
+        case 0x20: em(OP_LDB_R0(h, 10)); break;
+        default:   em(OP_LDB_R0(h, 10)); em(OP_EXTUB(h, h)); break;
         }
+        if (st_ < 24u) E.stub[st_].host = (uint8_t)h;
         em_resume(st_);
-        if (E.commit && rt && !(pend->valid && pend->reg == rt)) {      /* l'instruction suivante ne lit pas ce registre : pas besoin d'attendre */
-            stg(rt, 1);
+        if (commit) {
+            put(rt, h);
             if (pend->valid) { em(OP_LDL(1, 11, C_SLOT + pend->slot)); stg(pend->reg, 1); pend->valid = false; }
             *cyc += 1u + PSX_LOAD_CYCLES;
             return;
@@ -753,6 +876,7 @@ static void em_plain(uint32_t ins, uint32_t pc, Kind k, uint32_t n, uint32_t *cy
     if (k == K_UNALIGNED) {
         const int32_t simm = (int16_t)ins;
         const bool load = op < 0x28u;
+        rc_clear();
         ldg(4, (ins >> 21) & 31u);
         if (simm >= -128 && simm <= 127) { if (simm) em(OP_ADDI(4, simm)); } else { em_lit16(2, simm); em(OP_ADD(4, 2)); }
         em_lit32(5, ins);
@@ -764,7 +888,14 @@ static void em_plain(uint32_t ins, uint32_t pc, Kind k, uint32_t n, uint32_t *cy
     } else if (k == K_GTE) {
         const uint32_t sub = (ins >> 21) & 31u, rd = (ins >> 11) & 31u;
         if (op == 0x12u && !(sub & 0x10u) && (sub == 0u || sub == 2u)) {            /* MFC2 CFC2 : chargement avec delai */
-            if (sub == 0u) em_gte_read(rd); else { em(OP_MOVI(4, (int)rd)); em_call((const void *)h_gte_rc); em(OP_MOV(1, 0)); }
+            const bool commit = E.commit && rt && !(pend->valid && pend->reg == rt);
+            if (sub == 0u) em_gte_read(rd); else { rc_clear(); em(OP_MOVI(4, (int)rd)); em_call((const void *)h_gte_rc); em(OP_MOV(1, 0)); }
+            if (commit) {
+                put(rt, dst_from(rt, 1));
+                if (pend->valid) { em(OP_LDL(1, 11, C_SLOT + pend->slot)); stg(pend->reg, 1); pend->valid = false; }
+                *cyc += 1u;
+                return;
+            }
             Pend np_ = { false, 0u, 0u };
             if (rt) { np_.valid = true; np_.reg = (uint8_t)rt; np_.slot = *next_slot; *next_slot ^= 1u; em(OP_STL(11, 1, C_SLOT + np_.slot)); }
             if (pend->valid && pend->reg != 0u) { em(OP_LDL(1, 11, C_SLOT + pend->slot)); stg(pend->reg, 1); }
@@ -774,29 +905,34 @@ static void em_plain(uint32_t ins, uint32_t pc, Kind k, uint32_t n, uint32_t *cy
         }
         if (op == 0x12u && (sub & 0x10u)) {                                                        /* commande : appel direct de sa fonction */
             const PsxGteOperation fn_ = psx_gte_operation(ins);
+            rc_clear();
             em_lit32(4, (uint32_t)(uintptr_t)&J.m->gte); em_lit32(5, ins); em_call((const void *)(uintptr_t)fn_);
         }
         else if (op == 0x12u && sub == 4u) { ldg(1, rt); em_gte_write(rd); }                                                /* MTC2 */
-        else if (op == 0x12u) { ldg(5, rt); em(OP_MOVI(4, (int)rd)); em_call((const void *)h_gte_wc); }                       /* CTC2 */
+        else if (op == 0x12u) { rc_clear(); ldg(5, rt); em(OP_MOVI(4, (int)rd)); em_call((const void *)h_gte_wc); }                       /* CTC2 */
         else if (op == 0x32u) { const unsigned st_ = em_address((ins & 0x03ffffffu) | 0x8c000000u, pc, 3u, n, *cyc, pend, 1u); em(OP_LDL_R0(1, 10)); em_resume(st_); em_gte_write(rt); *cyc += 1u; } /* LWC2 */
     }
     if (k == K_UNALIGNED || (k == K_GTE && op != 0x3au)) {
         /* deja emis ci-dessus */
     } else if (k == K_STORE || k == K_GTE) {
         const unsigned align = (op == 0x2bu || op == 0x3au) ? 3u : (op == 0x29u) ? 1u : 0u;
-        if (op == 0x3au) em_gte_read(rt); else ldg(1, rt);                                                /* valeur (r1) preservee pendant le calcul d'adresse */
+        unsigned v = 1u;
+        if (op == 0x3au) em_gte_read(rt); else v = src(rt);                                                /* valeur (r1) preservee pendant le calcul d'adresse */
         const unsigned st_ = em_address(ins, pc, align, n, *cyc, pend, 2u);
-        em((op == 0x2bu || op == 0x3au) ? OP_STL_R0(10, 1) : op == 0x29u ? OP_STW_R0(10, 1) : OP_STB_R0(10, 1));
+        em((op == 0x2bu || op == 0x3au) ? OP_STL_R0(10, v) : op == 0x29u ? OP_STW_R0(10, v) : OP_STB_R0(10, v));
+        if (st_ < 24u) E.stub[st_].host = (uint8_t)v;
         /* cette case de 16 octets contient-il du code traduit ? */
         if (!(J.m->lite && ((ins >> 21) & 31u) == 29u)) {              /* la pile ne contient jamais de code */
         em(OP_MOV(1, 0));
         _Static_assert(PSX_CODE_MAP_SHIFT == 4u, "decalage emis ci-dessous");
         em(OP_SHLR2(0)); em(OP_SHLR2(0));
-        em(OP_LDB_R0(3, 14));
+        em_lit32(3, (uint32_t)(uintptr_t)J.map);
+        em(OP_LDB_R0(3, 3));
         em(OP_TST(3, 3));
         const size_t none_ = E.n;
         em(OP_BT(0));
-        em(OP_MOV(4, 1)); em_call((const void *)h_code_hit);          /* ce mot precis ? */
+        em_lit32(3, (uint32_t)(uintptr_t)dreampsx_code_hit);          /* ce mot precis ? (r1 = adresse ; garde r4-r7) */
+        em(0x4f22u); em(0x430bu); em(OP_NOP); em(0x4f26u);
         if (none_ < E.cap) E.buf[none_] = (uint16_t)OP_BT(E.n - none_ - 2u);
         }
         em_resume(st_);
@@ -811,6 +947,21 @@ static void em_plain(uint32_t ins, uint32_t pc, Kind k, uint32_t n, uint32_t *cy
 }
 
 /* Emet un bloc a partir de pc. Retourne false si rien de traduisible. */
+/* ctx->next_pc = cible de la branche finale (E.npc_mode). */
+static void em_next_pc(void)
+{
+    if (E.npc_mode == 1u) em_const(0, E.tg[0]);
+    else {
+        size_t skip;
+        em(OP_TST(E.cond, E.cond));                                     /* T=1 : le test etait faux */
+        em_lit32(0, E.tg[1]);
+        skip = E.n; em(E.taken_if_set ? OP_BT(0) : OP_BF(0));
+        (void)skip;                                                     /* saute exactement une instruction */
+        em_lit32(0, E.tg[0]);
+    }
+    em(OP_STL(11, 0, C_NPC));
+}
+
 static bool compile_len(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_ld, uint32_t max_insns)
 {
     memset(&E, 0, sizeof E);
@@ -824,13 +975,12 @@ static bool compile_len(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_
     uint8_t next_slot = entry_ld ? 1u : 0u;
     bool ended_by_branch = false, by_register = false;
     uint32_t tg[2] = { 0u, 0u }; unsigned ntg = 0u;
-    E.nrbra = 0u;
 
     /* prologue */
     em(OP_PUSH(8)); em(OP_PUSH(9)); em(OP_PUSH(10)); em(OP_PUSH(11));
     em(OP_PUSH(12)); em(OP_PUSH(13)); em(OP_PUSH(14));
     em(OP_MOV(8, 4)); em(OP_MOV(9, 4)); em(OP_ADDI(9, 64)); em(OP_MOV(10, 5)); em(OP_MOV(11, 6));
-    em_lit32(12, 0x5f800003u); em_lit32(13, PSX_RAM_SIZE - 1u); em_lit32(14, (uint32_t)(uintptr_t)J.map);      /* gardes par tous les blocs enchaines */
+    em_lit32(12, 0x5f800003u); em_lit32(13, PSX_RAM_SIZE - 1u); em(OP_MOVI(14, 0));      /* gardes par tous les blocs enchaines */
     const size_t body_start = E.n;
 
     /* ne pas s'arreter juste apres un chargement : sortir avec un chargement en attente oblige a repasser par le dispatcher */
@@ -867,9 +1017,8 @@ static bool compile_len(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_
 
             if (op == 0x02u || op == 0x03u) {                         /* J JAL */
                 tg[0] = ((pc + 4u) & 0xf0000000u) | ((ins & 0x03ffffffu) << 2); ntg = 1u;
-                em_const(0, ((pc + 4u) & 0xf0000000u) | ((ins & 0x03ffffffu) << 2));
-                em(OP_STL(11, 0, C_NPC));
-                if (op == 0x03u) { em_const(2, pc + 8u); stg(31, 2); }
+                E.npc_mode = 1u;
+                if (op == 0x03u) { E.locked = 0u; put_const(31, pc + 8u); }
             } else if (op == 0x00u) {                                  /* JR JALR */
                 ldg(0, rs);
                 em(OP_TSTI0(3));
@@ -879,29 +1028,28 @@ static bool compile_len(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_
                 if ((ins & 63u) == 0x09u && rd) { em_const(2, pc + 8u); stg(rd, 2); }
             } else {                                                   /* branches conditionnelles */
                 bool taken_if_t;
+                E.locked = 0u;
                 tg[0] = tk; tg[1] = nt; ntg = 2u;
                 if (op == 0x04u || op == 0x05u) {
-                    ldg(1, rs); ldg(2, rt); em(OP_CMPEQ(2, 1));
+                    if (rt == 0u) { const unsigned a = src(rs); em(OP_TST(a, a)); }
+                    else { const unsigned a = src(rs), b = src(rt); em(OP_CMPEQ(b, a)); }
                     taken_if_t = (op == 0x04u);
                 } else if (op == 0x01u) {
-                    ldg(1, rs); em(OP_CMPPZ(1));                        /* T = rs >= 0 */
+                    em(OP_CMPPZ(src(rs)));                        /* T = rs >= 0 */
                     taken_if_t = ((rt & 1u) != 0u);                     /* BGEZ(AL) : pris si T ; BLTZ(AL) : pris si !T */
                 } else {
-                    ldg(1, rs); em(OP_CMPPL(1));                        /* T = rs > 0 */
+                    em(OP_CMPPL(src(rs)));                        /* T = rs > 0 */
                     taken_if_t = (op == 0x07u);                         /* BGTZ : pris si T ; BLEZ : pris si !T */
                 }
-                em_const(3, nt);
-                /* si "pris si T" : on saute par-dessus le remplacement quand T=0 */
-                const size_t br = E.n;
-                em(taken_if_t ? OP_BF(0) : OP_BT(0));
-                const size_t before = E.n;
-                em_const(3, tk);
-                const size_t after = E.n;
-                (void)before;
-                if (E.n < E.cap) E.buf[br] = (uint16_t)((taken_if_t ? OP_BF(0) : OP_BT(0)) | ((unsigned)(after - br - 2) & 0xffu));
-                em(OP_STL(11, 3, C_NPC));
-                if (op == 0x01u && rt >= 16u) { em_const(2, pc + 8u); stg(31, 2); }
+                {                                                        /* le resultat du test attend la fin du bloc dans un registre */
+                    const unsigned c = rc_alloc();
+                    em(OP_MOVT(c));
+                    E.held |= (uint8_t)(1u << (c - 4u));
+                    E.cond = (uint8_t)c; E.taken_if_set = taken_if_t; E.npc_mode = 2u;
+                }
+                if (op == 0x01u && rt >= 16u) { E.locked = 0u; put_const(31, pc + 8u); }
             }
+            E.tg[0] = tg[0]; E.tg[1] = tg[1];
             cyc += 1u; n += 1u;
             /* chargement en attente : devient visible avant le delai (fin de l'instruction de branche) */
             if (pend.valid) {
@@ -910,15 +1058,32 @@ static bool compile_len(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_
             }
             /* delai : l'abandon dans le delai laisse le coeur precis en "delai de branchement" (voir psx_jit_run_ex) */
             E.in_delay = true;
+            /* un appel de fonction C dans le delai perdrait le resultat du test : calculer la cible tout de suite */
+            if (E.npc_mode != 0u && (dk == K_GTE || dk == K_UNALIGNED || (dk == K_ALU && (dins >> 26) == 0u && ((dins & 63u) == 0x1au || (dins & 63u) == 0x1bu)))) {
+                em_next_pc(); E.npc_mode = 0u; E.held = 0u;
+            }
+            /* chargement dans le delai : si aucune cible ne lit ce registre dans sa premiere instruction, l'ecrire tout de suite donne le meme
+             * resultat, et l'enchainement direct reste possible */
+            if (ntg && m->lite && (dk == K_LOAD || (dk == K_GTE && (dins >> 26) == 0x12u))) {
+                E.commit = true;
+                for (unsigned k = 0; k < ntg; k++) {
+                    const uint8_t *tp = fetch_ptr(m, tg[k]);
+                    if (!tp || ((reads_of(rd32(tp)) >> ((dins >> 16) & 31u)) & 1u)) E.commit = false;
+                }
+                if (E.commit) for (unsigned k = 0; k < ntg; k++) {        /* ces mots comptent aussi comme du code de ce bloc */
+                    const uint32_t phys = tg[k] & 0x1fffffffu;
+                    if (phys < PSX_RAM_MIRROR_END) J.map[(phys & (PSX_RAM_SIZE - 1u)) >> PSX_CODE_MAP_SHIFT] |= (uint8_t)(1u << ((phys >> 2u) & 3u));
+                }
+            }
             em_plain(dins, pc + 4u, dk, n, &cyc, &pend, &next_slot);
-            E.in_delay = false;
+            E.in_delay = false; E.commit = false;
             n += 1u;
             pc += 8u;
             ended_by_branch = true;
             break;
         }
 
-        if (k == K_LOAD && m->lite) {
+        if (m->lite && (k == K_LOAD || (k == K_GTE && op == 0x12u && !(ins & 0x02000000u) && rs < 4u))) {
             const uint8_t *np = fetch_ptr(m, pc + 4u);
             E.commit = np && !((reads_of(rd32(np)) >> rt) & 1u);
         }
@@ -932,27 +1097,11 @@ static bool compile_len(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_
     if (n > 60u) return false;
 
     /* sortie normale */
-    if (!ended_by_branch) { em_const(0, pc); em(OP_STL(11, 0, C_NPC)); tg[0] = pc; ntg = 1u; }
+    if (!ended_by_branch) { E.tg[0] = tg[0] = pc; ntg = 1u; E.npc_mode = 1u; }
     /* cumul (cycles<<12 | instructions) ; le dispatcher le relit au retour */
-    em(OP_LDL(1, 11, C_ACC)); em_lit32(2, (cyc << 12) | n); em(OP_ADD(1, 2)); em(OP_STL(11, 1, C_ACC));
+    em_lit32(2, (cyc << 12) | n); em(OP_ADD(14, 2));
     uint32_t lnk[2] = { 0u, 0u }; size_t lnk_stub_n = 0u;
-    /* chargement dans le delai d'une branche : si aucune cible ne lit ce registre dans sa premiere instruction, l'appliquer tout de suite
-     * donne le meme resultat, et l'enchainement direct reste possible */
-    if (pend.valid && ntg && m->lite) {
-        bool ok = true;
-        for (unsigned k = 0; k < ntg && ok; k++) {
-            const uint8_t *tp = fetch_ptr(m, tg[k]);
-            ok = tp && !((reads_of(rd32(tp)) >> pend.reg) & 1u);
-        }
-        if (ok) {
-            for (unsigned k = 0; k < ntg; k++) {                          /* ces mots comptent aussi comme du code de ce bloc */
-                const uint32_t phys = tg[k] & 0x1fffffffu;
-                if (phys < PSX_RAM_MIRROR_END) J.map[(phys & (PSX_RAM_SIZE - 1u)) >> PSX_CODE_MAP_SHIFT] |= (uint8_t)(1u << ((phys >> 2u) & 3u));
-            }
-            em(OP_LDL(1, 11, C_SLOT + pend.slot)); stg(pend.reg, 1);
-            pend.valid = false;
-        }
-    }
+    if (pend.valid && E.npc_mode != 0u) { em_next_pc(); E.npc_mode = 0u; }
     if (m->lite && pend.valid) {                                /* cible avec chargement en attente */
         em(OP_LDL(6, 11, C_SLOT + pend.slot)); em(OP_MOVI(7, (int)pend.reg));
         em_lit32(0, (uint32_t)(uintptr_t)dreampsx_jr_load); em(OP_JMP(0)); em(OP_NOP);
@@ -967,11 +1116,13 @@ static bool compile_len(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_
         em(OP_STL(11, 0, C_LDI));
         ntg = 0u;
     }
-    if (ntg && J.nlinks + ntg <= LINK_MAX && E.nrbra < 4u) {
-        em(OP_LDL(2, 11, C_LIM)); em(OP_CMPHS(1, 2));
-        em(OP_BF(1)); E.rbra[E.nrbra++] = E.n; em(OP_BRA(0)); em(OP_MOVI(0, 0));   /* budget epuise : retour au dispatcher */
+    if (ntg && J.nlinks + ntg <= LINK_MAX) {
+        size_t over;
+        em(OP_LDL(2, 11, C_LIM)); em(OP_CMPHS(14, 2));
+        over = E.n; em(OP_BT(0));                                      /* budget epuise : retour au dispatcher */
         if (ntg == 2u) {
-            em(OP_LDL(1, 11, C_NPC)); em_const(2, tg[0]); em(OP_CMPEQ(2, 1)); em(OP_BF(2));
+            if (E.npc_mode == 2u) { em(OP_TST(E.cond, E.cond)); em(E.taken_if_set ? OP_BT(2) : OP_BF(2)); }      /* T=1 : test faux */
+            else { em(OP_LDL(1, 11, C_NPC)); em_const(2, tg[0]); em(OP_CMPEQ(2, 1)); em(OP_BF(2)); }
         }
         for (unsigned k = 0; k < ntg; k++) {
             lnk[k] = J.nlinks++;
@@ -979,16 +1130,19 @@ static bool compile_len(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_
             em_lit32_uniq(0, k); em(OP_JMP(0)); em(OP_NOP);
         }
         lnk_stub_n = ntg;
+        if (E.n < E.cap) E.buf[over] = (uint16_t)OP_BT(E.n - over - 2u);
     }
+    if (E.npc_mode != 0u) em_next_pc();
     em(OP_MOVI(0, 0));
     const size_t epi = E.n;
+    em(OP_STL(11, 14, C_ACC));
     em(OP_POP(14)); em(OP_POP(13)); em(OP_POP(12));
     em(OP_POP(11)); em(OP_POP(10)); em(OP_POP(9)); em(OP_POP(8));
     em(OP_RTS); em(OP_NOP);
-    for (unsigned i = 0; i < E.nrbra; i++) E.buf[E.rbra[i]] = (uint16_t)OP_BRA((unsigned)(epi - E.rbra[i] - 2u) & 0xfffu);
     size_t lstub_at[2] = { 0u, 0u };
     for (unsigned k = 0; k < lnk_stub_n; k++) {
         lstub_at[k] = E.n;
+        if (E.npc_mode != 0u) { em_lit32(0, tg[k]); em(OP_STL(11, 0, C_NPC)); }
         em_lit32(0, (uint32_t)(uintptr_t)&J.links[lnk[k]]); em(OP_STL(11, 0, C_LINK));
         em(OP_BRA((unsigned)(epi - E.n - 2u) & 0xfffu));
         em(OP_MOVI(0, 0));
@@ -999,13 +1153,14 @@ static bool compile_len(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_
         const size_t here = E.n;
         E.buf[E.stub[i].bra_at] = (uint16_t)OP_BRA((unsigned)(here - E.stub[i].bra_at - 2u) & 0xfffu);
         if (E.stub[i].kind && J.m->lite) {
-            em(OP_MOV(4, 0)); em_lit32(5, E.stub[i].ins);
-            if (E.stub[i].kind == 1u) em_lit32(6, E.stub[i].pc); else em(OP_MOV(6, 1));
-            em_call(access_helper(E.stub[i].ins >> 26));
-            em(OP_TST(0, 0)); em(OP_BT(2));
-            if (E.stub[i].kind == 1u) em(OP_LDL(1, 11, C_TMP)); else em(OP_NOP);
-            em(OP_BRA((unsigned)(E.stub[i].resume - E.n - 2u) & 0xfffu)); em(OP_NOP);
+            const bool load = E.stub[i].kind == 1u;
+            if (!load && E.stub[i].host != 1u) em(OP_MOV(1, E.stub[i].host));
+            em_lit32(2, E.stub[i].ins); em_lit32(3, (uint32_t)(uintptr_t)access_helper(E.stub[i].ins >> 26));
+            em(0x4f22u); em(0x430bu); em(OP_NOP); em(0x4f26u);          /* appel ; r4-r7 preserves */
+            em(OP_TST(0, 0)); em(OP_BT(1));
+            em(OP_BRA((unsigned)(E.stub[i].resume - E.n - 2u) & 0xfffu)); em(load && E.stub[i].host != 1u ? OP_MOV(E.stub[i].host, 1) : OP_NOP);
         }
+        if ((E.stub[i].info & 0x20000000u) && E.npc_mode != 0u) em_next_pc();
         em_lit32(0, E.stub[i].pc); em(OP_STL(11, 0, C_BPC));
         em_lit32(0, E.stub[i].info); em(OP_STL(11, 0, C_BINFO));
         em(OP_BRA((unsigned)(epi - E.n - 2u) & 0xfffu));
