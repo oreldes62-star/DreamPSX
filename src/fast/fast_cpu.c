@@ -21,7 +21,7 @@ static inline void fast_note_store(PsxMachine *m, const uint8_t *p)
 {
     if (m->memory.code_map) {
         const size_t off = (size_t)(p - m->memory.ram);
-        if (off < PSX_RAM_SIZE && m->memory.code_map[off >> PSX_CODE_MAP_SHIFT]) m->memory.code_dirty = 1u;
+        if (off < PSX_RAM_SIZE && psx_memory_is_code(&m->memory, off)) m->memory.code_dirty = 1u;
     }
 }
 
@@ -262,15 +262,15 @@ bool psx_fast_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, 
         /* --- chargements : le resultat arrive apres l'instruction suivante --- */
         case 0x20: case 0x24: {                                   /* LB / LBU */
             const uint8_t *p = fast_ptr(f, a + SIMM16(ins), false); if (!p) goto slow;
-            new_ld_reg = rt; new_ld_val = op == 0x20 ? (uint32_t)(int32_t)(int8_t)*p : *p; cost += 1u; break; }
+            new_ld_reg = rt; new_ld_val = op == 0x20 ? (uint32_t)(int32_t)(int8_t)*p : *p; cost += PSX_LOAD_CYCLES; break; }
         case 0x21: case 0x25: {                                   /* LH / LHU */
             uint32_t ad = a + SIMM16(ins); if (ad & 1u) goto slow;
             const uint8_t *p = fast_ptr(f, ad, false); if (!p) goto slow;
-            uint16_t h = ld16(p); new_ld_reg = rt; new_ld_val = op == 0x21 ? (uint32_t)(int32_t)(int16_t)h : h; cost += 1u; break; }
+            uint16_t h = ld16(p); new_ld_reg = rt; new_ld_val = op == 0x21 ? (uint32_t)(int32_t)(int16_t)h : h; cost += PSX_LOAD_CYCLES; break; }
         case 0x23: {                                              /* LW */
             uint32_t ad = a + SIMM16(ins); if (ad & 3u) goto slow;
             const uint8_t *p = fast_ptr(f, ad, false); if (!p) goto slow;
-            new_ld_reg = rt; new_ld_val = ld32(p); cost += 1u; break; }
+            new_ld_reg = rt; new_ld_val = ld32(p); cost += PSX_LOAD_CYCLES; break; }
         case 0x22: case 0x26: {                                   /* LWL / LWR : fusionnent avec la valeur courante du registre */
             uint32_t ad = a + SIMM16(ins);
             const uint8_t *p = fast_ptr(f, ad & ~3u, false); if (!p) goto slow;
@@ -282,7 +282,7 @@ bool psx_fast_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, 
                 v = (cur & keep[n]) | (w << (24u - 8u * n)); }
             else { static const uint32_t keep[4] = { 0u, 0xff000000u, 0xffff0000u, 0xffffff00u };
                 v = (cur & keep[n]) | (w >> (8u * n)); }
-            new_ld_reg = rt; new_ld_val = v; new_ld_merge = true; cost += 1u; break; }
+            new_ld_reg = rt; new_ld_val = v; new_ld_merge = true; cost += PSX_LOAD_CYCLES; break; }
 
         /* --- ecritures (RAM et scratchpad seulement) --- */
         case 0x28: { uint8_t *p = fast_ptr(f, a + SIMM16(ins), true); if (!p) goto slow; *p = (uint8_t)b; fast_note_store(m, p); break; }

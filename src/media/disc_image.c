@@ -97,7 +97,8 @@ static bool mount_cue_common(PsxDiscImage *disc, const char *cue_text,
     } CueTrack;
     CueTrack parsed[PSX_DISC_MAX_TRACKS];
     size_t position = 0u, track_count = 0u, first_index01, total_sectors;
-    bool file_seen = false;
+    bool file_seen = false, stripped = false;
+    unsigned silent_tracks = 0u, silent_seconds = 0u;
     uint16_t common_sector_size = 0u;
     PsxDiscTrackMode common_mode = PSX_DISC_MODE1_2048;
 
@@ -130,7 +131,17 @@ static bool mount_cue_common(PsxDiscImage *disc, const char *cue_text,
         if (*p) *p++ = '\0';
         argument = skip_spaces(p);
 
-        if (equal_ci(command, "FILE")) {
+        if (equal_ci(command, "REM") && strncmp(argument, "DREAMPSX ALLEGE ", 16u) == 0) {
+            unsigned *const out[2] = { &silent_tracks, &silent_seconds };
+            const char *n = argument + 16u;
+            for (unsigned k = 0u; k < 2u; ++k) {
+                unsigned v = 0u;
+                while (*n == ' ') ++n;
+                while (*n >= '0' && *n <= '9' && v < 1000u) v = v * 10u + (unsigned)(*n++ - '0');
+                *out[k] = v;
+            }
+            stripped = true;
+        } else if (equal_ci(command, "FILE")) {
             char *end;
             if (file_seen || *argument != '"') return false;
             end = strchr(argument + 1, '"');
@@ -234,6 +245,19 @@ static bool mount_cue_common(PsxDiscImage *disc, const char *cue_text,
     disc->source_sector_size = common_sector_size;
     disc->user_data_offset = parsed[0].data_offset;
     disc->mode = common_mode;
+    disc->stripped = stripped;
+    if (silent_seconds > 2u && common_sector_size == 2352u) {
+        for (unsigned k = 0u; k < silent_tracks && track_count < PSX_DISC_MAX_TRACKS; ++k, ++track_count) {
+            PsxDiscTrack *const t = &disc->tracks[track_count];
+            t->number = (uint8_t)(track_count + 1u);
+            t->start_lba = disc->sector_count + disc->silent_sectors;
+            t->index01_lba = t->start_lba + 150u;                   /* deux secondes avant la piste, comme sur un vrai disque */
+            t->end_lba = t->start_lba + silent_seconds * 75u;
+            t->mode = PSX_DISC_AUDIO_2352;
+            t->user_data_offset = 0u;
+            disc->silent_sectors += silent_seconds * 75u;
+        }
+    }
     disc->track_count = (uint8_t)track_count;
     disc->mounted = true;
     disc->read_at = read_at;
@@ -374,7 +398,7 @@ static const PsxDiscTrack *find_track(const PsxDiscImage *disc, size_t lba)
     source_sectors = disc->source_size / disc->source_sector_size;
     if (disc->first_sector >= source_sectors ||
         disc->sector_count > source_sectors - disc->first_sector ||
-        lba >= disc->sector_count)
+        lba >= disc->sector_count + disc->silent_sectors)
         return NULL;
     for (unsigned i = 0u; i < disc->track_count; ++i) {
         if (lba >= disc->tracks[i].start_lba &&
@@ -416,6 +440,7 @@ bool psx_disc_read_audio_sector(const PsxDiscImage *disc, size_t lba,
         disc->source_sector_size != 2352u ||
         disc->first_sector > SIZE_MAX - lba)
         return false;
+    if (lba >= disc->sector_count) { memset(destination, 0, 2352u); return true; }      /* piste muette ajoutee */
     source_sector = disc->first_sector + lba;
     if (source_sector > SIZE_MAX / 2352u) return false;
     offset = source_sector * 2352u;
@@ -430,6 +455,7 @@ bool psx_disc_read_raw_sector(const PsxDiscImage *disc, size_t lba,
         disc->source_sector_size != 2352u ||
         disc->first_sector > SIZE_MAX - lba)
         return false;
+    if (lba >= disc->sector_count) { memset(destination, 0, 2352u); return true; }      /* piste muette ajoutee */
     source_sector = disc->first_sector + lba;
     if (source_sector > SIZE_MAX / 2352u) return false;
     return read_source(disc, source_sector * 2352u, destination, 2352u);

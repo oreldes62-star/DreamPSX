@@ -28,6 +28,7 @@ add_library(dreampsx_core STATIC
     src/media/iso9660.c
     src/media/disc_image.c
     src/media/xa_adpcm.c
+    src/media/mdec.c
     src/media/boot_config.c
     src/media/psx_exe.c
     src/machine/machine.c
@@ -75,6 +76,7 @@ set(DREAMPSX_TESTS
     test_irq_mmio
     test_gte
     test_gpu
+    test_gpu_hw
     test_gpu_texture_clip
     test_gpu_texture_wrap
     test_gpu_raw_texture

@@ -11,6 +11,7 @@
 #include "dreampsx/cdrom.h"
 #include "dreampsx/spu.h"
 #include "dreampsx/sio.h"
+#include "dreampsx/mdec.h"
 
 /* CPU-facing bus. Memory and IRQ controller are owned by the machine. */
 #define PSX_BUS_WRITE_QUEUE_CAPACITY 4u
@@ -30,6 +31,7 @@ typedef struct {
     PsxCdrom *cdrom;
     PsxSpu *spu;
     PsxSio0 *sio;
+    PsxMdec *mdec;                  /* NULL : absent (canaux DMA 0 et 1 sans suite) */
     PsxBusQueuedWrite write_queue[PSX_BUS_WRITE_QUEUE_CAPACITY];
     uint8_t write_queue_count;
     uint32_t write_queue_drain_cycles_remaining;

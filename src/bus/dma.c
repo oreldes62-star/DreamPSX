@@ -290,7 +290,9 @@ bool psx_dma_complete_channel(PsxDmaController *dma, unsigned channel)
     dma->channel[channel].chcr &= ~((1u << 24u) | (1u << 28u));
     dma->queued_mask &= ~(1u << channel);
     dma->active_mask &= ~(1u << channel);
-    dma->dicr |= 1u << (24u + channel);
+    /* le drapeau ne s'allume que si l'interruption du canal est autorisee a cet instant ; sinon un jeu qui l'autorise plus tard recevrait
+     * la fin d'un vieux transfert (Tomb Raider croyait une image de video deja prete) */
+    if ((dma->dicr & (1u << (16u + channel))) != 0u) dma->dicr |= 1u << (24u + channel);
     return true;
 }
 
@@ -413,8 +415,11 @@ bool psx_dma_write32(PsxDmaController *dma, uint32_t address,
         /* Control flags are writable; the low seven channel flags and the
          * master IRQ flag are write-one-to-clear status bits. */
         const uint32_t status_mask = 0x7f000000u;
-        dma->dicr = (dma->dicr & status_mask & ~value) |
-                    (value & 0x00ffffffu);
+        uint32_t flags = dma->dicr & status_mask & ~value;
+        /* choix prudent : desactiver un canal oublie aussi son ancien drapeau (un jeu qui remet DICR a zero au demarrage ne doit pas
+         * recevoir plus tard la fin d'un transfert fait par le BIOS) */
+        flags &= (value & 0x007f0000u) << 8u;
+        dma->dicr = flags | (value & 0x00ffffffu);
         return true;
     }
     return false;
@@ -1149,7 +1154,7 @@ bool psx_dma_execute_otc(PsxDmaController *dma, PsxMemory *memory)
         *at = 0x00ffffffu;
         if (memory->code_map) {
             const uint32_t low = (address - (words - 1u) * 4u) >> PSX_CODE_MAP_SHIFT, high = address >> PSX_CODE_MAP_SHIFT;
-            if (memchr(&memory->code_map[low], 1, high - low + 1u)) memory->code_dirty = 1u;
+            for (uint32_t i = low; i <= high; ++i) if (memory->code_map[i]) { memory->code_dirty = 1u; break; }
         }
         dma->data_words_transferred += words;
         channel->madr = (link - 4u) & 0x00fffffcu;

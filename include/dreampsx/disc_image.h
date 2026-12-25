@@ -54,6 +54,10 @@ typedef struct {
     PsxDiscTrack tracks[PSX_DISC_MAX_TRACKS];
     uint8_t track_count;
     bool mounted;
+    /* Disque allege (pistes audio ou videos retirees), declare dans le CUE par "REM DREAMPSX ALLEGE pistes secondes" :
+     * des pistes audio muettes sont ajoutees apres les vraies, et lire hors du disque rend des secteurs vides. */
+    bool stripped;
+    size_t silent_sectors;
     PsxDiscReadAt read_at;
     void *read_context;
 } PsxDiscImage;

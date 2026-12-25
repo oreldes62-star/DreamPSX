@@ -192,6 +192,7 @@ int main(void)
     assert(machine.cdrom.data_count == PSX_CDROM_SECTOR_SIZE);
     assert(psx_bus_write32(&machine.bus, PSX_DMA_DPCR_ADDR,
                            0x07654321u | (1u << 15u)));
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR, 1u << 19u));
     assert(psx_bus_write32(&machine.bus, 0x1f8010b0u, 0x00001000u));
     assert(psx_bus_write32(&machine.bus, 0x1f8010b4u, 512u));
     assert(psx_bus_write32(&machine.bus, 0x1f8010b8u, 0x11000000u));
@@ -296,6 +297,7 @@ int main(void)
     assert(psx_bus_write32(&machine.bus, 0x00000408u, 0x00010002u));
     assert(psx_bus_write32(&machine.bus, 0x1f8010f0u,
                            0x07654321u | (1u << 11u)));
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR, 1u << 18u));
     assert(psx_bus_write32(&machine.bus, 0x1f8010a0u, 0x00000400u));
     assert(psx_bus_write32(&machine.bus, 0x1f8010a4u, 3u));
     assert(psx_bus_write32(&machine.bus, 0x1f8010a8u, 0x11000001u));
@@ -355,7 +357,7 @@ int main(void)
     assert(psx_dma_manual_words_transferred(&machine.dma) == 6u);
 
     /* GPU readback through channel 2: two VRAM pixels become one RAM word. */
-    assert(psx_bus_write32(&machine.bus, 0x1f8010f4u, 1u << 26u));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010f4u, (1u << 26u) | (1u << 18u)));
     assert(psx_bus_write32(&machine.bus, 0x1f801810u, 0xc0000000u));
     assert(psx_bus_write32(&machine.bus, 0x1f801810u, 20u));
     assert(psx_bus_write32(&machine.bus, 0x1f801810u, 2u | (1u << 16u)));
@@ -376,7 +378,7 @@ int main(void)
 
     /* Linked-list DMA: a GP0 fill command is deliberately split across
      * two packets; packet headers are metadata, not GP0 command words. */
-    assert(psx_bus_write32(&machine.bus, 0x1f8010f4u, 1u << 26u));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010f4u, (1u << 26u) | (1u << 18u)));
     assert(psx_bus_write32(&machine.bus, 0x1f801814u, 0x04000002u));
     assert(psx_bus_write32(&machine.bus, 0x00000600u, 0x02000610u));
     assert(psx_bus_write32(&machine.bus, 0x00000604u, 0x0200ff00u));
@@ -410,7 +412,7 @@ int main(void)
     assert(psx_gpu_gp0_pending(&machine.gpu) == 0u);
     assert(machine.gpu.transfer_mode == PSX_GPU_TRANSFER_IDLE);
     assert(machine.gpu.parameter_expected == 0u);
-    assert(psx_bus_write32(&machine.bus, 0x1f8010f4u, 1u << 26u));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010f4u, (1u << 26u) | (1u << 18u)));
     assert(psx_bus_write32(&machine.bus, 0x1f801814u, 0x04000002u));
     assert(psx_bus_write32(&machine.bus, 0x00000700u, 0x0200ff00u));
     assert(psx_bus_write32(&machine.bus, 0x00000704u, 0x00000028u));
@@ -448,7 +450,7 @@ int main(void)
     assert(psx_dma_request_words_transferred(&machine.dma) == 6u);
 
     /* Request/block DMA also supports GPUREAD-to-RAM image transfers. */
-    assert(psx_bus_write32(&machine.bus, 0x1f8010f4u, 1u << 26u));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010f4u, (1u << 26u) | (1u << 18u)));
     assert(psx_bus_write32(&machine.bus, 0x1f801810u, 0xc0000000u));
     assert(psx_bus_write32(&machine.bus, 0x1f801810u, 40u));
     assert(psx_bus_write32(&machine.bus, 0x1f801810u, 2u | (1u << 16u)));
@@ -467,7 +469,7 @@ int main(void)
 
     /* DMA master interrupt: DICR channel-2 enable plus master enable
      * must raise PS1 interrupt-controller source 3 on transfer completion. */
-    assert(psx_bus_write32(&machine.bus, 0x1f8010f4u, 1u << 26u));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010f4u, (1u << 26u) | (1u << 18u)));
     assert(psx_bus_write32(&machine.bus, 0x1f8010f4u,
                            (1u << 23u) | (1u << 18u)));
     assert(psx_bus_write32(&machine.bus, 0x1f801814u, 0x04000002u));
@@ -503,7 +505,7 @@ int main(void)
 
     /* Clearing the DMA completion flag drops the source line, while the
      * latched I_STAT request remains until software acknowledges it. */
-    assert(psx_bus_write32(&machine.bus, 0x1f8010f4u, 1u << 26u));
+    assert(psx_bus_write32(&machine.bus, 0x1f8010f4u, (1u << 26u) | (1u << 18u)));
     assert((machine.irq.source_level & (1u << 3u)) == 0u);
     assert(psx_bus_read16(&machine.bus, PSX_IRQ_STAT_ADDR, &half));
     assert((half & (1u << 3u)) != 0u);
@@ -532,7 +534,7 @@ int main(void)
     assert((machine.irq.source_level & (1u << 3u)) == 0u);
     assert(psx_bus_read32(&machine.bus, PSX_DMA_DICR_ADDR, &word));
     assert((word & (1u << 31u)) == 0u);
-    assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR, 1u << 26u));
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR, (1u << 26u) | (1u << 18u)));
 
     /* An out-of-range RAM source must produce a failed DMA event without
      * counting a payload word or clearing the outstanding request. */
@@ -555,7 +557,9 @@ int main(void)
 
     /* BIOS is readable; unmapped hardware and misaligned words are rejected. */
     assert(psx_bus_read32(&machine.bus, PSX_BIOS_BASE, &word));
-    assert(!psx_bus_read32(&machine.bus, 0x1f801078u, &word));
+    word = 1u;
+    assert(psx_bus_read32(&machine.bus, 0x1f801078u, &word));   /* hole in the I/O area: reads as zero */
+    assert(word == 0u);
     assert(!psx_bus_read32(&machine.bus, 0x00000101u, &word));
 
     /* LWC2/SWC2 unmapped accesses become COP0 data-bus exceptions. */
@@ -707,6 +711,7 @@ int main(void)
         assert(psx_bus_write32(&machine.bus, 0x1008u, 0x00010002u));
         assert(psx_bus_write32(&machine.bus, PSX_DMA_DPCR_ADDR,
                                machine.dma.dpcr | (1u << 11u)));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR, 1u << 18u));
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x20u,
                                0x1000u));
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x24u, 3u));
@@ -866,6 +871,7 @@ int main(void)
      */
     assert(psx_bus_write32(&machine.bus, PSX_DMA_DPCR_ADDR,
                            machine.dma.dpcr | (1u << 27u)));
+    assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR, 0x7fu << 16u));
     assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x60u,
                            0x1300u));
     assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x64u, 3u));
@@ -1084,7 +1090,7 @@ int main(void)
         assert(psx_bus_write16(&machine.bus, PSX_SPU_BASE_ADDR +
                                PSX_SPU_CONTROL_OFFSET, 0x0030u));
         /* Clear the earlier channel-4 completion latch before this transfer. */
-        assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR, 1u << 28u));
+        assert(psx_bus_write32(&machine.bus, PSX_DMA_DICR_ADDR, (1u << 28u) | (0x7fu << 16u)));
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x40u,
                                0x1900u));
         assert(psx_bus_write32(&machine.bus, PSX_DMA_BASE_ADDR + 0x44u,
@@ -1140,6 +1146,7 @@ int main(void)
             &chop_machine, chop_ram, sizeof(chop_ram),
             chop_bios, sizeof(chop_bios), chop_vram,
             PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT));
+        chop_machine.dma.dicr = 0x7fu << 16u;
         assert(psx_bus_write32(&chop_machine.bus, 0x1f801814u,
                                0x04000002u));
         for (uint32_t i = 0u; i < 20u; ++i)

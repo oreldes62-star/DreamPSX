@@ -26,6 +26,7 @@ int main(void)
     assert(psx_memory_init(&memory, ram, sizeof(ram), bios, sizeof(bios)));
     assert(psx_bus_init(&bus, &memory, &irq, &gpu, &timers));
     assert(psx_dma_init(&dma));
+    dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
     psx_bus_attach_dma(&bus, &dma);
 
     /* Hardware-measured baseline CPU load timing, including issue cycle. */
@@ -218,6 +219,7 @@ int main(void)
         uint32_t dpcr = 0x900u; /* GPU channel 2: priority 1, enabled. */
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         psx_bus_attach_dma(&bus, &dma);
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
         assert(psx_memory_write32(&memory, 0x380u, 0xe1001234u));
@@ -271,6 +273,7 @@ int main(void)
         uint32_t node = 0u;
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         psx_bus_attach_dma(&bus, &dma);
         assert(psx_bus_write32(&bus, PSX_DMA_DPCR_ADDR,
                                dma.dpcr | (1u << 27u)));
@@ -300,6 +303,7 @@ int main(void)
         const uint32_t dpcr = (9u << 8u) | (8u << 24u);
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         psx_bus_attach_dma(&bus, &dma);
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
         assert(psx_memory_write32(&memory, 0x500u, 0u));
@@ -343,6 +347,7 @@ int main(void)
         const uint32_t dpcr = (8u << 12u) | (9u << 24u);
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         psx_bus_attach_dma(&bus, &dma);
         /* DMA3 is priority 0; OTC6 is priority 1. No CD-ROM FIFO is attached. */
         assert(psx_bus_write32(&bus, PSX_DMA_BASE_ADDR + 0x30u, 0x1600u));
@@ -375,6 +380,7 @@ int main(void)
         uint16_t stat = 0u;
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         psx_bus_attach_dma(&bus, &dma);
         assert(psx_bus_write16(&bus, PSX_IRQ_MASK_ADDR,
                                (uint16_t)(1u << 3u)));
@@ -682,6 +688,7 @@ int main(void)
         for (unsigned i = 0u; i < sizeof(iso); ++i)
             iso[i] = (uint8_t)(i * 7u + 3u);
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         /* Prior traffic on other DMA channels must not contaminate the
          * channel-local DMA3 payload count reported by its completion event. */
         dma.data_words_transferred = 17u;
@@ -844,6 +851,7 @@ int main(void)
         for (unsigned i = 0u; i < sizeof(iso); ++i)
             iso[i] = (uint8_t)(i + 0x31u);
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         assert(psx_cdrom_init(&cdrom));
         assert(psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso)));
         psx_bus_attach_dma(&bus, &dma);
@@ -899,6 +907,7 @@ int main(void)
             iso[PSX_CDROM_SECTOR_SIZE + i] = (uint8_t)(i * 5u + 0x91u);
         }
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         assert(psx_cdrom_init(&cdrom));
         assert(psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso)));
         psx_bus_attach_dma(&bus, &dma);
@@ -1024,6 +1033,7 @@ int main(void)
         for (unsigned i = 0u; i < sizeof(iso); ++i)
             iso[i] = (uint8_t)(i * 11u + 5u);
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         assert(psx_cdrom_init(&cdrom));
         assert(psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso)));
         psx_bus_attach_dma(&bus, &dma);
@@ -1149,6 +1159,7 @@ int main(void)
         for (unsigned i = 0u; i < sizeof(iso); ++i)
             iso[i] = (uint8_t)(i ^ 0x5au);
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         assert(psx_cdrom_init(&cdrom));
         assert(psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso)));
         psx_bus_attach_dma(&bus, &dma);
@@ -1199,6 +1210,7 @@ int main(void)
         uint32_t value = 0u;
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         psx_bus_attach_dma(&bus, &dma);
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
         for (uint32_t i = 0u; i < 20u; ++i)
@@ -1249,6 +1261,7 @@ int main(void)
         uint32_t gpu_status = 0u;
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         psx_bus_attach_dma(&bus, &dma);
         assert(psx_bus_write16(&bus, PSX_IRQ_MASK_ADDR,
                                (uint16_t)(1u << 3u)));
@@ -1306,6 +1319,7 @@ int main(void)
         PsxDmaTransferEvent event = {0};
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         psx_bus_attach_dma(&bus, &dma);
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
         assert(psx_bus_write32(&bus, 0x1f801810u, 0xa0000000u));
@@ -1361,6 +1375,7 @@ int main(void)
         PsxDmaTransferEvent event = {0};
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         psx_bus_attach_dma(&bus, &dma);
         assert(psx_bus_write32(&bus, 0x1f801810u, 0xa0000000u));
         assert(psx_bus_write32(&bus, 0x1f801810u, 200u | (80u << 16u)));
@@ -1415,6 +1430,7 @@ int main(void)
         PsxDmaTransferEvent event = {0};
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         psx_bus_attach_dma(&bus, &dma);
 
         /* Seed four pixels (two GPUREAD words) using a CPU upload. */
@@ -1473,6 +1489,7 @@ int main(void)
         PsxDmaTransferEvent event = {0};
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         psx_bus_attach_dma(&bus, &dma);
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000000u));
         assert(psx_bus_write32(&bus, 0xa00u, 0x56781234u));
@@ -1524,6 +1541,7 @@ int main(void)
         uint16_t readback_high = 0u;
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         psx_bus_attach_dma(&bus, &dma);
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
         assert(psx_bus_write32(&bus, 0x1f801810u, 0xc0000000u));
@@ -1596,6 +1614,7 @@ int main(void)
         uint32_t value = 0u;
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
         assert(psx_bus_write32(&bus, 0x1f801810u, 0xa0000000u));
         assert(psx_bus_write32(&bus, 0x1f801810u, 500u | (100u << 16u)));
@@ -1648,6 +1667,7 @@ int main(void)
         uint32_t value = 0u;
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         psx_bus_attach_dma(&bus, &dma);
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000000u));
         for (uint32_t i = 0u; i < 20u; ++i)
@@ -1706,6 +1726,7 @@ int main(void)
         uint64_t data_words_before_spu = 0u;
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         assert(psx_spu_init(&test_spu));
         bus.spu = &test_spu;
         psx_bus_attach_dma(&bus, &dma);
@@ -1793,6 +1814,7 @@ int main(void)
         uint16_t pixel = 0u;
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x00000000u));
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
         assert(psx_bus_write32(&bus, 0x1f801810u, 0xa0000000u));
@@ -1843,6 +1865,7 @@ int main(void)
         size_t serviced = 0u;
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         psx_bus_attach_dma(&bus, &dma);
         assert(psx_bus_write32(&bus, 0x1f801814u, 0x04000002u));
         assert(psx_bus_write32(&bus, 0x1f801810u, 0xa0000000u));
@@ -1912,6 +1935,7 @@ int main(void)
         uint64_t data_words_before_gpu = 0u;
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         psx_bus_attach_dma(&bus, &dma);
         for (uint32_t i = 0u; i < 32u; ++i)
             assert(psx_memory_write32(&memory, 0x1800u + i * 4u,
@@ -2003,6 +2027,7 @@ int main(void)
         uint32_t value = 0u;
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         psx_bus_attach_dma(&bus, &dma);
         for (uint32_t i = 0u; i < PSX_SPU_FIFO_CAPACITY * 2u; ++i) {
             spu.ram[0x800u + i * 2u] = (uint8_t)i;
@@ -2060,6 +2085,7 @@ int main(void)
         uint32_t value = 0u;
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         assert(psx_spu_init(&dma_spu));
         bus.spu = &dma_spu;
         psx_bus_attach_dma(&bus, &dma);
@@ -2123,6 +2149,7 @@ int main(void)
         uint16_t irq_status = 0u;
 
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         psx_bus_attach_dma(&bus, &dma);
         assert(psx_bus_write16(&bus, PSX_IRQ_MASK_ADDR,
                                (uint16_t)(1u << 9u)));
@@ -2160,6 +2187,7 @@ int main(void)
         for (unsigned i = 0u; i < sizeof(iso); ++i)
             iso[i] = (uint8_t)(i * 9u + 0x31u);
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         assert(psx_cdrom_init(&cdrom));
         assert(psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso)));
         psx_bus_attach_dma(&bus, &dma);
@@ -2209,6 +2237,7 @@ int main(void)
         for (unsigned i = 0u; i < sizeof(iso); ++i)
             iso[i] = (uint8_t)(i * 13u + 0x47u);
         assert(psx_dma_init(&dma));
+        dma.dicr = 0x7fu << 16u;           /* completion flags are only latched for enabled channels */
         assert(psx_cdrom_init(&cdrom));
         assert(psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso)));
         psx_bus_attach_dma(&bus, &dma);

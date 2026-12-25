@@ -49,6 +49,8 @@ typedef struct {
     bool sector_info_valid;
     size_t current_disc_lba;
     bool current_disc_lba_valid;
+    bool seek_position_valid;      /* la tete vient d'etre deplacee : GetlocP rend seek_frame, pas le dernier secteur lu */
+    uint32_t seek_frame;           /* position absolue, en trames (75 par seconde) */
     uint16_t data_index;
     uint16_t data_count;
     bool read_active;

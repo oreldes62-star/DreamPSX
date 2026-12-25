@@ -31,6 +31,7 @@ typedef struct {
     PsxCdrom cdrom;
     PsxSpu spu;
     PsxSio0 sio;
+    PsxMdec mdec;
     PsxAudioBuffer audio_output;
     uint8_t timer2_div8_phase;
     uint8_t gpu_dot_divider_phase;

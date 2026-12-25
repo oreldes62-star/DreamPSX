@@ -87,6 +87,7 @@ int main(void)
     assert(psx_dma_take_channel(&dma) == 3);
     assert(psx_dma_queued_mask(&dma) == (1u << 1u));
     psx_dma_reset(&dma);
+    dma.dicr = 0x7fu << 16u;
     assert(psx_dma_queued_mask(&dma) == 0u);
 
     /* Queue refresh mirrors CHCR exactly: newly armed requests appear and
@@ -122,6 +123,7 @@ int main(void)
     /* A request transitions queued -> active -> queued on abort, and
      * queued -> active -> completed on success. */
     psx_dma_reset(&dma);
+    dma.dicr = 0x7fu << 16u;
     assert(psx_dma_write32(&dma, PSX_DMA_DPCR_ADDR,
                            (1u << 11u) | (1u << 15u)));
     assert(psx_dma_write32(&dma, PSX_DMA_BASE_ADDR + 0x28u, 0x11000000u));
@@ -227,6 +229,7 @@ int main(void)
     /* DICR keeps per-channel completion flags independent. Clearing one
      * W1C flag must not erase another channel's pending interrupt. */
     psx_dma_reset(&dma);
+    dma.dicr = 0x7fu << 16u;
     assert(psx_dma_write32(&dma, PSX_DMA_DICR_ADDR,
                            (1u << 23u) | (1u << 16u) | (1u << 18u)));
     assert(psx_dma_complete_channel(&dma, 0u));
@@ -247,19 +250,18 @@ int main(void)
     assert((value & (1u << 26u)) != 0u);
     assert((value & (1u << 31u)) != 0u);
 
-    /* Masking the remaining channel suppresses master IRQ without
-     * discarding its latched completion flag. */
+    /* Disabling the remaining channel suppresses the master IRQ and drops
+     * its flag: a later enable must not replay an old completion. */
     assert(psx_dma_write32(&dma, PSX_DMA_DICR_ADDR,
                            (1u << 23u) | (1u << 16u)));
     assert(!psx_dma_irq_output(&dma));
     assert(psx_dma_read32(&dma, PSX_DMA_DICR_ADDR, &value));
-    assert((value & (1u << 26u)) != 0u);
+    assert((value & (1u << 26u)) == 0u);
     assert((value & (1u << 31u)) == 0u);
 
-    /* Re-enabling the channel exposes the still-pending flag immediately. */
     assert(psx_dma_write32(&dma, PSX_DMA_DICR_ADDR,
                            (1u << 23u) | (1u << 16u) | (1u << 18u)));
-    assert(psx_dma_irq_output(&dma));
+    assert(!psx_dma_irq_output(&dma));
     assert(psx_dma_write32(&dma, PSX_DMA_DICR_ADDR,
                            (1u << 23u) | (1u << 16u) | (1u << 18u) |
                            (1u << 26u)));
@@ -272,6 +274,7 @@ int main(void)
     assert(!psx_dma_write32(&dma, PSX_DMA_BASE_ADDR + 0x0cu, 0u));
 
     psx_dma_reset(&dma);
+    dma.dicr = 0x7fu << 16u;
     assert(psx_dma_data_words_transferred(&dma) == 0u);
     assert(psx_dma_manual_words_transferred(&dma) == 0u);
     assert(psx_dma_request_words_transferred(&dma) == 0u);
@@ -301,6 +304,7 @@ int main(void)
             iso[i] = (uint8_t)(i * 13u + 7u);
 
         assert(psx_dma_init(&cd_dma));
+        cd_dma.dicr = 0x7fu << 16u;
         assert(psx_cdrom_init(&cdrom));
         assert(psx_memory_init(&memory, ram, sizeof(ram),
                                bios, sizeof(bios)));
@@ -348,7 +352,7 @@ int main(void)
         cdrom.data_index = 0u;
         cdrom.data_count = 4u;
         cdrom.request = 0x80u;
-        assert(psx_dma_write32(&cd_dma, PSX_DMA_DICR_ADDR, 1u << 27u));
+        assert(psx_dma_write32(&cd_dma, PSX_DMA_DICR_ADDR, (1u << 27u) | (0x7fu << 16u)));
         assert(psx_dma_write32(&cd_dma, PSX_DMA_DPCR_ADDR,
                                cd_dma.dpcr & ~(1u << 15u)));
         assert(psx_dma_write32(&cd_dma, PSX_DMA_BASE_ADDR + 0x34u, 1u));
@@ -421,6 +425,7 @@ int main(void)
         for (unsigned i = 0u; i < sizeof(window_iso); ++i)
             window_iso[i] = (uint8_t)(i ^ 0x5au);
         assert(psx_dma_init(&window_dma));
+        window_dma.dicr = 0x7fu << 16u;
         assert(psx_cdrom_init(&window_cdrom));
         assert(psx_memory_init(&window_memory, window_ram,
                                sizeof(window_ram), window_bios,
@@ -498,6 +503,7 @@ int main(void)
         uint32_t word = 0u;
 
         assert(psx_dma_init(&gpu_dma));
+        gpu_dma.dicr = 0x7fu << 16u;
         assert(psx_memory_init(&gpu_memory, gpu_ram, sizeof(gpu_ram),
                                gpu_bios, sizeof(gpu_bios)));
         assert(psx_gpu_init(&gpu, gpu_vram,
@@ -525,6 +531,7 @@ int main(void)
          * hardware (psyqo links its last packet this way), and MADR keeps it.
          * The same list must be accepted in FIFO direction (GP1(04h) = 1). */
         psx_dma_reset(&gpu_dma);
+        gpu_dma.dicr = 0x7fu << 16u;
         assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
         assert(psx_gpu_gp1_write(&gpu, 0x04000001u));
         assert(psx_memory_write32(&gpu_memory, 0x100u,
@@ -546,6 +553,7 @@ int main(void)
          * immediately after its payload, not consume the 65,536-header
          * defensive packet-count budget. */
         psx_dma_reset(&gpu_dma);
+        gpu_dma.dicr = 0x7fu << 16u;
         assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
         assert(psx_gpu_gp1_write(&gpu, 0x04000002u));
         assert(psx_memory_write32(&gpu_memory, 0x100u,
@@ -566,6 +574,7 @@ int main(void)
         /* A two-header cycle must also abort without replaying the first
          * packet a second time. */
         psx_dma_reset(&gpu_dma);
+        gpu_dma.dicr = 0x7fu << 16u;
         assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
         assert(psx_gpu_gp1_write(&gpu, 0x04000002u));
         assert(psx_memory_write32(&gpu_memory, 0x100u,
@@ -589,6 +598,7 @@ int main(void)
         /* A three-header cycle is caught by the bounded recent-address
          * window before the first packet is replayed. */
         psx_dma_reset(&gpu_dma);
+        gpu_dma.dicr = 0x7fu << 16u;
         assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
         assert(psx_gpu_gp1_write(&gpu, 0x04000002u));
         assert(psx_memory_write32(&gpu_memory, 0x100u,
@@ -615,6 +625,7 @@ int main(void)
         /* The eight-entry recent-address window must catch a cycle whose
          * length exactly fills that window, including zero-payload packets. */
         psx_dma_reset(&gpu_dma);
+        gpu_dma.dicr = 0x7fu << 16u;
         assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
         assert(psx_gpu_gp1_write(&gpu, 0x04000002u));
         for (uint32_t packet = 0u; packet < 8u; ++packet) {
@@ -652,6 +663,7 @@ int main(void)
         uint32_t word = 0u;
 
         assert(psx_dma_init(&gpu_dma));
+        gpu_dma.dicr = 0x7fu << 16u;
         assert(psx_memory_init(&gpu_memory, gpu_ram, sizeof(gpu_ram),
                                gpu_bios, sizeof(gpu_bios)));
         assert(psx_gpu_init(&gpu, gpu_vram,
@@ -697,6 +709,7 @@ int main(void)
         bool completed = false;
 
         assert(psx_dma_init(&gpu_dma));
+        gpu_dma.dicr = 0x7fu << 16u;
         assert(psx_memory_init(&gpu_memory, gpu_ram, sizeof(gpu_ram),
                                gpu_bios, sizeof(gpu_bios)));
         assert(psx_gpu_init(&gpu, gpu_vram,
@@ -745,6 +758,7 @@ int main(void)
         uint32_t word;
 
         assert(psx_dma_init(&gpu_dma));
+        gpu_dma.dicr = 0x7fu << 16u;
         assert(psx_memory_init(&gpu_memory, gpu_ram, sizeof(gpu_ram),
                                gpu_bios, sizeof(gpu_bios)));
         assert(psx_gpu_init(&gpu, gpu_vram,
@@ -811,6 +825,7 @@ int main(void)
         size_t serviced = 0u;
 
         assert(psx_dma_init(&gpu_dma));
+        gpu_dma.dicr = 0x7fu << 16u;
         assert(psx_memory_init(&gpu_memory, gpu_ram, sizeof(gpu_ram),
                                gpu_bios, sizeof(gpu_bios)));
         assert(psx_gpu_init(&gpu, gpu_vram,
@@ -885,6 +900,7 @@ int main(void)
         uint32_t node = 0u;
 
         assert(psx_dma_init(&otc_dma));
+        otc_dma.dicr = 0x7fu << 16u;
         assert(psx_memory_init(&otc_memory, otc_ram, sizeof(otc_ram),
                                otc_bios, sizeof(otc_bios)));
         assert(psx_dma_write32(&otc_dma, PSX_DMA_DPCR_ADDR,
@@ -921,6 +937,7 @@ int main(void)
         uint32_t transferred = 0u;
 
         assert(psx_dma_init(&spu_dma));
+        spu_dma.dicr = 0x7fu << 16u;
         assert(psx_memory_init(&spu_memory, spu_ram, sizeof(spu_ram),
                                spu_bios, sizeof(spu_bios)));
         assert(psx_spu_init(&spu));
@@ -999,6 +1016,7 @@ int main(void)
         bool completed = false;
 
         assert(psx_dma_init(&spu_dma));
+        spu_dma.dicr = 0x7fu << 16u;
         assert(psx_memory_init(&spu_memory, spu_ram, sizeof(spu_ram),
                                spu_bios, sizeof(spu_bios)));
         assert(psx_spu_init(&spu));
@@ -1044,6 +1062,7 @@ int main(void)
         static uint8_t spu_ram[PSX_RAM_SIZE];
         static uint8_t spu_bios[PSX_BIOS_SIZE];
         assert(psx_dma_init(&spu_dma));
+        spu_dma.dicr = 0x7fu << 16u;
         assert(psx_memory_init(&spu_memory, spu_ram, sizeof(spu_ram),
                                spu_bios, sizeof(spu_bios)));
         assert(psx_spu_init(&spu));
@@ -1074,6 +1093,7 @@ int main(void)
         size_t serviced = 0u;
         uint32_t word;
         assert(psx_dma_init(&spu_dma));
+        spu_dma.dicr = 0x7fu << 16u;
         assert(psx_memory_init(&spu_memory, spu_ram, sizeof(spu_ram),
                                spu_bios, sizeof(spu_bios)));
         assert(psx_spu_init(&spu));
@@ -1126,6 +1146,7 @@ int main(void)
         bool completed = false;
         uint32_t word;
         assert(psx_dma_init(&spu_dma));
+        spu_dma.dicr = 0x7fu << 16u;
         assert(psx_memory_init(&spu_memory, spu_ram, sizeof(spu_ram),
                                spu_bios, sizeof(spu_bios)));
         assert(psx_spu_init(&spu));
@@ -1170,6 +1191,7 @@ int main(void)
         size_t serviced = 0u;
 
         assert(psx_dma_init(&linked_dma));
+        linked_dma.dicr = 0x7fu << 16u;
         assert(psx_memory_init(&linked_memory, linked_ram, sizeof(linked_ram),
                                linked_bios, sizeof(linked_bios)));
         assert(psx_gpu_init(&linked_gpu, linked_vram,
@@ -1238,6 +1260,7 @@ int main(void)
     dma.chopping_in_progress = true;
     dma.chopping_completion_pending = true;
     psx_dma_reset(&dma);
+    dma.dicr = 0x7fu << 16u;
     assert(dma.gpu_request_delay_cycles_remaining == 0u);
     assert(dma.spu_request_delay_cycles_remaining == 0u);
     assert(dma.gpu_request_block_size == 0u);
@@ -1268,6 +1291,7 @@ int main(void)
         uint32_t word = 0u;
 
         assert(psx_dma_init(&spu_dma));
+        spu_dma.dicr = 0x7fu << 16u;
         assert(psx_memory_init(&spu_memory, spu_ram, sizeof(spu_ram),
                                spu_bios, sizeof(spu_bios)));
         assert(psx_spu_init(&spu));

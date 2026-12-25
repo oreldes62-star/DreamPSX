@@ -653,7 +653,7 @@ static void gte_execute_nccs(PsxGte *gte, uint32_t instruction)
 {
     unsigned shift = (instruction & (1u << 19u)) ? 12u : 0u;
     bool lm = (instruction & (1u << 10u)) != 0u;
-    int32_t normal[3], light[3];
+    int32_t normal[3], light[3], color_ir[3];
     int64_t light_mac[3], color_mac[3];
     uint32_t flags = 0u, code = gte->data[6] & 0xff000000u;
     uint32_t rgb;
@@ -685,7 +685,7 @@ static void gte_execute_nccs(PsxGte *gte, uint32_t instruction)
             gte_check_mac_overflow(color_mac[i], i, &flags);
         }
         color_mac[i] = gte_shift_mac(color_mac[i], shift);
-        light[i] = gte_saturate_ir(color_mac[i], i, lm, &flags);
+        color_ir[i] = gte_saturate_ir(color_mac[i], i, lm, &flags);
     }
 
     /* Stage 3: modulate by RGBC and retain the GTE's extra four-bit scale. */
@@ -696,7 +696,7 @@ static void gte_execute_nccs(PsxGte *gte, uint32_t instruction)
             (gte->data[6] >> 16u) & 0xffu
         };
         for (i = 0u; i < 3u; ++i) {
-            int64_t mac = ((int64_t)channels[i] * light[i]) * 16;
+            int64_t mac = ((int64_t)channels[i] * color_ir[i]) * 16;
             int64_t result;
             gte_check_mac_overflow(mac, i, &flags);
             result = gte_shift_mac(mac, shift);
@@ -720,7 +720,6 @@ static void gte_execute_dcpl(PsxGte *gte, uint32_t instruction)
 {
     unsigned shift = (instruction & (1u << 19u)) ? 12u : 0u;
     bool lm = (instruction & (1u << 10u)) != 0u;
-    int32_t normal[3], light[3];
     int64_t mac[3];
     const uint32_t channels[3] = {
         gte->data[6] & 0xffu,
@@ -730,40 +729,11 @@ static void gte_execute_dcpl(PsxGte *gte, uint32_t instruction)
     int32_t ir0 = gte_signed16(gte->data[8]);
     uint32_t flags = 0u;
     uint32_t rgb = gte->data[6] & 0xff000000u;
-    unsigned i, j;
-
-    normal[0] = gte_signed16(gte->data[0]);
-    normal[1] = gte_signed16(gte->data[0] >> 16u);
-    normal[2] = gte_signed16(gte->data[1]);
-
-    /* Light matrix stage. */
-    for (i = 0u; i < 3u; ++i) {
-        int64_t accumulator = 0;
-        for (j = 0u; j < 3u; ++j) {
-            accumulator += (int64_t)gte_matrix_element(gte, 1u, i, j) *
-                           normal[j];
-            gte_check_mac_overflow(accumulator, i, &flags);
-        }
-        light[i] = gte_saturate_ir(gte_shift_mac(accumulator, shift),
-                                   i, lm, &flags);
-    }
-
-    /* Color matrix plus background stage. */
-    for (i = 0u; i < 3u; ++i) {
-        int64_t accumulator = (int64_t)(int32_t)gte->control[13u + i] * 4096;
-        gte_check_mac_overflow(accumulator, i, &flags);
-        for (j = 0u; j < 3u; ++j) {
-            accumulator += (int64_t)gte_matrix_element(gte, 2u, i, j) *
-                           light[j];
-            gte_check_mac_overflow(accumulator, i, &flags);
-        }
-        light[i] = gte_saturate_ir(gte_shift_mac(accumulator, shift),
-                                   i, lm, &flags);
-    }
+    unsigned i;
 
     /* RGBC modulation followed by far-color interpolation. */
     for (i = 0u; i < 3u; ++i) {
-        int64_t base = (int64_t)channels[i] * light[i] * 16;
+        int64_t base = (int64_t)channels[i] * gte_signed16(gte->data[9u + i]) * 16;
         int64_t far = (int64_t)(int32_t)gte->control[21u + i] * 4096;
         int32_t difference;
         gte_check_mac_overflow(base, i, &flags);
@@ -895,7 +865,7 @@ static void gte_execute_ncds(PsxGte *gte, uint32_t instruction)
 {
     unsigned shift = (instruction & (1u << 19u)) ? 12u : 0u;
     bool lm = (instruction & (1u << 10u)) != 0u;
-    int32_t normal[3], light[3];
+    int32_t normal[3], light[3], color_ir[3];
     const uint32_t channels[3] = {
         gte->data[6] & 0xffu,
         (gte->data[6] >> 8u) & 0xffu,
@@ -933,12 +903,12 @@ static void gte_execute_ncds(PsxGte *gte, uint32_t instruction)
             gte_check_mac_overflow(accumulator, i, &flags);
         }
         accumulator = gte_shift_mac(accumulator, shift);
-        light[i] = gte_saturate_ir(accumulator, i, lm, &flags);
+        color_ir[i] = gte_saturate_ir(accumulator, i, lm, &flags);
     }
 
     /* Stage 3: modulate the color, then interpolate toward far color. */
     for (i = 0u; i < 3u; ++i) {
-        int64_t base = (int64_t)channels[i] * light[i] * 16;
+        int64_t base = (int64_t)channels[i] * color_ir[i] * 16;
         int64_t far = (int64_t)(int32_t)gte->control[21u + i] * 4096;
         int32_t difference;
         gte_check_mac_overflow(base, i, &flags);
@@ -1036,7 +1006,7 @@ static void gte_execute_gpl(PsxGte *gte, uint32_t instruction)
     unsigned shift = (instruction & (1u << 19u)) ? 12u : 0u;
     bool lm = (instruction & (1u << 10u)) != 0u;
     int32_t ir0 = gte_signed16(gte->data[8]);
-    uint32_t flags = 0u;
+    uint32_t flags = 0u, rgb = gte->data[6] & 0xff000000u;
     unsigned i;
 
     for (i = 0u; i < 3u; ++i) {
@@ -1051,7 +1021,9 @@ static void gte_execute_gpl(PsxGte *gte, uint32_t instruction)
         gte->data[25u + i] = (uint32_t)result;
         gte->data[9u + i] = (uint32_t)gte_saturate_ir(
             result, i, lm, &flags);
+        rgb |= gte_color_channel(result) << (8u * i);
     }
+    gte_push_rgb(gte, rgb);
 
     if (flags & 0x7f87e000u) flags |= 0x80000000u;
     gte->control[31] = flags;
@@ -1062,7 +1034,7 @@ static void gte_execute_gpf(PsxGte *gte, uint32_t instruction)
     unsigned shift = (instruction & (1u << 19u)) ? 12u : 0u;
     bool lm = (instruction & (1u << 10u)) != 0u;
     int32_t ir0 = gte_signed16(gte->data[8]);
-    uint32_t flags = 0u;
+    uint32_t flags = 0u, rgb = gte->data[6] & 0xff000000u;
     unsigned i;
 
     for (i = 0u; i < 3u; ++i) {
@@ -1075,7 +1047,9 @@ static void gte_execute_gpf(PsxGte *gte, uint32_t instruction)
         gte->data[25u + i] = (uint32_t)result;
         gte->data[9u + i] = (uint32_t)gte_saturate_ir(
             result, i, lm, &flags);
+        rgb |= gte_color_channel(result) << (8u * i);
     }
+    gte_push_rgb(gte, rgb);
 
     if (flags & 0x7f87e000u) flags |= 0x80000000u;
     gte->control[31] = flags;

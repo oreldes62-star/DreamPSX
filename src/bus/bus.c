@@ -114,6 +114,7 @@ bool psx_bus_init(PsxBus *bus, PsxMemory *memory, PsxIrqController *irq,
     bus->cdrom = NULL;
     bus->spu = NULL;
     bus->sio = NULL;
+    bus->mdec = NULL;
     bus->write_queue_count = 0u;
     bus->write_queue_drain_cycles_remaining = 0u;
     bus->cdrom_dma_cycles_remaining = 0u;
@@ -210,6 +211,37 @@ uint32_t psx_bus_read_access_cycles(const PsxBus *bus, uint32_t address)
     return 0u;
 }
 
+/* Acces de 8 ou 16 bits aux registres de 32 bits (DMA, GPU, MDEC) : les bibliotheques de Sony ecrivent par exemple l'octet 0x1f8010f6. */
+static bool bus_wide_register(const PsxBus *bus, uint32_t address)
+{
+    return bus->mdec && ((address >= PSX_DMA_BASE_ADDR && address < PSX_DMA_DICR_ADDR + 4u) || (address >= PSX_GPU_GP0_ADDR && address < PSX_MDEC_CTRL_ADDR + 4u));
+}
+
+/* Trou de la zone d'entrees/sorties : la console n'y declenche pas d'erreur de bus (Crash Bandicoot 2 lit 0x1f801e48, volume courant d'une voix). */
+static bool bus_io_hole(const PsxBus *bus, uint32_t address) { return bus->mdec && address >= 0x1f801000u && address < 0x1f802000u; }
+
+static bool bus_wide_read(const PsxBus *bus, uint32_t address, uint32_t *value)
+{
+    uint32_t v;
+    if (!bus_wide_register(bus, address)) return false;
+    if (!psx_bus_read32(bus, address & ~3u, &v)) v = 0u;
+    *value = v >> ((address & 3u) * 8u);
+    return true;
+}
+
+static bool bus_wide_write(PsxBus *bus, uint32_t address, uint32_t value, uint32_t mask)
+{
+    const uint32_t base = address & ~3u, shift = (address & 3u) * 8u;
+    uint32_t v = 0u;
+    if (!bus_wide_register(bus, address)) return false;
+    if (address < PSX_GPU_GP0_ADDR) {
+        if (!psx_dma_read32(bus->dma, base, &v)) return true;
+        if (base == PSX_DMA_DICR_ADDR) v &= 0x00ffffffu;       /* les drapeaux s'effacent en ecrivant 1 : ne pas y toucher ici */
+    }
+    (void)psx_bus_write32(bus, base, (v & ~(mask << shift)) | ((value & mask) << shift));
+    return true;
+}
+
 bool psx_bus_read8(const PsxBus *bus, uint32_t address, uint8_t *value)
 {
     if (!bus || !bus->initialized || !value) return false;
@@ -219,7 +251,11 @@ bool psx_bus_read8(const PsxBus *bus, uint32_t address, uint8_t *value)
     if (bus->cdrom && psx_cdrom_read8(bus->cdrom, address, value)) return true;
     if (bus->spu && psx_spu_read8(bus->spu, address, value)) return true;
     if (psx_irq_mmio_read8(bus->irq, address, value)) return true;
-    return psx_memory_read8(bus->memory, address, value);
+    { uint32_t wv; if (bus_wide_read(bus, address, &wv)) { *value = (uint8_t)wv; return true; } }
+    if (psx_memory_read8(bus->memory, address, value)) return true;
+    if (!bus_io_hole(bus, address) || (address & 0u) != 0u) return false;
+    *value = 0u;
+    return true;
 }
 
 bool psx_bus_read16(const PsxBus *bus, uint32_t address, uint16_t *value)
@@ -234,7 +270,11 @@ bool psx_bus_read16(const PsxBus *bus, uint32_t address, uint16_t *value)
     }
     if (psx_irq_mmio_read16(bus->irq, address, value)) return true;
     if (psx_timers_read16(bus->timers, address, value)) return true;
-    return psx_memory_read16(bus->memory, address, value);
+    { uint32_t wv; if (bus_wide_read(bus, address, &wv)) { *value = (uint16_t)wv; return true; } }
+    if (psx_memory_read16(bus->memory, address, value)) return true;
+    if (!bus_io_hole(bus, address) || (address & 1u) != 0u) return false;
+    *value = 0u;
+    return true;
 }
 
 bool psx_bus_read32(const PsxBus *bus, uint32_t address, uint32_t *value)
@@ -250,6 +290,10 @@ bool psx_bus_read32(const PsxBus *bus, uint32_t address, uint32_t *value)
         return false;
     }
     if (bus->sio && psx_sio0_read32(bus->sio, address, value)) return true;
+    if (bus->mdec && (address & ~4u) == PSX_MDEC_DATA_ADDR) {
+        *value = address == PSX_MDEC_CTRL_ADDR ? psx_mdec_read_status(bus->mdec, bus->dma) : psx_mdec_read_data(bus->mdec, bus->dma, bus->memory);
+        return true;
+    }
     if (address == PSX_GPU_GP0_ADDR)
         return psx_gpu_read_data(bus->gpu, value);
     if (address == PSX_GPU_GP1_ADDR)
@@ -269,7 +313,10 @@ bool psx_bus_read32(const PsxBus *bus, uint32_t address, uint32_t *value)
     }
     if (psx_irq_mmio_read32(bus->irq, address, value)) return true;
     if (psx_timers_read32(bus->timers, address, value)) return true;
-    return psx_memory_read32(bus->memory, address, value);
+    if (psx_memory_read32(bus->memory, address, value)) return true;
+    if (!bus_io_hole(bus, address) || (address & 3u) != 0u) return false;
+    *value = 0u;
+    return true;
 }
 
 bool psx_bus_write8(PsxBus *bus, uint32_t address, uint8_t value)
@@ -291,7 +338,8 @@ bool psx_bus_write8(PsxBus *bus, uint32_t address, uint8_t value)
     }
     if (bus->spu && psx_spu_write8(bus->spu, address, value)) return true;
     if (psx_irq_mmio_write8(bus->irq, address, value)) return true;
-    return psx_memory_write8(bus->memory, address, value);
+    if (bus_wide_write(bus, address, value, 0xffu)) return true;
+    return psx_memory_write8(bus->memory, address, value) || (bus_io_hole(bus, address) && (address & 0u) == 0u);
 }
 
 bool psx_bus_write16(PsxBus *bus, uint32_t address, uint16_t value)
@@ -313,7 +361,8 @@ bool psx_bus_write16(PsxBus *bus, uint32_t address, uint16_t value)
     }
     if (psx_irq_mmio_write16(bus->irq, address, value)) return true;
     if (psx_timers_write16(bus->timers, address, value)) return true;
-    return psx_memory_write16(bus->memory, address, value);
+    if (bus_wide_write(bus, address, value, 0xffffu)) return true;
+    return psx_memory_write16(bus->memory, address, value) || (bus_io_hole(bus, address) && (address & 1u) == 0u);
 }
 
 static bool bus_try_dma(PsxBus *bus)
@@ -590,6 +639,9 @@ bool psx_bus_advance_dma_cycles(PsxBus *bus, uint32_t cpu_cycles)
     PsxDmaController *dma;
     if (!bus || !bus->initialized || !bus->dma) return false;
     dma = bus->dma;
+    if (bus->mdec && ((dma->channel[0].chcr | dma->channel[1].chcr) & (1u << 24u)) != 0u &&
+        psx_mdec_service(bus->mdec, dma, bus->memory, cpu_cycles))
+        psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(dma));
     /* cas de loin le plus courant : aucun DMA arme, rien a faire */
     if (dma->direct && !((dma->channel[0].chcr | dma->channel[1].chcr | dma->channel[2].chcr | dma->channel[3].chcr | dma->channel[4].chcr |
                           dma->channel[5].chcr | dma->channel[6].chcr) & (1u << 24u)) &&
@@ -989,6 +1041,8 @@ bool psx_bus_write32(PsxBus *bus, uint32_t address, uint32_t value)
              ((address - PSX_DMA_BASE_ADDR) & 0x0fu) == 0x08u) ||
             address == PSX_DMA_DPCR_ADDR)
             transfer_ok = bus_try_dma(bus);
+        if (bus->mdec && address <= PSX_DMA_BASE_ADDR + 0x18u && (address & 0x0fu) == 0x08u)
+            (void)psx_mdec_service(bus->mdec, bus->dma, bus->memory, 0u);      /* DMA 0/1 arme ou annule */
         /* PS1 DMA is IRQ source 3. Keep the controller input synchronized
          * after DICR writes and after a channel completion changes its flags. */
         psx_irq_set_line(bus->irq, 3u, psx_dma_irq_output(bus->dma));
@@ -1006,6 +1060,11 @@ bool psx_bus_write32(PsxBus *bus, uint32_t address, uint32_t value)
             return false;
         }
         bus_spu_raise_irq_if_needed(bus);
+        return true;
+    }
+    if (bus->mdec && (address & ~4u) == PSX_MDEC_DATA_ADDR) {
+        if (address == PSX_MDEC_CTRL_ADDR) psx_mdec_write_control(bus->mdec, value);
+        else psx_mdec_write_data(bus->mdec, bus->dma, bus->memory, value);
         return true;
     }
     if (address == PSX_GPU_GP0_ADDR) {
@@ -1039,5 +1098,5 @@ bool psx_bus_write32(PsxBus *bus, uint32_t address, uint32_t value)
     }
     if (psx_irq_mmio_write32(bus->irq, address, value)) return true;
     if (psx_timers_write32(bus->timers, address, value)) return true;
-    return psx_memory_write32(bus->memory, address, value);
+    return psx_memory_write32(bus->memory, address, value) || (bus_io_hole(bus, address) && (address & 3u) == 0u);
 }

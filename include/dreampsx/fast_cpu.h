@@ -18,6 +18,11 @@
  */
 
 #define PSX_FAST_BATCH_CYCLES 64u
+/* Cycles ajoutes par une lecture memoire. La RAM de la PS1 est lente (5 a 7 cycles) : avec un cout trop faible, Crash Bandicoot 2 prend de
+ * l'avance sur le lecteur de CD et suit des pointeurs pas encore charges. */
+#ifndef PSX_LOAD_CYCLES
+#define PSX_LOAD_CYCLES 4u
+#endif
 
 /* Execute environ `cycles` cycles. Retourne false en cas d'erreur fatale. */
 bool psx_fast_run(PsxMachine *machine, uint32_t cycles);

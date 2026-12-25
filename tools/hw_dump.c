@@ -30,36 +30,9 @@ static void put(int x, int y, int r, int g, int b, int blend)
 static FILE *g_bin;
 static bool rd(void *x, size_t off, void *d, size_t n) { (void)x; return !fseek(g_bin, (long)off, SEEK_SET) && fread(d, 1, n, g_bin) == n; }
 
-/* hw_dump bios.bin secondes 0|1 image.ppm [jeu.cue jeu.bin] */
-int main(int argc, char **argv)
+/* Ecrit l'image affichee (reference logicielle ou liste de triangles). */
+static void shot(const char *out, int use_hw)
 {
-    FILE *f = fopen(argv[1], "rb");
-    const double secs = atof(argv[2]);
-    const int use_hw = atoi(argv[3]);
-    const char *out = argv[4];
-    unsigned frames = (unsigned)(secs * 100);
-    if (!f || fread(bios, 1, sizeof bios, f) != sizeof bios) return 1;
-    fclose(f);
-    psx_machine_init(&m, ram, sizeof ram, bios, sizeof bios, vram, PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT);
-    psx_machine_reset(&m);
-    psx_cdrom_set_command_latency(&m.cdrom, 50000u); psx_sio0_set_ack_delay(&m.sio, 300u);
-    if (argc > 6) {
-        static PsxDiscImage disc; static char cue[4096]; FILE *c = fopen(argv[5], "rb"); size_t n = c ? fread(cue, 1, sizeof cue - 1, c) : 0u; if (c) fclose(c);
-        g_bin = fopen(argv[6], "rb"); if (!g_bin) return 1;
-        fseek(g_bin, 0, SEEK_END);
-        if (!psx_disc_mount_cue_reader(&disc, cue, n, (size_t)ftell(g_bin), rd, NULL) || !psx_cdrom_mount_disc(&m.cdrom, &disc)) return 1;
-        psx_irq_set_line(&m.irq, 2u, psx_cdrom_irq_output(&m.cdrom)); psx_machine_refresh_interrupts(&m);
-    }
-    if (use_hw) { psx_gpu_hw_init(&hw); m.gpu.hw = &hw; }
-    for (unsigned i = 0; i < frames; ++i) {
-        psx_fast_run(&m, 338688u);
-        if (use_hw && getenv("HWDBG") && i % 20 == 0) {
-            fprintf(stderr, "t=%u disp=(%u,%u) draw=(%u,%u) :", i, m.gpu.display.start_x, m.gpu.display.start_y, m.gpu.draw_area_left, m.gpu.draw_area_top);
-            for (int k = 0; k < PSX_HW_LISTS; ++k) fprintf(stderr, " [%d used=%d key=%d,%d n=%u st=%d]", k, hw.list[k]->used, hw.list[k]->key_x, hw.list[k]->key_y, hw.list[k]->count, hw.list[k]->stale);
-            fprintf(stderr, " shown=%d\n", hw.shown_valid);
-        }
-    }
-
     {
         PsxGpuDisplayModeInfo mi;
         unsigned w = 320, h = 240;
@@ -77,12 +50,20 @@ int main(int argc, char **argv)
         }
         if (use_hw) {
             const PsxHwList *l = psx_gpu_hw_shown(&hw);
-            static uint16_t texbuf[128][65536];
-            static bool texalpha[128];
+            unsigned long texbytes = 0;
+            static uint16_t texbuf[PSX_HW_MAX_TEX][65536];
+            static bool texalpha[PSX_HW_MAX_TEX], texsemi[PSX_HW_MAX_TEX];
             fprintf(stderr, "liste: %s, triangles=%u, textures=%u, perdus=%u\n", l ? "trouvee" : "AUCUNE", l ? l->count : 0, l ? l->ntex : 0, hw.dropped);
             if (l) {
+                if (!l->vram_bg) memset(img, 0, sizeof img);
                 const float sx = 640.0f / (float)w, sy = 480.0f / (float)h;
-                for (unsigned t = 0; t < l->ntex; ++t) psx_gpu_hw_decode_texture(&m.gpu, &l->tex[t], texbuf[t], &texalpha[t]);
+                for (unsigned t = 0; t < l->ntex; ++t) {
+                    unsigned long tw = 16, th = 16, wu = l->box[t].u1 - (l->box[t].u0 & ~15u), wv = l->box[t].v1 - (l->box[t].v0 & ~7u);
+                    while (tw < wu) tw *= 2; while (th < wv) th *= 2;
+                    texbytes += tw * th * 2;
+                    psx_gpu_hw_decode_texture(&m.gpu, &l->tex[t], 0, 0, 256, 256, texbuf[t], &texalpha[t], &texsemi[t]);
+                }
+                fprintf(stderr, "textures : %lu Kio\n", texbytes / 1024);
                 for (unsigned i = 0; i < l->count; ++i) {
                     const PsxHwTri *t = &l->tri[i];
                     float X[3], Y[3];
@@ -113,7 +94,7 @@ int main(int argc, char **argv)
                                     bl = bl * (float)((tx & 31) * 255 / 31) / 128.0f;
                                     r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; bl = bl > 255 ? 255 : bl;
                                 }
-                                put(x, y, (int)r, (int)g, (int)bl, t->blend);
+                                put(x, y, (int)r, (int)g, (int)bl, t->tex && !texsemi[t->tex - 1] ? 0 : t->blend);
                             }
                     }
                 }
@@ -126,5 +107,66 @@ int main(int argc, char **argv)
         fwrite(img, 1, sizeof img, o);
         fclose(o);
     }
+}
+
+/* PLAY="t:masque:duree,..." : boutons PS1 (hexa, 1 = appuye) a la seconde t. */
+static uint16_t play_buttons(double t)
+{
+    const char *p = getenv("PLAY");
+    unsigned b = 0u;
+    while (p && *p) {
+        double at = 0, len = 0; unsigned mask = 0u;
+        if (sscanf(p, "%lf:%x:%lf", &at, &mask, &len) == 3 && t >= at && t < at + len) b |= mask;
+        p = strchr(p, ','); if (p) ++p;
+    }
+    return (uint16_t)~b;
+}
+
+/* hw_dump bios.bin secondes 0|1 image.ppm [jeu.cue jeu.bin]
+ * variables : PLAY (manette), EVERY=n (une image toutes les n secondes : image.ppm.NNN), LITE=1, PCS=1 (echantillons du compteur ordinal),
+ * RAMOUT=fichier (RAM a la fin), VRAMOUT=image de la VRAM */
+int main(int argc, char **argv)
+{
+    FILE *f = fopen(argv[1], "rb");
+    const double secs = atof(argv[2]);
+    const int use_hw = atoi(argv[3]);
+    const char *out = argv[4];
+    unsigned frames = (unsigned)(secs * 100);
+    if (!f || fread(bios, 1, sizeof bios, f) != sizeof bios) return 1;
+    fclose(f);
+    psx_machine_init(&m, ram, sizeof ram, bios, sizeof bios, vram, PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT);
+    psx_machine_reset(&m);
+    psx_cdrom_set_command_latency(&m.cdrom, 50000u); psx_sio0_set_ack_delay(&m.sio, 300u);
+    if (argc > 6) {
+        static PsxDiscImage disc; static char cue[4096]; FILE *c = fopen(argv[5], "rb"); size_t n = c ? fread(cue, 1, sizeof cue - 1, c) : 0u; if (c) fclose(c);
+        g_bin = fopen(argv[6], "rb"); if (!g_bin) return 1;
+        fseek(g_bin, 0, SEEK_END);
+        if (!psx_disc_mount_cue_reader(&disc, cue, n, (size_t)ftell(g_bin), rd, NULL) || !psx_cdrom_mount_disc(&m.cdrom, &disc)) return 1;
+        psx_irq_set_line(&m.irq, 2u, psx_cdrom_irq_output(&m.cdrom)); psx_machine_refresh_interrupts(&m);
+    }
+    m.lite = getenv("LITE") != NULL;
+    if (use_hw) { psx_gpu_hw_init(&hw); m.gpu.hw = &hw; }
+    for (unsigned i = 0; i < frames; ++i) {
+        psx_sio0_set_buttons(&m.sio, play_buttons(i / 100.0));
+        psx_fast_run(&m, 338688u);
+        if (getenv("PCS") && i + 100u >= frames) printf("%08x\n", m.cpu.pc);
+        if (getenv("EVERY") && (i + 1u) % (unsigned)(100 * atoi(getenv("EVERY"))) == 0u) {
+            char name[512]; snprintf(name, sizeof name, "%s.%03u", out, (i + 1u) / 100u); shot(name, use_hw);
+        }
+        if (use_hw && getenv("HWDBG") && i % 20 == 0) {
+            fprintf(stderr, "t=%u disp=(%u,%u) draw=(%u,%u) :", i, m.gpu.display.start_x, m.gpu.display.start_y, m.gpu.draw_area_left, m.gpu.draw_area_top);
+            for (int k = 0; k < PSX_HW_LISTS; ++k) fprintf(stderr, " [%d used=%d ecran=%d,%d-%d,%d n=%u tex=%u fond=%d perime=%d]", k, hw.list[k]->used, hw.list[k]->left, hw.list[k]->top, hw.list[k]->right, hw.list[k]->bottom, hw.list[k]->count, hw.list[k]->ntex, hw.list[k]->vram_bg, hw.list[k]->stale);
+            fprintf(stderr, " cible=%d affiche=%d valide=%d\n", hw.cur, hw.display, hw.shown_valid);
+        }
+    }
+
+    shot(out, use_hw);
+    if (getenv("VRAMOUT")) {           /* toute la VRAM en image 1024x512 */
+        FILE *o = fopen(getenv("VRAMOUT"), "wb");
+        fprintf(o, "P6\n1024 512\n255\n");
+        for (unsigned i = 0; i < 1024u * 512u; ++i) { const uint16_t c = vram[i]; fputc((c & 31) << 3, o); fputc(((c >> 5) & 31) << 3, o); fputc(((c >> 10) & 31) << 3, o); }
+        fclose(o);
+    }
+    if (getenv("RAMOUT")) { FILE *o = fopen(getenv("RAMOUT"), "wb"); fwrite(ram, 1, sizeof ram, o); fclose(o); }
     return 0;
 }

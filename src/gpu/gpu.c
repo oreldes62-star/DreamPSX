@@ -208,7 +208,7 @@ uint64_t psx_gpu_estimate_flat_rectangle_cycles_x100(
 static void execute_rectangle(PsxGpu *gpu, unsigned width,
                               unsigned height)
 {
-    if (gpu->hw) { psx_gpu_hw_rect(gpu, width, height); return; }
+    if (gpu->hw && psx_gpu_hw_capture(gpu)) { psx_gpu_hw_rect(gpu, width, height); return; }
     const uint32_t xy = gpu->parameters[0];
     const int x = sign_extend_11(xy) + gpu->draw_offset_x;
     const int y = sign_extend_11(xy >> 16u) + gpu->draw_offset_y;
@@ -239,6 +239,7 @@ static void write_line_pixel(PsxGpu *gpu, int x, int y, uint32_t color);
 
 static void execute_flat_line(PsxGpu *gpu)
 {
+    if (gpu->hw && psx_gpu_hw_capture(gpu)) { psx_gpu_hw_line(gpu, gpu->parameters[0], gpu->command, gpu->parameters[1], gpu->command); return; }
     const uint32_t first = gpu->parameters[0];
     const uint32_t second = gpu->parameters[1];
     int x0 = sign_extend_11(first) + gpu->draw_offset_x;
@@ -280,6 +281,7 @@ static void execute_flat_line(PsxGpu *gpu)
 
 static void execute_gouraud_line(PsxGpu *gpu)
 {
+    if (gpu->hw && psx_gpu_hw_capture(gpu)) { psx_gpu_hw_line(gpu, gpu->parameters[0], gpu->command, gpu->parameters[2], gpu->parameters[1]); return; }
     const uint32_t first = gpu->parameters[0];
     const uint32_t color1 = gpu->parameters[1];
     const uint32_t second = gpu->parameters[2];
@@ -461,7 +463,7 @@ static unsigned interpolate_color_channel(unsigned c0, unsigned c1,
 
 static void execute_gouraud_triangle(PsxGpu *gpu)
 {
-    if (gpu->hw) { psx_gpu_hw_gouraud_tri(gpu); return; }
+    if (gpu->hw && psx_gpu_hw_capture(gpu)) { psx_gpu_hw_gouraud_tri(gpu); return; }
     const uint32_t color0 = gpu->command;
     const uint32_t xy0 = gpu->parameters[0];
     const uint32_t color1 = gpu->parameters[1];
@@ -723,7 +725,9 @@ static void write_line_pixel(PsxGpu *gpu, int x, int y, uint32_t color)
 static void execute_textured_triangle(PsxGpu *gpu, bool modulate,
                                       bool semi_transparent, bool gouraud)
 {
-    if (gpu->hw) { psx_gpu_hw_textured_tri(gpu, modulate, semi_transparent, gouraud); return; }
+    /* la page de texture d'un polygone reste en place pour les sprites et la transparence des formes suivantes */
+    gpu->draw_mode = (gpu->draw_mode & ~0x1ffu) | ((gpu->parameters[gouraud ? 4u : 3u] >> 16u) & 0x1ffu);
+    if (gpu->hw && psx_gpu_hw_capture(gpu)) { psx_gpu_hw_textured_tri(gpu, modulate, semi_transparent, gouraud); return; }
     const uint32_t xy0 = gpu->parameters[0];
     const uint32_t uv0 = gpu->parameters[1];
     const uint32_t xy1 = gpu->parameters[gouraud ? 3u : 2u];
@@ -863,7 +867,7 @@ static void execute_textured_rectangle(PsxGpu *gpu, unsigned width,
                                          unsigned height, bool modulate,
                                          bool semi_transparent)
 {
-    if (gpu->hw) { psx_gpu_hw_textured_rect(gpu, width, height, modulate, semi_transparent); return; }
+    if (gpu->hw && psx_gpu_hw_capture(gpu)) { psx_gpu_hw_textured_rect(gpu, width, height, modulate, semi_transparent); return; }
     const uint32_t xy = gpu->parameters[0];
     const uint32_t uv = gpu->parameters[1];
     const unsigned clut = uv >> 16u;
@@ -936,7 +940,7 @@ static void execute_variable_textured_rectangle(PsxGpu *gpu, bool modulate,
 
 static void execute_flat_triangle(PsxGpu *gpu)
 {
-    if (gpu->hw) { psx_gpu_hw_flat_tri(gpu); return; }
+    if (gpu->hw && psx_gpu_hw_capture(gpu)) { psx_gpu_hw_flat_tri(gpu); return; }
     const uint32_t xy0 = gpu->parameters[0];
     const uint32_t xy1 = gpu->parameters[1];
     const uint32_t xy2 = gpu->parameters[2];
@@ -1000,7 +1004,7 @@ static void execute_flat_triangle(PsxGpu *gpu)
             const bool inside = true;   /* la plage de la ligne garantit deja l'appartenance */
             if (inside)
                 write_draw_pixel_mode(gpu, (unsigned)x, (unsigned)y,
-                                      color, false,
+                                      color, (gpu->command & (1u << 25u)) != 0u,
                                       (gpu->draw_mode >> 5u) & 3u);
             e0 += step_x0;
             e1 += step_x1;
@@ -1589,6 +1593,21 @@ static void execute_quad(PsxGpu *gpu, unsigned opcode)
     memcpy(gpu->parameters, p, sizeof p > sizeof gpu->parameters ? sizeof gpu->parameters : sizeof p);
 }
 
+/* Le GPU ne decode pas tous les bits de l'octet de commande : 0x23 dessine comme 0x22, 0x62 comme 0x60, 0x9f comme 0x80...
+ * On ramene chaque commande a celle de sa famille ; oublier une variante decalerait tout le flux de mots qui suit. */
+static unsigned gp0_canonical_opcode(unsigned op)
+{
+    switch (op >> 5u) {
+    case 1u: return (op & 4u) != 0u ? op : (op & ~1u);                  /* polygones : le bit 0 ne concerne que les textures */
+    case 2u: return (op & 8u) != 0u ? op : (op & 0x50u);                /* lignes */
+    case 3u: return (op & 4u) != 0u ? op : (op & 0x78u);                /* rectangles */
+    case 4u: return 0x80u;
+    case 5u: return 0xa0u;
+    case 6u: return 0xc0u;
+    default: return op;
+    }
+}
+
 static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
 {
     if (!gpu || !gpu->initialized) return false;
@@ -1630,7 +1649,7 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
                 gpu->parameters[0] = gpu->polyline_last_xy;
                 gpu->parameters[1] = gpu->polyline_pending_color;
                 gpu->parameters[2] = value;
-                gpu->command = gpu->polyline_last_color;
+                gpu->command = (saved_command & 0xff000000u) | (gpu->polyline_last_color & 0xffffffu);
                 execute_gouraud_line(gpu);
                 gpu->command = saved_command;
                 ++gpu->polyline_vertex_count;
@@ -1665,7 +1684,7 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
     if (gpu->parameter_expected != 0u) {
         gpu->parameters[gpu->parameter_count++] = value;
         if (gpu->parameter_count == gpu->parameter_expected) {
-            const unsigned opcode = gpu->command >> 24u;
+            const unsigned opcode = gp0_canonical_opcode(gpu->command >> 24u);
             if (opcode == 0x02u) {
                 const uint32_t xy = gpu->parameters[0];
                 const uint32_t wh = gpu->parameters[1];
@@ -1726,6 +1745,10 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
             else if (opcode >= 0x64u && opcode <= 0x67u)
                 execute_variable_textured_rectangle(
                     gpu, (opcode & 1u) == 0u, (opcode & 2u) != 0u);
+            else if (opcode >= 0x6cu && opcode <= 0x6fu)
+                execute_textured_rectangle(
+                    gpu, 1u, 1u, (opcode & 1u) == 0u,
+                    (opcode & 2u) != 0u);
             else if (opcode >= 0x74u && opcode <= 0x77u)
                 execute_textured_rectangle(
                     gpu, 8u, 8u, (opcode & 1u) == 0u,
@@ -1830,7 +1853,7 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
     }
 
     gpu->command = value;
-    switch (value >> 24u) {
+    switch (gp0_canonical_opcode(value >> 24u)) {
     case 0x01u: /* GP0(01h): clear texture and CLUT caches. */
         invalidate_clut_cache(gpu);
         invalidate_texture_cache(gpu);
@@ -1855,10 +1878,12 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
     case 0xe4u: /* Drawing area bottom-right. */
         gpu->draw_area_right = value & 0x3ffu;
         gpu->draw_area_bottom = (value >> 10u) & 0x1ffu;
+        if (gpu->hw) psx_gpu_hw_area_changed(gpu);
         break;
     case 0xe5u: /* Drawing offset, signed 11-bit coordinates. */
         gpu->draw_offset_x = sign_extend_11(value);
         gpu->draw_offset_y = sign_extend_11(value >> 11u);
+        if (gpu->hw) psx_gpu_hw_area_changed(gpu);
         break;
     case 0xe6u: /* Set/check destination mask bit. */
         gpu->force_mask_bit = (value & 1u) != 0u;
@@ -1871,6 +1896,10 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
         gpu->parameter_expected = 3u;
         gpu->parameter_count = 0u;
         break;
+    case 0x6cu: /* 1x1 textured rectangle family */
+    case 0x6du:
+    case 0x6eu:
+    case 0x6fu:
     case 0x74u: /* Fixed-size 8x8 textured rectangle family */
     case 0x75u:
     case 0x76u:
@@ -1896,7 +1925,7 @@ static bool gpu_consume_gp0_word(PsxGpu *gpu, uint32_t value)
         gpu->parameter_count = 0u;
         break;
     case 0x20u: /* Flat-shaded triangle */
-    case 0x22u: /* idem, semi-transparent (transparence non geree) */
+    case 0x22u: /* idem, semi-transparent */
         gpu->parameter_expected = 3u;
         gpu->parameter_count = 0u;
         break;
@@ -2148,10 +2177,9 @@ bool psx_gpu_gp1_write(PsxGpu *gpu, uint32_t value)
         break;
     case 0x05u: /* GP1(05h): display VRAM start. */
         {
-            const unsigned old_sx_ = gpu->display.start_x, old_sy_ = gpu->display.start_y;
             gpu->display.start_x = value & 0x3feu;
             gpu->display.start_y = (value >> 10u) & 0x1ffu;
-            if (gpu->hw) psx_gpu_hw_display_changed(gpu, old_sx_, old_sy_);
+            if (gpu->hw) psx_gpu_hw_display_changed(gpu);
         }
         break;
     case 0x06u: /* GP1(06h): horizontal display range. */
@@ -2161,9 +2189,11 @@ bool psx_gpu_gp1_write(PsxGpu *gpu, uint32_t value)
     case 0x07u: /* GP1(07h): vertical display range. */
         gpu->display.vertical_start = value & 0x3ffu;
         gpu->display.vertical_end = (value >> 10u) & 0x3ffu;
+        if (gpu->hw) psx_gpu_hw_display_changed(gpu);
         break;
     case 0x08u: /* GP1(08h): display mode and GPUSTAT mirrors. */
         gpu->display.mode = value & 0xffu;
+        if (gpu->hw) psx_gpu_hw_display_changed(gpu);
         ++gpu->display_mode_generation;
         gpu->status &= ~((0x7fu << 16u) | (1u << 14u));
         gpu->status |= ((gpu->display.mode & 0x40u) << 10u) |
@@ -2419,8 +2449,8 @@ bool psx_gpu_video_advance_scanline(PsxGpu *gpu,
 
     const unsigned mode = gpu->display.mode;
     const bool pal = (mode & (1u << 3u)) != 0u;
-    const bool interlaced = (mode & (1u << 5u)) != 0u &&
-                            (mode & (1u << 2u)) != 0u;
+    /* le bit 5 suffit : des jeux (Tekken 3) entrelacent une image de 240 lignes et attendent le changement de trame */
+    const bool interlaced = (mode & (1u << 5u)) != 0u;
     const unsigned base_lines = pal ? 312u : 262u;
     const unsigned lines_per_field = interlaced ?
         base_lines + (gpu->display.field_odd ? 1u : 0u) :

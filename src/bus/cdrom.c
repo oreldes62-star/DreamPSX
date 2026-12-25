@@ -80,8 +80,9 @@ static bool bcd_valid(uint8_t value, unsigned maximum)
 
 static void command_error(PsxCdrom *cdrom)
 {
-    cdrom->drive_status |= 0x01u;
-    (void)push_response(cdrom, cdrom->drive_status);
+    /* le bit d'erreur accompagne cette reponse ; sur la console il ne reste pas colle a l'etat du lecteur ensuite */
+    if (cdrom->command_latency_cycles == 0u) cdrom->drive_status |= 0x01u;
+    (void)push_response(cdrom, (uint8_t)(cdrom->drive_status | 0x01u));
     command_complete(cdrom, 5u);
 }
 
@@ -168,7 +169,7 @@ static uint16_t xa_pcm_rate_at_offset(const PsxCdrom *cdrom,
 }
 
 /* Returns true when the sector is consumed by XA, including a bounded-queue drop. */
-static bool queue_xa_sector(PsxCdrom *cdrom)
+static bool queue_xa_sector(PsxCdrom *cdrom, const uint8_t *data, size_t size)
 {
     PsxDiscXaAudioFormat format;
     PsxXaAdpcmState next_state[2];
@@ -215,7 +216,7 @@ static bool queue_xa_sector(PsxCdrom *cdrom)
         next_state[1] = cdrom->xa_decoder_state[1];
     }
     if (!psx_xa_adpcm_decode_sector(
-            cdrom->sector_data, cdrom->data_count, &format, next_state,
+            data, size, &format, next_state,
             cdrom->xa_pcm_left + tail, cdrom->xa_pcm_right + tail,
             PSX_CDROM_XA_PCM_STORAGE_FRAMES - tail, &frames)) {
         /* A malformed XA sector is also a stream discontinuity. Consume it
@@ -271,11 +272,19 @@ static bool load_current_sector(PsxCdrom *cdrom)
     offset = (size_t)(absolute_frame - 150u);
     cdrom->xa_subheader_valid = false;
     cdrom->cdda_pcm_index = 0u;
+    cdrom->seek_position_valid = false;
     clear_sector_info(cdrom);
     if (cdrom->disc.mounted) {
         PsxDiscTrackMode track_mode;
-        if (!psx_disc_get_track_mode(&cdrom->disc, offset, &track_mode))
-            return false;
+        if (!psx_disc_get_track_mode(&cdrom->disc, offset, &track_mode)) {
+            if (!cdrom->disc.stripped || cdrom->cdda_play_active) return false;
+            /* fichier retire d'un disque allege : la lecture avance dans le vide au lieu d'echouer sans fin */
+            memset(cdrom->sector_data, 0, PSX_CDROM_SECTOR_SIZE);
+            cdrom->data_count = PSX_CDROM_SECTOR_SIZE;
+            cdrom->seek_frame = absolute_frame;
+            cdrom->seek_position_valid = true;
+            goto sector_loaded;
+        }
         if (cdrom->cdda_play_active &&
             track_mode != PSX_DISC_AUDIO_2352)
             return false;
@@ -302,6 +311,22 @@ static bool load_current_sector(PsxCdrom *cdrom)
             cdrom->drive_status |= 0x22u;
             command_complete(cdrom, 1u);
             return true;
+        }
+        /* Secteur audio XA (son des videos, musiques) : il part au decodeur sans toucher au dernier secteur de donnees recu et
+         * sans interrompre le programme, sinon celui-ci attendrait des donnees qui n'existent pas. */
+        if (cdrom->command_latency_cycles != 0u && track_mode == PSX_DISC_MODE2_2352 && (cdrom->mode & 0x48u) != 0u) {
+            static uint8_t xa[PSX_DISC_SECTOR_FORM2_DATA_SIZE];
+            PsxDiscXaSubheader sub;
+            if (psx_disc_read_sector_form2_ex(&cdrom->disc, offset, xa, &sub) && (sub.submode & 0x44u) == 0x44u) {
+                cdrom->xa_subheader = sub;
+                cdrom->xa_subheader_valid = true;
+                if ((cdrom->mode & 0x08u) != 0u && !psx_cdrom_xa_sector_matches_filter(cdrom)) {
+                    if ((cdrom->mode & 0x40u) == 0u) cdrom->xa_decoder_format_valid = false;
+                    goto xa_done;
+                }
+                if ((cdrom->mode & 0x40u) != 0u) { (void)queue_xa_sector(cdrom, xa, sizeof xa); goto xa_done; }
+                cdrom->xa_subheader_valid = false;
+            }
         }
         if ((cdrom->mode & 0x20u) != 0u && !cdrom->cdda_play_active &&
             (track_mode == PSX_DISC_MODE2_2352 || track_mode == PSX_DISC_MODE1_2352)) {
@@ -340,6 +365,15 @@ static bool load_current_sector(PsxCdrom *cdrom)
         cdrom->data_count = PSX_CDROM_SECTOR_SIZE;
     }
 sector_loaded:
+    if (false) {
+xa_done:
+        cdrom->current_disc_lba = offset;
+        cdrom->current_disc_lba_valid = true;
+        cdrom->sector_info_valid = true;
+        cdrom->drive_status &= (uint8_t)~0x01u;
+        cdrom->drive_status |= 0x22u;
+        return true;
+    }
     cdrom->sector_info_valid = true;
     cdrom->data_index = 0u;
 
@@ -354,7 +388,7 @@ sector_loaded:
             cdrom->xa_decoder_format_valid = false;
             cdrom->data_count = 0u;
         } else if ((cdrom->mode & 0x40u) != 0u) {
-            if (queue_xa_sector(cdrom)) cdrom->data_count = 0u;
+            if (queue_xa_sector(cdrom, cdrom->sector_data, cdrom->data_count)) cdrom->data_count = 0u;
         } else if (filter_enabled) {
             cdrom->data_count = 0u;
         }
@@ -655,6 +689,29 @@ static void execute_command_inner(PsxCdrom *cdrom, uint8_t command)
             uint8_t track_number = 1u;
             uint8_t index_number = 1u;
             uint8_t position[8];
+            if (cdrom->seek_position_valid) {
+                const uint32_t at = cdrom->seek_frame;
+                size_t rel, abs_;
+                uint8_t tn, ix;
+                if (at >= 150u && psx_disc_get_track_position(&cdrom->disc, at - 150u, &tn, &ix, &rel, &abs_)) {
+                    /* la tete se pose un peu avant la cible : au debut exact d'une piste on lit encore son index 0 */
+                    if (ix == 1u && rel == 0u) ix = 0u;
+                    position[0] = tn; position[1] = ix;
+                    (void)encode_msf_bcd(rel, position + 2u);
+                    (void)encode_msf_bcd(abs_, position + 5u);
+                    position[0] = (uint8_t)(((tn / 10u) << 4u) | (tn % 10u));
+                    for (unsigned i = 0u; i < sizeof(position); ++i) (void)push_response(cdrom, position[i]);
+                    command_complete(cdrom, 3u);
+                    break;
+                }
+                position[0] = 1u;
+                position[1] = at < 150u ? 0u : 1u;
+                (void)encode_msf_bcd(at < 150u ? 150u - at : at - 150u, position + 2u);
+                (void)encode_msf_bcd(at, position + 5u);
+                for (unsigned i = 0u; i < sizeof(position); ++i) (void)push_response(cdrom, position[i]);
+                command_complete(cdrom, 3u);
+                break;
+            }
             if (!cdrom->sector_info_valid ||
                 cdrom->response_count > PSX_CDROM_FIFO_CAPACITY - 8u) {
                 command_error(cdrom);
@@ -684,7 +741,7 @@ static void execute_command_inner(PsxCdrom *cdrom, uint8_t command)
                 }
                 relative_frames = absolute_frames - 150u;
             }
-            position[0] = track_number;
+            position[0] = (uint8_t)(((track_number / 10u) << 4u) | (track_number % 10u));      /* BCD */
             position[1] = index_number;
             if (!encode_msf_bcd(relative_frames, position + 2u) ||
                 !encode_msf_bcd(absolute_frames, position + 5u)) {
@@ -728,6 +785,11 @@ static void execute_command_inner(PsxCdrom *cdrom, uint8_t command)
             break;
         }
         if (command == 0x07u || command == 0x1au) cdrom->drive_status |= 0x02u;   /* moteur en marche */
+        if (command == 0x15u || command == 0x16u) {
+            const uint8_t *const l = cdrom->location;
+            cdrom->seek_frame = (((l[0] >> 4u) * 10u + (l[0] & 15u)) * 60u + (l[1] >> 4u) * 10u + (l[1] & 15u)) * 75u + (l[2] >> 4u) * 10u + (l[2] & 15u);
+            cdrom->seek_position_valid = true;
+        }
         (void)push_response(cdrom, cdrom->drive_status);
         command_complete(cdrom, 3u);
         cdrom->pending_command = command;
@@ -780,6 +842,7 @@ void psx_cdrom_reset(PsxCdrom *cdrom)
     cdrom->sector_info_valid = false;
     cdrom->current_disc_lba = 0u;
     cdrom->current_disc_lba_valid = false;
+    cdrom->seek_position_valid = false;
     memset(cdrom->sector_header, 0, sizeof(cdrom->sector_header));
     memset(cdrom->sector_subheader, 0, sizeof(cdrom->sector_subheader));
 }
@@ -870,7 +933,8 @@ bool psx_cdrom_advance_sector(PsxCdrom *cdrom)
             cdrom->drive_status &= (uint8_t)~0x01u;
             command_complete(cdrom, 3u);
         } else {
-            cdrom->drive_status |= 0x01u;
+            if (cdrom->command_latency_cycles == 0u) cdrom->drive_status |= 0x01u;
+            else (void)push_response(cdrom, (uint8_t)(cdrom->drive_status | 0x01u));
             command_complete(cdrom, 5u);
         }
         return false;

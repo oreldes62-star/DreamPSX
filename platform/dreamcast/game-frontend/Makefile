@@ -22,6 +22,7 @@ CORE_SOURCES = \
     ../../../src/media/iso9660.c \
     ../../../src/media/disc_image.c \
     ../../../src/media/xa_adpcm.c \
+    ../../../src/media/mdec.c \
     ../../../src/media/boot_config.c \
     ../../../src/media/psx_exe.c \
     ../../../src/machine/machine.c \

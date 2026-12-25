@@ -1309,7 +1309,7 @@ int main(void)
     assert(psx_gte_read_data(&gte, 21u, &value) && value == 0xab445566u);
     assert(psx_gte_read_data(&gte, 22u, &value) && value == 0xab778899u);
 
-    /* DCPL: light/color transform, RGBC modulation and far-color cue. */
+    /* DCPL: IR colour, RGBC modulation and far-color cue (no light matrix). */
     psx_gte_reset(&gte);
     assert(psx_gte_write_control(&gte, 8u, 0x00001000u));
     assert(psx_gte_write_control(&gte, 10u, 0x00001000u));
@@ -1320,8 +1320,9 @@ int main(void)
     assert(psx_gte_write_control(&gte, 21u, 0x1000u));
     assert(psx_gte_write_control(&gte, 22u, 0x1000u));
     assert(psx_gte_write_control(&gte, 23u, 0x1000u));
-    assert(psx_gte_write_data(&gte, 0u, 0x02000100u));
-    assert(psx_gte_write_data(&gte, 1u, 768u));
+    assert(psx_gte_write_data(&gte, 9u, 256u));
+    assert(psx_gte_write_data(&gte, 10u, 512u));
+    assert(psx_gte_write_data(&gte, 11u, 768u));
     assert(psx_gte_write_data(&gte, 6u, 0xab404040u));
     assert(psx_gte_write_data(&gte, 8u, 0x0800u));
     assert(psx_gte_execute(&gte, 0x4a080029u)); /* DCPL, sf=1 */
@@ -1329,6 +1330,29 @@ int main(void)
     assert(psx_gte_read_data(&gte, 26u, &value) && value == 2112u);
     assert(psx_gte_read_data(&gte, 27u, &value) && value == 2144u);
     assert(psx_gte_read_data(&gte, 22u, &value) && value == 0xab868482u);
+
+    /* NCCS: every colour line uses the light vector, not the colours already computed for the lines before it. */
+    psx_gte_reset(&gte);
+    assert(psx_gte_write_control(&gte, 8u, 0x00001000u));   /* L11 = 1 : light = (normal x, 0, 0) */
+    assert(psx_gte_write_control(&gte, 16u, 0x00000800u));  /* LR1 = 0.5 */
+    assert(psx_gte_write_control(&gte, 17u, 0x10000000u));  /* LG1 = 1 */
+    assert(psx_gte_write_data(&gte, 0u, 0x00001000u));
+    assert(psx_gte_write_data(&gte, 6u, 0x00404040u));
+    assert(psx_gte_execute(&gte, 0x4a08041bu));
+    assert(psx_gte_read_data(&gte, 22u, &value) && value == 0x00004020u);
+
+    /* GPF and GPL also push their result into the colour FIFO. */
+    psx_gte_reset(&gte);
+    assert(psx_gte_write_data(&gte, 6u, 0x12000000u));
+    assert(psx_gte_write_data(&gte, 8u, 0x1000u));
+    assert(psx_gte_write_data(&gte, 9u, 0x0100u));
+    assert(psx_gte_write_data(&gte, 10u, 0x0200u));
+    assert(psx_gte_write_data(&gte, 11u, 0x0300u));
+    assert(psx_gte_execute(&gte, 0x4a08003du));
+    assert(psx_gte_read_data(&gte, 22u, &value) && value == 0x12302010u);
+    assert(psx_gte_execute(&gte, 0x4a08003eu));
+    assert(psx_gte_read_data(&gte, 22u, &value) && value == 0x12604020u);
+    assert(psx_gte_read_data(&gte, 21u, &value) && value == 0x12302010u);
 
     /* CC: color matrix followed by RGBC modulation. */
     psx_gte_reset(&gte);

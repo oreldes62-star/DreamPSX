@@ -21,6 +21,7 @@ int main(void)
         iso[i] = (uint8_t)((i * 37u + (i / PSX_CDROM_SECTOR_SIZE) * 91u) & 0xffu);
 
     assert(psx_dma_init(&dma));
+    dma.dicr = 1u << 19u;               /* completion flags are only latched for enabled channels */
     assert(psx_cdrom_init(&cdrom));
     assert(psx_memory_init(&memory, ram, sizeof(ram), bios, sizeof(bios)));
     assert(psx_cdrom_mount_iso(&cdrom, iso, sizeof(iso)));

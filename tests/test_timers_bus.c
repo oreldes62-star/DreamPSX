@@ -35,9 +35,11 @@ int main(void)
     assert(psx_bus_read16(&machine.bus, PSX_TIMER_BASE_ADDR + 4u, &half));
     assert(half == 0u);
 
-    /* Unmapped and misaligned timer register accesses remain bus faults. */
-    assert(!psx_bus_read16(&machine.bus, PSX_TIMER_BASE_ADDR + 2u, &half));
-    assert(!psx_bus_write32(&machine.bus, PSX_TIMER_BASE_ADDR + 12u, 0u));
+    /* Holes in the I/O area read as zero and ignore writes. */
+    half = 1u;
+    assert(psx_bus_read16(&machine.bus, PSX_TIMER_BASE_ADDR + 2u, &half));
+    assert(half == 0u);
+    assert(psx_bus_write32(&machine.bus, PSX_TIMER_BASE_ADDR + 12u, 0u));
 
     free(vram);
     free(bios);

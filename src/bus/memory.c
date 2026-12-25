@@ -115,7 +115,7 @@ bool psx_memory_write8(PsxMemory *memory, uint32_t address, uint8_t value)
     if (ptr) *ptr = value; /* Writes to the ROM window are ignored. */
     if (memory->code_map && ptr) {
         const size_t off = (size_t)(ptr - memory->ram);
-        if (off < PSX_RAM_SIZE && memory->code_map[off >> PSX_CODE_MAP_SHIFT]) memory->code_dirty = 1u;
+        if (off < PSX_RAM_SIZE && psx_memory_is_code(memory, off)) memory->code_dirty = 1u;
     }
     return true;
 }
@@ -146,7 +146,7 @@ bool psx_memory_write32(PsxMemory *memory, uint32_t address, uint32_t value)
     uint8_t *const fast = ram_word(memory, address);
     if (fast) {
         memcpy(__builtin_assume_aligned(fast, 4), &value, 4u);
-        if (memory->code_map && memory->code_map[(size_t)(fast - memory->ram) >> PSX_CODE_MAP_SHIFT]) memory->code_dirty = 1u;
+        if (memory->code_map && psx_memory_is_code(memory, (size_t)(fast - memory->ram))) memory->code_dirty = 1u;
         return true;
     }
     if ((address & 3u) || !span_is_mapped(memory, address, 4u))

@@ -145,6 +145,7 @@ bool psx_machine_init(PsxMachine *machine,
     psx_bus_attach_cdrom(&machine->bus, &machine->cdrom);
     psx_bus_attach_sio(&machine->bus, &machine->sio);
     machine->bus.spu = &machine->spu;
+    machine->bus.mdec = &machine->mdec;
     return true;
 }
 
@@ -169,6 +170,7 @@ void psx_machine_reset(PsxMachine *machine)
     psx_cdrom_reset(&machine->cdrom);
     psx_spu_reset(&machine->spu);
     psx_sio0_reset(&machine->sio);
+    psx_mdec_reset(&machine->mdec);
     psx_audio_buffer_reset(&machine->audio_output);
     machine->timer2_div8_phase = 0u;
     machine->gpu_dot_divider_phase = 0u;

@@ -21,7 +21,7 @@ typedef struct {
     bool initialized;
     /* Compilateur dynamique : une case par bloc de 256 octets de RAM contenant du code traduit. Une ecriture (CPU ou DMA)
      * dans une case marquee positionne code_dirty : le cache de blocs est alors vide par le compilateur. */
-    uint8_t *code_map;         /* NULL si inactif, sinon un octet par case de (1 << PSX_CODE_MAP_SHIFT) octets de RAM. */
+    uint8_t *code_map;         /* NULL si inactif, sinon un octet par case de (1 << PSX_CODE_MAP_SHIFT) octets de RAM ; bit n : le mot n contient du code. */
     volatile uint32_t code_dirty;
 } PsxMemory;
 
@@ -40,5 +40,12 @@ bool psx_memory_write16(PsxMemory *memory, uint32_t address, uint16_t value);
 bool psx_memory_write32(PsxMemory *memory, uint32_t address, uint32_t value);
 /* True only when an aligned 32-bit write is mapped to writable memory. */
 bool psx_memory_can_write32(const PsxMemory *memory, uint32_t address);
+
+/* Une ecriture a `offset` dans la RAM touche-t-elle un mot de code traduit ? Au mot pres : des jeux (Crash Bandicoot 2) rangent des variables
+ * entre deux fonctions, et jeter tout le code traduit a chaque fois couterait enormement. */
+static inline bool psx_memory_is_code(const PsxMemory *memory, size_t offset)
+{
+    return (memory->code_map[offset >> PSX_CODE_MAP_SHIFT] >> ((offset >> 2u) & 3u) & 1u) != 0u;
+}
 
 #endif

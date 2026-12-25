@@ -2,7 +2,8 @@
  * Sortie video PowerVR : les triangles captures par le GPU PS1 (src/gpu/gpu_hw.c) sont dessines par le PowerVR.
  * - Ordre de dessin : Z croissant avec l'indice du triangle (z = 0.001 + i*1e-5, comparaison GREATER).
  * - Triangles opaques -> liste OP ; textures avec texels transparents -> liste PT ; semi-transparents -> liste TR.
- * - Textures PS1 decodees depuis la VRAM logicielle en 256x256 ARGB1555, gardees dans un cache (versions suivies).
+ * - Textures PS1 decodees depuis la VRAM logicielle en ARGB1555 : seulement la partie utilisee de chaque page (16x8 a 256x256),
+ *   gardee dans un cache (versions suivies, les plus anciennes sont remplacees).
  * - Si aucune liste n'est disponible : l'image de la VRAM logicielle est affichee comme texture plein ecran.
  */
 #include <kos.h>
@@ -12,7 +13,8 @@
 #include "hw_pvr.h"
 #include "dreampsx/gpu_hw.h"
 
-#define TEX_SLOTS 16u
+#define TEX_SLOTS 768u
+#define TEX_HASH  1024u
 #define FB_TEX_W 1024u
 #define FB_TEX_H 512u
 
@@ -21,13 +23,16 @@ typedef struct {
     PsxHwTexKey key;
     uint32_t version;
     uint32_t frame;      /* derniere image ou ce slot a servi */
-    bool alpha;
+    bool alpha, semi;    /* texels transparents ; texels semi-transparents */
+    uint16_t u0, v0, w, h;
+    float ku, kv;        /* 1/w, 1/h */
+    int16_t next;        /* chaine de hachage */
     pvr_ptr_t mem;
 } TexSlot;
 
 static PsxGpuHw g_hw;
 static TexSlot g_slot[TEX_SLOTS];
-static unsigned g_nslots;
+static int16_t g_hash[TEX_HASH];           /* numero de slot + 1 */
 static uint32_t g_frame;
 static uint16_t g_decode[256u * 256u] __attribute__((aligned(32)));
 static uint16_t g_fb_stage[FB_TEX_W * FB_TEX_H] __attribute__((aligned(32)));
@@ -62,43 +67,95 @@ bool hwpvr_init(PsxMachine *m)
     g_txt_tex = pvr_mem_malloc(512u * 128u * 2u);
     if (!g_fb_tex || !g_txt_tex) return false;
     memset(g_slot, 0, sizeof g_slot);
-    for (g_nslots = 0; g_nslots < TEX_SLOTS; ++g_nslots) {
-        g_slot[g_nslots].mem = pvr_mem_malloc(256u * 256u * 2u);
-        if (!g_slot[g_nslots].mem) break;
-    }
-    if (g_nslots < 4u) return false;
+    memset(g_hash, 0, sizeof g_hash);
     psx_gpu_hw_init(&g_hw);
     m->gpu.hw = &g_hw;
     return true;
 }
 
-/* Renvoie le slot de texture (charge/recharge si besoin), ou NULL si aucun slot libre pour cette image. */
-static TexSlot *get_tex(PsxMachine *m, const PsxHwTexKey *key)
+static unsigned key_hash(const PsxHwTexKey *k)
 {
-    const uint32_t ver = psx_gpu_hw_tex_version(&m->gpu, key);
-    TexSlot *free_s = NULL, *lru = NULL;
-    for (unsigned i = 0; i < g_nslots; ++i) {
-        TexSlot *s = &g_slot[i];
-        if (s->used && key_eq(&s->key, key)) {
-            if (s->version != ver) {
-                psx_gpu_hw_decode_texture(&m->gpu, key, g_decode, &s->alpha);
-                pvr_txr_load(g_decode, s->mem, 256u * 256u * 2u);
-                s->version = ver;
-            }
+    return (k->clut * 0x9e5u + (k->page_x >> 6u) * 0x35u + (k->page_y >> 8u) * 0x211u + k->depth * 0x10fu + k->win_off_x * 7u + k->win_off_y * 0x4du) & (TEX_HASH - 1u);
+}
+
+static void slot_free(TexSlot *s)
+{
+    const int16_t n = (int16_t)(s - g_slot + 1);
+    int16_t *p = &g_hash[key_hash(&s->key)];
+    while (*p != 0 && *p != n) p = &g_slot[*p - 1].next;
+    if (*p == n) *p = s->next;
+    if (s->mem) pvr_mem_free(s->mem);
+    s->mem = NULL; s->used = false;
+}
+
+/* Memoire video pour une texture : libere les plus anciennes si besoin (jamais celles de l'image en cours). */
+static pvr_ptr_t tex_alloc(size_t size)
+{
+    for (;;) {
+        pvr_ptr_t mem = pvr_mem_malloc(size);
+        TexSlot *old = NULL;
+        if (mem) return mem;
+        for (unsigned i = 0; i < TEX_SLOTS; ++i) {
+            TexSlot *s = &g_slot[i];
+            if (s->used && s->frame + 1u < g_frame && (!old || s->frame < old->frame)) old = s;
+        }
+        if (!old) return NULL;
+        slot_free(old);
+    }
+}
+
+static void slot_load(PsxMachine *m, TexSlot *s)
+{
+    psx_gpu_hw_decode_texture(&m->gpu, &s->key, s->u0, s->v0, s->w, s->h, g_decode, &s->alpha, &s->semi);
+    pvr_txr_load(g_decode, s->mem, (size_t)s->w * s->h * 2u);
+}
+
+/* Renvoie le slot de texture (charge/recharge si besoin), ou NULL si la memoire video est pleine pour cette image. */
+static TexSlot *get_tex(PsxMachine *m, const PsxHwTexKey *key, const PsxHwTexBox *box)
+{
+    const unsigned h0 = key_hash(key);
+    unsigned u0 = box->u0 & ~15u, v0 = box->v0 & ~7u, w = 16u, h = 8u;
+    uint32_t ver;
+    TexSlot *s = NULL, *lru = NULL;
+    for (int16_t i = g_hash[h0]; i != 0; i = g_slot[i - 1].next) {
+        s = &g_slot[i - 1];
+        if (!key_eq(&s->key, key)) continue;
+        if (box->u0 >= s->u0 && box->v0 >= s->v0 && box->u1 <= s->u0 + s->w && box->v1 <= s->v0 + s->h) {
+            ver = psx_gpu_hw_tex_version(&m->gpu, key, s->u0, s->v0, s->w, s->h);
+            if (ver != s->version) { slot_load(m, s); s->version = ver; }
             s->frame = g_frame;
             return s;
         }
-        if (!s->used) { if (!free_s) free_s = s; }
-        else if (s->frame != g_frame && (!lru || s->frame < lru->frame)) lru = s;
+        /* la partie utile a grandi : la prochaine version couvre l'ancienne et la nouvelle */
+        {
+            const unsigned eu = s->u0 + s->w, ev = s->v0 + s->h;
+            if (s->u0 < u0) u0 = s->u0;
+            if (s->v0 < v0) v0 = s->v0;
+            while (w < box->u1 - u0 || w < eu - u0) w *= 2u;
+            while (h < box->v1 - v0 || h < ev - v0) h *= 2u;
+        }
+        slot_free(s);
+        break;
     }
-    {
-        TexSlot *s = free_s ? free_s : lru;
-        if (!s) return NULL;
-        s->used = true; s->key = *key; s->version = ver; s->frame = g_frame;
-        psx_gpu_hw_decode_texture(&m->gpu, key, g_decode, &s->alpha);
-        pvr_txr_load(g_decode, s->mem, 256u * 256u * 2u);
-        return s;
+    while (w < box->u1 - u0) w *= 2u;
+    while (h < box->v1 - v0) h *= 2u;
+    if (w >= 256u) { w = 256u; u0 = 0u; } else if (u0 + w > 256u) u0 = 256u - w;
+    if (h >= 256u) { h = 256u; v0 = 0u; } else if (v0 + h > 256u) v0 = 256u - h;
+    s = NULL;
+    for (unsigned i = 0; i < TEX_SLOTS && !s; ++i) {
+        if (!g_slot[i].used) s = &g_slot[i];
+        else if (g_slot[i].frame != g_frame && (!lru || g_slot[i].frame < lru->frame)) lru = &g_slot[i];
     }
+    if (!s) { if (!lru) return NULL; slot_free(lru); s = lru; }
+    s->mem = tex_alloc((size_t)w * h * 2u);
+    if (!s->mem) return NULL;
+    s->used = true; s->key = *key; s->frame = g_frame;
+    s->u0 = (uint16_t)u0; s->v0 = (uint16_t)v0; s->w = (uint16_t)w; s->h = (uint16_t)h;
+    s->ku = 1.0f / (float)w; s->kv = 1.0f / (float)h;
+    s->version = psx_gpu_hw_tex_version(&m->gpu, key, u0, v0, w, h);
+    s->next = g_hash[h0]; g_hash[h0] = (int16_t)(s - g_slot + 1);
+    slot_load(m, s);
+    return s;
 }
 
 static inline uint32_t pack_argb(unsigned a, unsigned r, unsigned g, unsigned b)
@@ -118,7 +175,7 @@ static void draw_pass(PsxMachine *m, const PsxHwList *l, TexSlot *const *slot_of
     int last_tex = -2, last_blend = -2;
     (void)m;
     pvr_list_begin(list_id);
-    if (pass == 0u && !l) {
+    if (pass == 0u && (!l || l->vram_bg)) {
         draw_quad(list_id, g_fb_tex, PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED, (int)g_fb_w, (int)g_fb_h, 0.0f, 0.0f, 640.0f, 480.0f,
                   (float)g_fb_uw / (float)g_fb_w, (float)g_fb_uh / (float)g_fb_h, 0.0005f, false);
     }
@@ -126,16 +183,17 @@ static void draw_pass(PsxMachine *m, const PsxHwList *l, TexSlot *const *slot_of
         const PsxHwTri *t = &l->tri[i];
         TexSlot *s = t->tex ? slot_of[t->tex - 1u] : NULL;
         const bool textured = s != NULL;
+        const unsigned blend = textured && !s->semi ? 0u : t->blend;
         unsigned want;
-        if (t->blend) want = 2u;
+        if (blend) want = 2u;
         else if (textured && s->alpha) want = 1u;
         else want = 0u;
         if (want != pass) continue;
-        if ((int)t->tex != last_tex || (int)t->blend != last_blend) {
+        if ((int)t->tex != last_tex || (int)blend != last_blend) {
             pvr_poly_cxt_t cxt;
             pvr_poly_hdr_t hdr;
             if (textured)
-                pvr_poly_cxt_txr(&cxt, list_id, PVR_TXRFMT_ARGB1555 | PVR_TXRFMT_NONTWIDDLED, 256, 256, s->mem, PVR_FILTER_NONE);
+                pvr_poly_cxt_txr(&cxt, list_id, PVR_TXRFMT_ARGB1555 | PVR_TXRFMT_NONTWIDDLED, s->w, s->h, s->mem, PVR_FILTER_NONE);
             else
                 pvr_poly_cxt_col(&cxt, list_id);
             cxt.gen.culling = PVR_CULLING_NONE;
@@ -144,7 +202,7 @@ static void draw_pass(PsxMachine *m, const PsxHwList *l, TexSlot *const *slot_of
             if (textured) { cxt.txr.env = PVR_TXRENV_MODULATEALPHA; cxt.txr.alpha = PVR_TXRALPHA_ENABLE; }
             if (pass == 2u) {
                 cxt.gen.alpha = PVR_ALPHA_ENABLE;
-                switch (t->blend) {
+                switch (blend) {
                 case 1: cxt.blend.src = PVR_BLEND_SRCALPHA; cxt.blend.dst = PVR_BLEND_INVSRCALPHA; break;
                 case 2: cxt.blend.src = PVR_BLEND_ONE; cxt.blend.dst = PVR_BLEND_ONE; break;
                 case 3: cxt.blend.src = PVR_BLEND_ZERO; cxt.blend.dst = PVR_BLEND_INVDESTCOLOR; break;
@@ -153,11 +211,13 @@ static void draw_pass(PsxMachine *m, const PsxHwList *l, TexSlot *const *slot_of
             }
             pvr_poly_compile(&hdr, &cxt);
             pvr_prim(&hdr, sizeof hdr);
-            last_tex = t->tex; last_blend = t->blend;
+            last_tex = t->tex; last_blend = (int)blend;
         }
         {
             const float z = 0.001f + (float)i * 1e-5f;
-            const unsigned alpha = t->blend == 1 ? 0x80u : (t->blend == 4 ? 0x40u : 0xffu);
+            const unsigned alpha = blend == 1u ? 0x80u : (blend == 4u ? 0x40u : 0xffu);
+            const float u0 = textured ? (float)s->u0 : 0.0f, v0 = textured ? (float)s->v0 : 0.0f;
+            const float ku = textured ? s->ku : 0.0f, kv = textured ? s->kv : 0.0f;
             for (int k = 0; k < 3; ++k) {                 /* ecrit directement dans la file d'attente du SH4 */
                 const PsxHwVertex *const p = &t->v[k];
                 pvr_vertex_t *const v = pvr_dr_target();
@@ -167,8 +227,8 @@ static void draw_pass(PsxMachine *m, const PsxHwList *l, TexSlot *const *slot_of
                 v->x = (p->x - ox) * sx;
                 v->y = (p->y - oy) * sy;
                 v->z = z;
-                v->u = p->u * (1.0f / 256.0f);
-                v->v = p->v * (1.0f / 256.0f);
+                v->u = (p->u - u0) * ku;
+                v->v = (p->v - v0) * kv;
                 v->argb = pack_argb(alpha, r, g, b);
                 v->oargb = 0u;
                 pvr_dr_commit(v);
@@ -231,7 +291,7 @@ bool hwpvr_present(PsxMachine *m, const char *l0, const char *l1, const char *l2
     PsxGpuDisplayModeInfo mi;
     unsigned w = 320u, h = 240u;
     const PsxHwList *l;
-    TexSlot *slot_of[PSX_HW_MAX_TEX];
+    static TexSlot *slot_of[PSX_HW_MAX_TEX];
     static unsigned beat = 640u;
     if (psx_gpu_get_display_mode_info(&m->gpu, &mi) && mi.width && mi.height) { w = mi.width; h = mi.height; }
     if (w > 640u) w = 640u;
@@ -242,8 +302,9 @@ bool hwpvr_present(PsxMachine *m, const char *l0, const char *l1, const char *l2
 
     pvr_wait_ready();
     if (l) {
-        for (unsigned i = 0; i < l->ntex; ++i) slot_of[i] = get_tex(m, &l->tex[i]);
-    } else {
+        for (unsigned i = 0; i < l->ntex; ++i) slot_of[i] = get_tex(m, &l->tex[i], &l->box[i]);
+    }
+    if (!l || l->vram_bg) {
         g_fb_w = w <= 512u ? 512u : 1024u;
         g_fb_h = h <= 256u ? 256u : 512u;
         g_fb_uw = w; g_fb_uh = h;

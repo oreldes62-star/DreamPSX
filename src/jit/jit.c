@@ -436,6 +436,12 @@ static uint32_t h_store(uint32_t ea, uint32_t ins, uint32_t v)
     return 1u;
 }
 
+/* Ecriture a cote de code traduit ou dessus. Dessus : le chainage s'arrete a la fin de ce bloc et le code sera refait. */
+static void h_code_hit(uint32_t offset)
+{
+    if (psx_memory_is_code(&J.m->memory, offset)) { J.ctx.dirty = 1u; J.ctx.lim = 0u; }
+}
+
 static uint32_t extra_cycles(uint32_t ins)                /* memes couts que l'interpreteur rapide */
 {
     const uint32_t op = ins >> 26, fn = ins & 63u;
@@ -592,7 +598,7 @@ static void em_plain(uint32_t ins, uint32_t pc, Kind k, uint32_t n, uint32_t *cy
         if (rt) { np_.valid = true; np_.reg = (uint8_t)rt; np_.slot = *next_slot; *next_slot ^= 1u; em(OP_STL(11, 1, C_SLOT + np_.slot)); }
         if (pend->valid && pend->reg != 0u) { em(OP_LDL(1, 11, C_SLOT + pend->slot)); stg(pend->reg, 1); }
         *pend = np_;
-        *cyc += 2u;
+        *cyc += 1u + PSX_LOAD_CYCLES;
         return;
     }
     if (k == K_GTE) {
@@ -619,16 +625,16 @@ static void em_plain(uint32_t ins, uint32_t pc, Kind k, uint32_t n, uint32_t *cy
         const unsigned st_ = em_address(ins, pc, align, n, *cyc, pend, 2u);
         em((op == 0x2bu || op == 0x3au) ? OP_STL_R0(10, 1) : op == 0x29u ? OP_STW_R0(10, 1) : OP_STB_R0(10, 1));
         /* cette case de 16 octets contient-il du code traduit ? */
+        em(OP_MOV(1, 0));
         em(OP_LDL(2, 11, C_CMAP));
         _Static_assert(PSX_CODE_MAP_SHIFT == 4u, "decalage emis ci-dessous");
         em(OP_SHLR2(0)); em(OP_SHLR2(0));
         em(OP_LDB_R0(3, 2));
         em(OP_TST(3, 3));
-        em(OP_BT(3));
-        em(OP_MOVI(3, 1));
-        em(OP_STL(11, 3, C_DIRTY));
-        em(OP_MOVI(3, 0));
-        em(OP_STL(11, 3, C_LIM));          /* code modifie : le chainage s'arrete a la fin de ce bloc */
+        const size_t none_ = E.n;
+        em(OP_BT(0));
+        em(OP_MOV(4, 1)); em_call((const void *)h_code_hit);          /* ce mot precis ? */
+        if (none_ < E.cap) E.buf[none_] = (uint16_t)OP_BT(E.n - none_ - 2u);
         em_resume(st_);
     } else {
         em_alu(ins, pc, n, *cyc, pend);
@@ -857,7 +863,7 @@ static bool compile_len(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_
     /* marquer les cases de RAM contenant ce code */
     for (uint32_t a = pc0; a < pc; a += 4u) {
         const uint32_t phys = a & 0x1fffffffu;
-        if (phys < PSX_RAM_MIRROR_END) J.map[(phys & (PSX_RAM_SIZE - 1u)) >> PSX_CODE_MAP_SHIFT] = 1u;
+        if (phys < PSX_RAM_MIRROR_END) J.map[(phys & (PSX_RAM_SIZE - 1u)) >> PSX_CODE_MAP_SHIFT] |= (uint8_t)(1u << ((phys >> 2u) & 3u));
     }
     return true;
 }
@@ -953,6 +959,7 @@ static bool jit_is_clean(const PsxMachine *m)
 /* au lieu d'executer des millions d'instructions. Chaque boucle est reconnue par ses mots d'instruction exacts.              */
 
 #define HLE_CHUNK 8192u
+#define HLE_VSYNC_CYCLES (13u + 3u * PSX_LOAD_CYCLES)    /* un tour de VSync() : 3 lectures */
 
 enum { HLE_NONE = 0, HLE_DELAY = 1, HLE_POLL = 2, HLE_VSYNC = 3 };
 
@@ -998,7 +1005,7 @@ static bool hle_run(PsxMachine *m, uint32_t pc, uint32_t budget, uint32_t *cyc, 
         *sp0 = t8; *sp4 = iv;
         g[24] = t8; g[15] = t8; g[25] = iv - 1u; g[8] = iv; g[9] = iv; g[1] = 0u;
         c->pc = 0x80054194u; c->next_pc = 0x80054198u;
-        *cyc = (uint32_t)k * 18u; *ins = (uint32_t)k * 13u;
+        *cyc = (uint32_t)k * (15u + 3u * PSX_LOAD_CYCLES); *ins = (uint32_t)k * 13u;
         return true;
     }
     uint32_t var_, off_;
@@ -1007,11 +1014,11 @@ static bool hle_run(PsxMachine *m, uint32_t pc, uint32_t budget, uint32_t *cyc, 
         if (!cp || !vp || g[3] != 0xffffffffu || c->load_delay_pending) return false;
         const int32_t cv = (int32_t)*cp;
         if (!((int32_t)*vp < (int32_t)g[4]) || cv < 2) return false;
-        uint32_t n = budget / 16u;
+        uint32_t n = budget / HLE_VSYNC_CYCLES;
         if (n > (uint32_t)cv - 1u) n = (uint32_t)cv - 1u;
         if (n < 1u) return false;
         *cp = (uint32_t)cv - n; g[2] = 1u;
-        *cyc = n * 16u; *ins = n * 14u;
+        *cyc = n * HLE_VSYNC_CYCLES; *ins = n * 14u;
         return true;
     }
     if (pc == 0x80059d54u) {
@@ -1020,10 +1027,10 @@ static bool hle_run(PsxMachine *m, uint32_t pc, uint32_t budget, uint32_t *cyc, 
         if (!w) return false;
         const uint32_t mem = *w;
         if (((g[3] ^ mem) & g[2]) != 0u) return false;        /* la condition est deja remplie : la boucle sort normalement */
-        const uint32_t n = budget / 8u;
+        const uint32_t n = budget / (7u + PSX_LOAD_CYCLES);
         if (n < 2u) return false;
         g[12] = mem; g[13] = g[3] ^ mem; g[14] = 0u;
-        *cyc = n * 8u; *ins = n * 6u;
+        *cyc = n * (7u + PSX_LOAD_CYCLES); *ins = n * 6u;
         return true;                                           /* pc inchange : on reste en attente */
     }
     if (pc == 0x80059dc8u) {
@@ -1032,12 +1039,12 @@ static bool hle_run(PsxMachine *m, uint32_t pc, uint32_t budget, uint32_t *cyc, 
         if (!cp || !vp) return false;
         const uint32_t cv = *cp, V = *vp;
         if (!((int32_t)V < (int32_t)g[5]) || cv < 2u) return false;
-        uint32_t n = budget / 16u;
+        uint32_t n = budget / HLE_VSYNC_CYCLES;
         if (n > cv - 1u) n = cv - 1u;
         if (n < 1u) return false;
         *cp = cv - n;
         g[2] = cv - n + 1u; g[24] = cv - n + 1u; g[25] = cv - n; g[8] = V; g[1] = 1u;
-        *cyc = n * 16u; *ins = n * 12u;
+        *cyc = n * HLE_VSYNC_CYCLES; *ins = n * 12u;
         return true;
     }
     return false;
