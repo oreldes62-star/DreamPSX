@@ -378,7 +378,7 @@ static bool machine_advance_lite(PsxMachine *machine, uint32_t cycles)
                 step = dma->spu_request_delay_cycles_remaining;
         }
         /* compteurs : 0 = systeme ou point video, 1 = systeme ou HBlank (en fin de ligne), 2 = systeme ou systeme/8 */
-        if (((t[0].mode >> PSX_TIMER_MODE_CLOCK_SHIFT) & 3u) != 1u) {
+        if (((t[0].mode >> PSX_TIMER_MODE_CLOCK_SHIFT) & 1u) == 0u) {
             if (!timer_ticks(machine, 0u, PSX_TIMER_CLOCK_SYSTEM, step)) return false;
         } else {
             static const uint8_t divisors[5] = { 10u, 8u, 5u, 4u, 7u };
@@ -388,9 +388,9 @@ static bool machine_advance_lite(PsxMachine *machine, uint32_t cycles)
             machine->gpu_clock_phase = phase;
             if (ticks != 0u && !timer_ticks(machine, 0u, PSX_TIMER_CLOCK_DOT, ticks)) return false;
         }
-        if (((t[1].mode >> PSX_TIMER_MODE_CLOCK_SHIFT) & 3u) != 1u &&
+        if (((t[1].mode >> PSX_TIMER_MODE_CLOCK_SHIFT) & 1u) == 0u &&
             !timer_ticks(machine, 1u, PSX_TIMER_CLOCK_SYSTEM, step)) return false;
-        if (((t[2].mode >> PSX_TIMER_MODE_CLOCK_SHIFT) & 3u) != 1u) {
+        if (((t[2].mode >> PSX_TIMER_MODE_CLOCK_SHIFT) & 2u) == 0u) {
             if (!timer_ticks(machine, 2u, PSX_TIMER_CLOCK_SYSTEM, step)) return false;
         } else {
             const uint32_t acc = machine->timer2_div8_phase + step;

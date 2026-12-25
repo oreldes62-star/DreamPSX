@@ -48,3 +48,22 @@ moins que la realite (une image affichee = 4 pas de 10 ms) ; il utilise maintena
 
 Banc sans Dreamcast : `tools/jit_boot.sh bios.bin GAME.CUE GAME.BIN 8 2` (qemu-sh4 ; DEFS=-DJIT_MMIO_HIST ou -DJIT_DEBUG_HIST pour le detail).
 Capture des triangles : `hw_dump bios.bin 9 1 image.ppm GAME.CUE GAME.BIN`.
+
+## Premiers jeux du commerce (BIOS SCPH-1001, Flycast à 200 MHz)
+
+| Jeu | Situation | Vitesse |
+|---|---|---|
+| Tomb Raider (version allégée) | Lara immobile dans les Grottes | 63 à 72 % |
+| Crash Bandicoot 2 | logos | 25 à 84 % |
+| Crash Bandicoot 2 | écran titre | 29 % |
+| Tekken 3 (version allégée) | présentation des combattants | 29 à 47 % |
+| Snake | en jeu | 99 % |
+
+Ce qui a le plus compté pour Crash Bandicoot 2 :
+
+- code traduit surveillé au mot près : le jeu range une variable entre deux fonctions, et tout le code était retraduit 8 000 fois par seconde ;
+- tampon de code de 3 Mio : le jeu utilise environ 4 500 blocs par seconde, ils ne tenaient pas dans 1 Mio ;
+- timer 2 : le diviseur par 8 (sources 2 et 3) était ignoré, d'où huit fois trop d'interruptions ;
+- sauts par registre (retours de fonction) enchaînés dans le code généré ; LWL/LWR/SWL/SWR traduits.
+
+Profil restant (écran titre de Crash 2) : code généré 28 %, répartiteur 16 %, accès à la mémoire rapide et aux registres 11 %, GTE 14 %.

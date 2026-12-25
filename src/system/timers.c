@@ -102,12 +102,13 @@ bool psx_timers_set_sync_signal(PsxTimers *timers, unsigned index,
     return true;
 }
 
-static bool timer_sync_allows_ticks(const PsxTimer *timer)
+static bool timer_sync_allows_ticks(const PsxTimer *timer, unsigned index)
 {
     if ((timer->mode & PSX_TIMER_MODE_SYNC_ENABLE) == 0u)
         return true;
     const unsigned sync_mode =
         (timer->mode >> PSX_TIMER_MODE_SYNC_SHIFT) & 3u;
+    if (index == 2u) return sync_mode == 1u || sync_mode == 2u;       /* timer 2 : arrete (0, 3) ou libre (1, 2) */
     switch (sync_mode) {
     case 0u: return !timer->sync_signal_active;
     case 1u: return true;
@@ -139,11 +140,12 @@ bool psx_timers_advance(PsxTimers *timers, unsigned index,
 static PsxTimerClock selected_clock(unsigned index, uint16_t mode)
 {
     const unsigned source = (mode >> PSX_TIMER_MODE_CLOCK_SHIFT) & 3u;
+    /* Timers 0 et 1 : le bit 8 choisit l'horloge externe. Timer 2 : c'est le bit 9 (sources 2 et 3) qui divise par 8. */
     if (index == 0u)
-        return source == 1u ? PSX_TIMER_CLOCK_DOT : PSX_TIMER_CLOCK_SYSTEM;
+        return (source & 1u) != 0u ? PSX_TIMER_CLOCK_DOT : PSX_TIMER_CLOCK_SYSTEM;
     if (index == 1u)
-        return source == 1u ? PSX_TIMER_CLOCK_HBLANK : PSX_TIMER_CLOCK_SYSTEM;
-    return source == 1u ? PSX_TIMER_CLOCK_SYSTEM_DIV8 : PSX_TIMER_CLOCK_SYSTEM;
+        return (source & 1u) != 0u ? PSX_TIMER_CLOCK_HBLANK : PSX_TIMER_CLOCK_SYSTEM;
+    return (source & 2u) != 0u ? PSX_TIMER_CLOCK_SYSTEM_DIV8 : PSX_TIMER_CLOCK_SYSTEM;
 }
 
 bool psx_timers_advance_clock(PsxTimers *timers, unsigned index,
@@ -156,7 +158,7 @@ bool psx_timers_advance_clock(PsxTimers *timers, unsigned index,
     if (irq_sources) *irq_sources = 0u;
     PsxTimer *timer = &timers->timer[index];
     if (selected_clock(index, timer->mode) != clock ||
-        !timer_sync_allows_ticks(timer))
+        !timer_sync_allows_ticks(timer, index))
         return true;
 
     while (ticks != 0u) {

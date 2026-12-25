@@ -45,7 +45,7 @@ int main(void)
         PSX_TIMER_BASE_ADDR + 2u * PSX_TIMER_STRIDE + 8u, 1u));
     assert(psx_bus_write16(&machine.bus,
         PSX_TIMER_BASE_ADDR + 2u * PSX_TIMER_STRIDE + 4u,
-        (uint16_t)((1u << PSX_TIMER_MODE_CLOCK_SHIFT) |
+        (uint16_t)((2u << PSX_TIMER_MODE_CLOCK_SHIFT) |
                    PSX_TIMER_MODE_IRQ_TARGET)));
     assert(psx_machine_advance_system_cycles(&machine, 3u));
     assert(machine.timers.timer[2].counter == 0u);
