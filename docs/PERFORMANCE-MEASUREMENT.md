@@ -114,3 +114,23 @@ Mesures dans Flycast (SH-4 a 200 MHz, profil par echantillonnage) :
 - RTPS/RTPT par le FPU (FTRV), profondeur exacte ; ecart d'une unite sur environ 1 % des coordonnees (`tools/gte_fpu_check.sh`).
 - MFC0/MTC0/RFE sans le coeur precis ; effacements d'ecran deja en place non refaits.
 - Corrige : une commande GTE sur laquelle tombe une interruption s'execute quand meme (polygones absents pendant une image).
+
+## Compilateur dynamique, deuxieme generation (26 decembre)
+
+Mesure (qemu, bloc par bloc : `-DJIT_DEBUG_COST` avec `tools/jit_boot.c`) : 7,1 instructions SH4 par instruction PS1 avant, environ 3,6 apres.
+
+- Les blocs traversent les sauts connus et les branches vers l'avant (sortie de cote) : 16 instructions en moyenne au lieu de 6.
+- Cache de cinq registres a ecriture differee : un resultat ecrase avant la sortie n'est jamais range en memoire.
+- Un seul controle d'adresse pour tous les acces proches faits par un meme registre ; l'acces lui-meme tient ensuite en une ou deux instructions.
+- Un seul controle « y a-t-il du code traduit ici ? » pour un groupe d'ecritures.
+- Code PS1 reecrit : seuls les blocs touches sont refaits, au lieu de vider tout le tampon.
+
+| Scene (Flycast, 200 MHz) | avant | apres |
+|---|---|---|
+| Tekken 3, vrai combat | 50-55 % | 65-72 % |
+| Crash Bandicoot 2, ecran titre | 56 % | 58-61 % |
+| Crash Bandicoot 2, niveau de demonstration | 59-73 % | 58-73 % affiches, scene parcourue environ 10 % plus vite |
+| Tomb Raider, en jeu | 100 % | 95-100 % |
+| Snake, en jeu | 97-100 % | 99-100 % |
+
+Verification : `tools/test_jit_qemu.sh` compare le JIT au coeur precis sur des programmes aleatoires, maintenant aussi en mode allege (celui des jeux).

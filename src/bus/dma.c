@@ -1154,7 +1154,7 @@ bool psx_dma_execute_otc(PsxDmaController *dma, PsxMemory *memory)
         *at = 0x00ffffffu;
         if (memory->code_map) {
             const uint32_t low = (address - (words - 1u) * 4u) >> PSX_CODE_MAP_SHIFT, high = address >> PSX_CODE_MAP_SHIFT;
-            for (uint32_t i = low; i <= high; ++i) if (memory->code_map[i]) { memory->code_dirty = 1u; break; }
+            for (uint32_t i = low; i <= high; ++i) if (memory->code_map[i]) { psx_memory_code_written(memory, address - (words - 1u) * 4u, address + 3u); break; }
         }
         dma->data_words_transferred += words;
         channel->madr = (link - 4u) & 0x00fffffcu;

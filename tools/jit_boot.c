@@ -16,7 +16,22 @@ static uint32_t *code;
 #ifdef JIT_MMIO_HIST
 unsigned long mmio_hist[2048][2];
 #endif
+#ifdef JIT_DEBUG_COST
+extern struct { uint32_t runs, pc; uint16_t n, host; uint32_t ins[24]; } J_cost[];      /* tools/jit_cost.py */
+#endif
 static double now(void) { struct timespec t; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t); return (double)t.tv_sec + t.tv_nsec * 1e-9; }
+/* PLAY="t:masque:duree,..." : boutons PS1 (hexa, 1 = appuye) a la seconde t, comme hw_dump */
+static uint16_t play(double t)
+{
+    const char *p = getenv("PLAY");
+    unsigned b = 0u;
+    while (p && *p) {
+        double at = 0, len = 0; unsigned mask = 0u;
+        if (sscanf(p, "%lf:%x:%lf", &at, &mask, &len) == 3 && t >= at && t < at + len) b |= mask;
+        p = strchr(p, ','); if (p) ++p;
+    }
+    return (uint16_t)~b;
+}
 int main(int c, char **v)
 {
     static PsxMachine m; static PsxDiscImage disc;
@@ -43,19 +58,25 @@ int main(int c, char **v)
 #ifdef JIT_MMIO_HIST
             memset(mmio_hist, 0, sizeof mmio_hist);
 #endif
+#ifdef JIT_DEBUG_COST
+            {  for (unsigned k = 0; k < 60000; k++) J_cost[k].runs = 0; }
+#endif
             t0 = now(); }
-        psx_sio0_set_buttons(&m.sio, i >= st && i < st + 20u ? (getenv("X") ? 0xbfffu : 0xfff7u) : 0xffffu);
-        if (getenv("PROG") && i % 10 == 0) { PsxJitStats q; psx_jit_get_stats(&q); fprintf(stderr, "%u s pc=%08x cpu %.1f traduits=%lu vidages=%lu blocs=%lu lents=%lu abandons=%lu\n", i / 100, m.cpu.pc, now(), (unsigned long)q.blocks_compiled, (unsigned long)q.flushes, (unsigned long)q.block_runs, (unsigned long)q.fallback_steps, (unsigned long)q.bails); }
+        psx_sio0_set_buttons(&m.sio, i >= st && i < st + 20u ? (getenv("X") ? 0xbfffu : 0xfff7u) : play(i / 100.0));
+        if (getenv("PROG") && i % 100 == 0) { PsxJitStats q; psx_jit_get_stats(&q); fprintf(stderr, "%u s pc=%08x cpu %.1f traduits=%lu vidages=%lu/%lu blocs=%lu lents=%lu abandons=%lu\n", i / 100, m.cpu.pc, now(), (unsigned long)q.blocks_compiled, (unsigned long)q.flushes, (unsigned long)q.invalidations, (unsigned long)q.block_runs, (unsigned long)q.fallback_steps, (unsigned long)q.bails); }
         if (!psx_jit_run(&m, 338688u)) { printf("ARRET pc=%08x i=%u\n", m.cpu.pc, i); break; }
     }
     const double t = now() - t0; psx_jit_get_stats(&s1);
     uint64_t h = 1469598103934665603ull; for (size_t i = 0; i < sizeof vram / 2; i++) h = (h ^ vram[i]) * 1099511628211ull;
-    printf("duree %.2fs (x%.2f) | par s PS1 : ins %.0fk blocs %.0fk lents %.1fk mmio %.1fk abandons %.1fk attente %.0f%% traduits %.0f | vram %08lx\n", t, atof(v[5]) / t,
+    printf("duree %.2fs (x%.2f) | par s PS1 : ins %.0fk blocs %.0fk lents %.1fk mmio %.1fk abandons %.1fk attente %.0f%% traduits %.0f (%lu o) | vram %08lx\n", t, atof(v[5]) / t,
             (s1.insns_in_blocks - s0.insns_in_blocks) / 1e3 / atof(v[5]), (s1.block_runs - s0.block_runs) / 1e3 / atof(v[5]), (s1.fallback_steps - s0.fallback_steps) / 1e3 / atof(v[5]),
-            (s1.mmio_fast - s0.mmio_fast) / 1e3 / atof(v[5]), (s1.bails - s0.bails) / 1e3 / atof(v[5]), (s1.idle_cycles - s0.idle_cycles) / 338688.0 / atof(v[5]), (double)(s1.blocks_compiled - s0.blocks_compiled) / atof(v[5]), (unsigned long)h);
+            (s1.mmio_fast - s0.mmio_fast) / 1e3 / atof(v[5]), (s1.bails - s0.bails) / 1e3 / atof(v[5]), (s1.idle_cycles - s0.idle_cycles) / 338688.0 / atof(v[5]), (double)(s1.blocks_compiled - s0.blocks_compiled) / atof(v[5]), (unsigned long)(s1.code_bytes / (s1.blocks_compiled + 1u)), (unsigned long)h);
 #ifdef JIT_MMIO_HIST
     for (int k = 0; k < 12; k++) { unsigned b = 0, w = 0; for (unsigned i = 0; i < 2048; i++) for (unsigned j = 0; j < 2; j++) if (mmio_hist[i][j] > mmio_hist[b][w]) { b = i; w = j; }
         if (!mmio_hist[b][w]) break; printf("  %s %08x : %.1fk/s\n", w ? "ecrit" : "lit  ", 0x1f801000u + b * 2u, mmio_hist[b][w] / 1e3 / atof(v[5])); mmio_hist[b][w] = 0; }
+#endif
+#ifdef JIT_DEBUG_COST
+    {  f = fopen(getenv("COST") ? getenv("COST") : "/tmp/cost.raw", "wb"); fwrite(J_cost, sizeof J_cost[0], 60000, f); fclose(f); }
 #endif
 #ifdef JIT_DEBUG_HIST
     { extern uint32_t J_hist[132]; for (int k = 0; k < 14; k++) { unsigned b = 0; for (unsigned i = 0; i < 128; i++) if (J_hist[i] > J_hist[b]) b = i;

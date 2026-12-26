@@ -20,9 +20,10 @@ typedef struct {
     uint8_t scratchpad[PSX_SCRATCH_SIZE];
     bool initialized;
     /* Compilateur dynamique : une case par bloc de 256 octets de RAM contenant du code traduit. Une ecriture (CPU ou DMA)
-     * dans une case marquee positionne code_dirty : le cache de blocs est alors vide par le compilateur. */
+     * sur un mot marque positionne code_dirty et elargit l'intervalle touche : le compilateur ne refait que les blocs concernes. */
     uint8_t *code_map;         /* NULL si inactif, sinon un octet par case de (1 << PSX_CODE_MAP_SHIFT) octets de RAM ; bit n : le mot n contient du code. */
     volatile uint32_t code_dirty;
+    uint32_t code_low, code_high;      /* octets de RAM reecrits (bornes incluses), valables si code_dirty */
 } PsxMemory;
 
 /* RAM and BIOS storage remain owned by the caller and must outlive PsxMemory.
@@ -43,6 +44,13 @@ bool psx_memory_can_write32(const PsxMemory *memory, uint32_t address);
 
 /* Une ecriture a `offset` dans la RAM touche-t-elle un mot de code traduit ? Au mot pres : des jeux (Crash Bandicoot 2) rangent des variables
  * entre deux fonctions, et jeter tout le code traduit a chaque fois couterait enormement. */
+static inline void psx_memory_code_written(PsxMemory *memory, uint32_t low, uint32_t high)
+{
+    if (!memory->code_dirty) { memory->code_low = low; memory->code_high = high; memory->code_dirty = 1u; return; }
+    if (low < memory->code_low) memory->code_low = low;
+    if (high > memory->code_high) memory->code_high = high;
+}
+
 static inline bool psx_memory_is_code(const PsxMemory *memory, size_t offset)
 {
     return (memory->code_map[offset >> PSX_CODE_MAP_SHIFT] >> ((offset >> 2u) & 3u) & 1u) != 0u;
