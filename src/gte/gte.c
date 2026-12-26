@@ -588,12 +588,18 @@ static inline __attribute__((always_inline)) bool gte_rtps_fpu(PsxGte *gte, unsi
     __asm__("ftrv xmtrx,fv4" : "+f"(x), "+f"(y), "+f"(z), "+f"(w));
 #endif
     {
+        /* La profondeur decide de l'ordre des polygones : elle doit etre exacte, sinon deux surfaces presque confondues s'echangent. */
+        const uint32_t *const c = gte->control;
+        const int32_t p = (int32_t)(int16_t)c[3] * (int16_t)vxy, q0 = ((int32_t)c[3] >> 16) * ((int32_t)vxy >> 16);
+        const int32_t s0 = (int32_t)(int16_t)c[4] * (int16_t)d[vertex * 2u + 1u];
+        const int32_t i2 = (int32_t)c[7] + (p >> 12) + (q0 >> 12) + (s0 >> 12) + (((p & 0xfff) + (q0 & 0xfff) + (s0 & 0xfff)) >> 12);
         const float h = gte->fp[0];
-        const int32_t i0 = (int32_t)x, i1 = (int32_t)y, i2 = (int32_t)z;
+        const int32_t i0 = (int32_t)x, i1 = (int32_t)y;
+        z = (float)i2;
         /* 0 <= IR+32768 < 65536, 0 <= SZ < 32768, H < 2*SZ */
-        if (__builtin_expect((((uint32_t)i0 | (uint32_t)i1 | ((uint32_t)i2 << 1)) & 0xffff0000u) != 0u || h >= z + z - 1.0f, 0)) return false;
+        if (__builtin_expect((((uint32_t)i0 | (uint32_t)i1 | ((uint32_t)i2 << 1)) & 0xffff0000u) != 0u || h >= z + z, 0)) return false;
         {
-            const float q = h / (float)i2;
+            const float q = h / z;
             const float fx = (float)(i0 - 32768) * q + gte->fp[1], fy = (float)(i1 - 32768) * q + gte->fp[2];
             const int32_t sx = (int32_t)fx, sy = (int32_t)fy;
             uint32_t flags = *accumulated_flags;

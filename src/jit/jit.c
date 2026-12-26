@@ -62,6 +62,9 @@ typedef uint32_t (*JitFn)(uint32_t *, uint8_t *, JitCtx *);
 #ifndef JIT_BATCH_CYCLES
 #define JIT_BATCH_CYCLES PSX_FAST_BATCH_CYCLES
 #endif
+#ifndef JIT_BATCH_MAX
+#define JIT_BATCH_MAX (2u * JIT_BATCH_CYCLES)
+#endif
 #define TBL_GAME 32768u
 #define TBL_KERNEL 8192u                /* les 64 premiers Kio (noyau du BIOS) ont leur propre zone : le jeu ne les chasse jamais */
 #define TBL_SIZE (TBL_GAME + TBL_KERNEL)
@@ -1714,6 +1717,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
     const uint64_t target = m->elapsed_system_cycles + cycles;
     const bool bounded = max_instructions != 0xffffffffu;
     uint32_t pending = 0u, since_flush = 0u, insns = 0u;
+    uint32_t batch = JIT_BATCH_CYCLES;           /* duree du lot en cours : allongee quand l'horloge sait que rien ne peut arriver */
     bool force_step = false;
     Entry *ent = NULL;
     uint32_t rc = 0u;
@@ -1729,15 +1733,16 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
         if (idle_wanted) {
             idle_wanted = false;
             const uint32_t n_ = idle_skip(m, pending, target, false);
-            pending += n_; since_flush = JIT_BATCH_CYCLES; J.st.idle_cycles += n_;
+            pending += n_; since_flush = 0x7fffffffu; J.st.idle_cycles += n_;
             if (n_) continue;
         }
 
         const bool forced_ = flush_wanted;                 /* simple verification d'interruption : pas un bon endroit pour chercher une attente */
-        if (flush_wanted) { flush_wanted = false; since_flush = JIT_BATCH_CYCLES; }
-        if (since_flush >= JIT_BATCH_CYCLES) {
+        if (flush_wanted) { flush_wanted = false; since_flush = 0x7fffffffu; }
+        if (since_flush >= batch) {
             since_flush = 0u;
             FLUSH();
+            batch = m->lite && m->bus.lazy_quiet > JIT_BATCH_CYCLES ? (m->bus.lazy_quiet < JIT_BATCH_MAX ? m->bus.lazy_quiet : JIT_BATCH_MAX) : JIT_BATCH_CYCLES;
             const uint32_t ti_ = JNOW();
             psx_machine_refresh_interrupts(m);
             J.st.us_compile += JNOW() - ti_;
@@ -1775,7 +1780,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
                         pending += n_; J.st.idle_cycles += n_;
                         FLUSH();
                         psx_machine_refresh_interrupts(m);
-                        since_flush = JIT_BATCH_CYCLES;
+                        since_flush = 0x7fffffffu;
                         if (psx_machine_interrupt_eligible(m)) break;
                     }
                     continue;
@@ -1807,14 +1812,14 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
             Entry *e;
             bool jumped = true;
             for (;;) {
-                if (fpend >= room || fsince >= JIT_BATCH_CYCLES || m->memory.code_dirty || idle_wanted || flush_wanted) break;
+                if (fpend >= room || fsince >= batch || m->memory.code_dirty || idle_wanted || flush_wanted) break;
                 e = tbl_find(fpc, 0u);
                 if (e->pc != fpc || e->state != 1u || e->entld != 0u || (e->hle && m->lite)) break;
                 if (jumped) {
                     JrSlot *const js = &J.jr[(fpc >> 2) & (JR_SLOTS - 1u)];
                     js->pc = fpc; js->body = e->body;
                 }
-                uint32_t lim = JIT_BATCH_CYCLES - fsince, lim2 = room - fpend;
+                uint32_t lim = batch - fsince, lim2 = room - fpend;
                 if (lim2 < lim) lim = lim2;
                 J.ctx.lim = lim << 12;
 #ifdef JIT_HOT
@@ -1952,14 +1957,14 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
                                     /* seul le port manette peut y mettre fin : passer les essais d'un coup, jusqu'a son prochain evenement */
                                     const uint32_t e_ = sio_event(m);
                                     if (e_ != 0xffffffffu && e_ / 12u + 1u < left_) left_ = e_ / 12u + 1u;
-                                    *ctr_ += left_; pending += left_ * 12u; insns += left_ * 10u; since_flush = JIT_BATCH_CYCLES; J.st.idle_cycles += left_ * 12u;
+                                    *ctr_ += left_; pending += left_ * 12u; insns += left_ * 10u; since_flush = 0x7fffffffu; J.st.idle_cycles += left_ * 12u;
                                     continue;
                                 }
                                 if (shape_ != 1u && !idle_same(&idle_io, c, pc, val)) continue;
                                 uint32_t n_ = idle_skip(m, pending, target, false);
                                 const uint32_t cap_ = ph == 0x1f801070u ? 1024u : 256u;
                                 if (!slow_reg && n_ > cap_) n_ = cap_;   /* manette, I_STAT : reponse en quelques centaines de cycles */
-                                pending += n_; since_flush = JIT_BATCH_CYCLES; J.st.idle_cycles += n_;
+                                pending += n_; since_flush = 0x7fffffffu; J.st.idle_cycles += n_;
                             }
                             continue;
                         }
@@ -2001,7 +2006,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
         const uint32_t tf_ = tl2_;
         {
             const uint64_t r64 = target > m->elapsed_system_cycles + pending ? target - m->elapsed_system_cycles - pending : 0u;
-            uint32_t lim = JIT_BATCH_CYCLES > since_flush ? JIT_BATCH_CYCLES - since_flush : 1u;
+            uint32_t lim = batch > since_flush ? batch - since_flush : 1u;
             if (r64 < lim) lim = (uint32_t)r64;
             if (lim == 0u || bounded) lim = 1u;
             J.ctx.lim = lim << 12;

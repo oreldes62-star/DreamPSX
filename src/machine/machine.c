@@ -1038,8 +1038,16 @@ bool psx_machine_step(PsxMachine *machine)
      */
     if (!machine->cpu.delay_slot_pending &&
         psx_machine_interrupt_eligible(machine)) {
+        uint32_t next = 0u;
         if (!psx_machine_drain_cpu_memory_transaction(machine))
             return false;
+        /* Particularite du R3000A : une commande GTE sur laquelle tombe l'interruption s'execute quand meme, alors qu'EPC la designe toujours.
+         * Le noyau le sait et la saute au retour ; sans cela le calcul serait perdu (lettres ou morceaux de decor manquants de temps en temps dans Crash 2). */
+        if ((machine->cop0_status & 0x40000000u) != 0u && (machine->cpu.pc & 3u) == 0u && psx_bus_read32(&machine->bus, machine->cpu.pc, &next) &&
+            (next >> 25u) == 0x25u) {
+            psx_gte_advance_cycles(&machine->gte, 255u);
+            (void)psx_gte_execute(&machine->gte, next);
+        }
         psx_machine_raise_exception(machine, PSX_EXCEPTION_INTERRUPT,
                                      0u, false, 0u);
         return true;

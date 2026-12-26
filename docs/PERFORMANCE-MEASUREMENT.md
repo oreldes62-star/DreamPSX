@@ -99,3 +99,17 @@ Mesures dans Flycast (SH-4 a 200 MHz, profil par echantillonnage) :
 - Une texture remplacee en VRAM pendant qu'une image fixe reste affichee n'est plus relue.
 - Le JIT teste d'abord la memoire rapide (scratchpad) quand le registre de base la vise au moment de la traduction.
 - Dans le choix du personnage, les points blancs derriere la grille sont le texte « PLAYER SELECT » vu a travers : le rendu logiciel exact donne la meme image.
+
+### 26 decembre 2026 (suite)
+
+| Scene | Avant | Apres |
+|---|---|---|
+| Tekken 3, vrai combat | 42-46 % selon le decor | 50-55 % |
+| Crash Bandicoot 2, titre | 45-46 % | 56 % |
+
+- Jeux a 60 images par seconde en retard : une image sur deux n'est pas preparee (elle n'aurait pas eu le temps d'etre montree).
+- Horloge paresseuse : `machine_quiet` calcule le prochain evenement ; d'ici la, avancer le temps est une addition. Memoire PS1 identique au bit
+  pres a l'ancienne methode sur 40 a 60 s de six jeux.
+- RTPS/RTPT par le FPU (FTRV), profondeur exacte ; ecart d'une unite sur environ 1 % des coordonnees (`tools/gte_fpu_check.sh`).
+- MFC0/MTC0/RFE sans le coeur precis ; effacements d'ecran deja en place non refaits.
+- Corrige : une commande GTE sur laquelle tombe une interruption s'execute quand meme (polygones absents pendant une image).
