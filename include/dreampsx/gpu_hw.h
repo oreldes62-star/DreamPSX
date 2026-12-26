@@ -58,6 +58,7 @@ typedef struct {
 typedef struct PsxHwList {
     bool used;
     bool stale;                  /* le tampon n'est plus affiche : le prochain dessin commence une nouvelle image */
+    bool skip;                   /* image sautee : ses primitives sont ignorees, l'ancienne reste affichee (voir allow_skip) */
     bool dirty;                  /* des primitives ont ete ajoutees depuis la derniere publication */
     bool confirmed;              /* ce tampon a deja ete affiche (sinon : devine d'apres la zone de dessin) */
     bool vram_bg;                /* une image envoyee en VRAM se trouve sous les triangles */
@@ -92,6 +93,11 @@ typedef struct PsxGpuHw {
     uint32_t tile_gen[256];      /* compteurs de modification par bloc 64x32 de la VRAM */
     uint32_t clock;
     uint32_t dropped;            /* triangles perdus (liste pleine) */
+    /* Saut d'image. Quand l'emulation est en retard et que le jeu dessine a chaque VBlank, une image sur deux n'aurait de toute facon pas le temps
+     * d'etre montree : on ne la prepare pas. L'emulation elle-meme ne change pas. */
+    bool allow_skip;             /* mis par le frontend */
+    bool last_skipped;
+    uint32_t vblanks, last_start, no_skip_before;
     bool prev_vblank;
     bool shown_valid;            /* 'shown' contient l'image complete a afficher par-dessus la VRAM */
     uint32_t shown_serial;       /* augmente a chaque nouvelle publication */

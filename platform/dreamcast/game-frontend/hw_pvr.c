@@ -332,6 +332,7 @@ static void update_text(const char *l0, const char *l1, const char *l2, const ch
 }
 
 /* Numero de la derniere image complete du jeu (change quand il y a du nouveau a montrer). */
+void hwpvr_allow_skip(bool on) { g_hw.allow_skip = on; }
 uint32_t hwpvr_serial(void) { return g_hw.shown_serial; }
 
 bool hwpvr_present(PsxMachine *m, const char *l0, const char *l1, const char *l2, const char *l3)

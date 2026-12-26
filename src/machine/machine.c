@@ -115,6 +115,8 @@ bool psx_machine_boot_from_bin_reader(
     return true;
 }
 
+static void machine_lazy_sync(void *machine);
+
 bool psx_machine_init(PsxMachine *machine,
                       uint8_t *ram, size_t ram_size,
                       const uint8_t *bios, size_t bios_size,
@@ -146,6 +148,9 @@ bool psx_machine_init(PsxMachine *machine,
     psx_bus_attach_sio(&machine->bus, &machine->sio);
     machine->bus.spu = &machine->spu;
     machine->bus.mdec = &machine->mdec;
+    machine->bus.lazy_quiet = machine->bus.lazy_pending = 0u;
+    machine->bus.lazy_sync = machine_lazy_sync;
+    machine->bus.lazy_machine = machine;
     return true;
 }
 
@@ -158,6 +163,7 @@ void psx_machine_reset(PsxMachine *machine)
     psx_gpu_reset(&machine->gpu);
     psx_timers_reset(&machine->timers);
     psx_dma_reset(&machine->dma);
+    machine->bus.lazy_quiet = machine->bus.lazy_pending = 0u;
     machine->bus.write_queue_count = 0u;
     machine->bus.write_queue_drain_cycles_remaining = 0u;
     machine->bus.cdrom_dma_cycles_remaining = 0u;
@@ -420,9 +426,116 @@ static bool machine_advance_lite(PsxMachine *machine, uint32_t cycles)
     return true;
 }
 
+/* ------------------------------------------------------------------------------------------------------------------
+ * Horloge paresseuse. Apres chaque avance complete, machine_quiet calcule combien de cycles peuvent passer sans que rien n'arrive (VBlank, compteur
+ * a sa cible, secteur ou reponse du lecteur, son a fabriquer...). Pendant ce temps, avancer l'horloge se reduit a une addition ;
+ * machine_lazy_sync rattrape le tout d'un coup, a la prochaine echeance ou au premier registre consulte. */
+#define LAZY_MIN 1024u
+#define LAZY_MAX 32768u
+
+static uint32_t machine_quiet(const PsxMachine *m)
+{
+    const PsxDmaController *const dma = &m->dma;
+    const PsxCdrom *const cd = &m->cdrom;
+    const PsxGpu *const g = &m->gpu;
+    const uint32_t line = m->gpu_timing_pal ? 2169u : 2153u;
+    uint32_t q = LAZY_MAX;
+#define QUIET(v) do { const uint32_t v_ = (v); if (v_ < q) q = v_; } while (0)
+    if (((dma->channel[0].chcr | dma->channel[1].chcr | dma->channel[2].chcr | dma->channel[3].chcr | dma->channel[4].chcr | dma->channel[5].chcr |
+          dma->channel[6].chcr) & (1u << 24u)) != 0u || dma->active_mask != 0u || dma->chopping_in_progress || m->bus.cdrom_dma_in_progress ||
+        m->bus.cdrom_dma_suspended || m->bus.write_queue_count != 0u || m->bus.write_queue_drain_cycles_remaining != 0u || g->gp0_fifo_count != 0u ||
+        m->sio.transfer_pending || m->sio.ack_scheduled || m->sio.dsr_cycles_remaining != 0u || cd->int1_due || !m->gpu_timing_initialized) return 0u;
+    if (cd->delayed_command_active) QUIET(cd->delayed_command_cycles);
+    if (cd->pending_command != 0u) QUIET(cd->command_cycles_remaining);
+    if (cd->read_active) {
+        const uint32_t period = psx_cdrom_sector_period_cycles(cd);
+        if (!(m->lite && cd->cdda_play_active)) QUIET(period > m->cdrom_sector_cycle_phase ? period - m->cdrom_sector_cycle_phase : 0u);
+    }
+    QUIET((64u - (m->lite_audio_due < 64u ? m->lite_audio_due : 64u)) * 768u - m->spu_audio_cycle_phase);
+    {   /* prochaine ligne ou le niveau VBlank ou la trame change */
+        const unsigned mode = g->display.mode, now = g->display.video_scanline, y1 = g->display.vertical_start, y2 = g->display.vertical_end;
+        unsigned next = (mode & (1u << 5u)) != 0u ? ((mode & (1u << 3u)) != 0u ? 312u : 262u) + (g->display.field_odd ? 1u : 0u)
+                                                  : (mode & (1u << 3u)) != 0u ? 314u : 263u;
+        if (y1 > now && y1 < next) next = y1;
+        if (y2 > now && y2 < next) next = y2;
+        if (g->display.video_vblank == (y2 > y1 && now >= y1 && now < y2)) next = now + 1u;       /* le jeu vient de changer le mode : niveau a corriger */
+        if (next <= now || m->gpu_scanline_cycle_phase >= line) return 0u;
+        QUIET((next - now) * line - m->gpu_scanline_cycle_phase);
+    }
+    for (unsigned i = 0u; i < 3u; ++i) {
+        static const uint8_t divisors[5] = { 10u, 8u, 5u, 4u, 7u };
+        const PsxTimer *const t = &m->timers.timer[i];
+        const unsigned clock = t->mode >> PSX_TIMER_MODE_CLOCK_SHIFT;
+        const uint32_t to_target = (uint16_t)(t->target - t->counter), to_wrap = 0x10000u - t->counter;
+        const uint32_t ticks = (to_target == 0u || to_wrap < to_target ? to_wrap : to_target) - 1u;     /* sans evenement */
+        if ((t->mode & PSX_TIMER_MODE_SYNC_ENABLE) != 0u) {
+            if (i == 0u) return 0u;                                 /* synchronise sur chaque ligne */
+            if (!psx_timers_running(&m->timers, i)) continue;       /* 1 : ne change qu'au VBlank, deja un evenement ; 2 : jamais */
+        }
+        if (i == 0u && (clock & 1u) != 0u) {
+            const unsigned mode = g->display.mode;
+            QUIET(ticks * 7u * divisors[(mode & (1u << 6u)) != 0u ? 4u : (mode & 3u)] / 11u);
+        } else if (i == 1u && (clock & 1u) != 0u) QUIET(ticks * line);
+        else if (i == 2u && (clock & 2u) != 0u) QUIET(ticks * 8u);
+        else QUIET(ticks);
+    }
+#undef QUIET
+    return q < LAZY_MIN ? 0u : q;
+}
+
+static void machine_lazy_sync(void *context)
+{
+    PsxMachine *const m = context;
+    const uint32_t cycles = m->bus.lazy_pending, line = m->gpu_timing_pal ? 2169u : 2153u;
+    PsxTimer *const t = m->timers.timer;
+    uint32_t phase, lines = 0u, q, r;
+    m->bus.lazy_pending = 0u;
+    if (cycles == 0u) return;
+    phase = m->gpu_scanline_cycle_phase + cycles;
+    while (phase >= line) { phase -= line; ++lines; }           /* seize au plus */
+    m->gpu_scanline_cycle_phase = phase;
+    m->gpu.display.video_scanline += lines;
+    if (((t[0].mode >> PSX_TIMER_MODE_CLOCK_SHIFT) & 1u) == 0u) t[0].counter = (uint16_t)(t[0].counter + cycles);
+    else {
+        static const uint8_t divisors[5] = { 10u, 8u, 5u, 4u, 7u };
+        const unsigned mode = m->gpu.display.mode;
+        acc_divmod(m->gpu_clock_phase, cycles, 11u, 7u * divisors[(mode & (1u << 6u)) != 0u ? 4u : (mode & 3u)], &q, &r);
+        m->gpu_clock_phase = r;
+        t[0].counter = (uint16_t)(t[0].counter + q);
+    }
+    if (psx_timers_running(&m->timers, 1u)) t[1].counter = (uint16_t)(t[1].counter + (((t[1].mode >> PSX_TIMER_MODE_CLOCK_SHIFT) & 1u) == 0u ? cycles : lines));
+    if (((t[2].mode >> PSX_TIMER_MODE_CLOCK_SHIFT) & 2u) == 0u) t[2].counter = (uint16_t)(t[2].counter + (psx_timers_running(&m->timers, 2u) ? cycles : 0u));
+    else {
+        const uint32_t acc = m->timer2_div8_phase + cycles;
+        m->timer2_div8_phase = (uint8_t)(acc & 7u);
+        if (psx_timers_running(&m->timers, 2u)) t[2].counter = (uint16_t)(t[2].counter + (acc >> 3));
+    }
+    if (m->cdrom.xa_audio_clock_rate_hz != 0u) psx_cdrom_advance_xa_audio_cycles(&m->cdrom, cycles);
+    phase = m->spu_audio_cycle_phase + cycles;
+    q = phase / 768u;
+    m->spu_audio_cycle_phase = phase - q * 768u;
+    m->lite_audio_due += q;
+    if (m->cdrom.delayed_command_active || m->cdrom.pending_command != 0u) psx_cdrom_advance_cycles(&m->cdrom, cycles);
+    if (m->cdrom.read_active) {
+        const uint32_t period = psx_cdrom_sector_period_cycles(&m->cdrom);
+        m->cdrom_sector_cycle_phase += cycles;
+        if (period != 0u && m->cdrom_sector_cycle_phase > period) m->cdrom_sector_cycle_phase = period;     /* musique : c'est le son qui avance les secteurs */
+    }
+}
+
+void psx_machine_sync(PsxMachine *machine) { if (machine && machine->bus.lazy_pending != 0u) machine_lazy_sync(machine); }
+
 bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
 {
     if (!machine) return false;
+    if (cycles < machine->bus.lazy_quiet) {
+        machine->bus.lazy_quiet -= cycles;
+        machine->bus.lazy_pending += cycles;
+        machine->elapsed_system_cycles += cycles;
+        return true;
+    }
+    if (machine->bus.lazy_pending != 0u) machine_lazy_sync(machine);
+    machine->bus.lazy_quiet = 0u;
 
     /* NTSC and PAL horizontal periods expressed in PS1 master-clock cycles.
      * The GPU currently exposes whole-line timing, so half-line phase is
@@ -758,6 +871,7 @@ bool psx_machine_advance_system_cycles(PsxMachine *machine, uint32_t cycles)
         machine->cdrom_sector_cycle_phase = 0u;
     }
     machine->elapsed_system_cycles += cycles;
+    if (machine->lite) machine->bus.lazy_quiet = machine_quiet(machine);
     return true;
 }
 

@@ -1485,8 +1485,15 @@ static uint32_t sio_event(const PsxMachine *m)
 }
 
 /* Temps a laisser passer : jusqu'a la fin de la ligne video (c'est la que tombent HBlank et VBlank). */
-static uint32_t idle_skip(const PsxMachine *m, uint32_t pending, uint64_t target)
+/* far : attente qu'une interruption seule peut terminer ; on saute d'un coup jusqu'au prochain evenement connu. */
+static uint32_t idle_skip(PsxMachine *m, uint32_t pending, uint64_t target, bool far)
 {
+    if (far && m->bus.lazy_quiet > pending) {
+        const uint64_t at = m->elapsed_system_cycles + pending;
+        const uint32_t q = m->bus.lazy_quiet - pending;
+        return at >= target ? 0u : target - at < q ? (uint32_t)(target - at) : q;
+    }
+    psx_machine_sync(m);
     const uint32_t line = m->gpu_timing_pal ? 2169u : 2153u, used = m->gpu_scanline_cycle_phase + pending;
     const uint64_t cur = m->elapsed_system_cycles + pending;
     uint32_t n = used < line ? line - used : 0u;
@@ -1677,7 +1684,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
         if (m->memory.code_dirty) flush_cache();
         if (idle_wanted) {
             idle_wanted = false;
-            const uint32_t n_ = idle_skip(m, pending, target);
+            const uint32_t n_ = idle_skip(m, pending, target, false);
             pending += n_; since_flush = JIT_BATCH_CYCLES; J.st.idle_cycles += n_;
             if (n_) continue;
         }
@@ -1717,7 +1724,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
                 if (idle_left != 0u) {
                     /* boucle serree : ligne apres ligne, jusqu'a ce qu'une interruption soit prete */
                     while (idle_left != 0u) {
-                        const uint32_t n_ = idle_skip(m, pending, target);
+                        const uint32_t n_ = idle_skip(m, pending, target, true);
                         if (n_ == 0u) { idle_left--; break; }
                         idle_left--;
                         pending += n_; J.st.idle_cycles += n_;
@@ -1894,7 +1901,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
                                     continue;
                                 }
                                 if (shape_ != 1u && !idle_same(&idle_io, c, pc, val)) continue;
-                                uint32_t n_ = idle_skip(m, pending, target);
+                                uint32_t n_ = idle_skip(m, pending, target, false);
                                 const uint32_t cap_ = ph == 0x1f801070u ? 1024u : 256u;
                                 if (!slow_reg && n_ > cap_) n_ = cap_;   /* manette, I_STAT : reponse en quelques centaines de cycles */
                                 pending += n_; since_flush = JIT_BATCH_CYCLES; J.st.idle_cycles += n_;

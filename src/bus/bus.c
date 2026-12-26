@@ -68,6 +68,17 @@ static uint32_t physical_address(uint32_t address)
 
 /* Registres de controle memoire (delais d'expansion, RAM_SIZE) et controle du cache : le BIOS les ecrit au tout debut
  * du demarrage. Pas de comportement simule, ils gardent simplement leur valeur. */
+/* Avant un acces a un registre : rattraper l'horloge. Une ecriture, ou une lecture qui a des effets, peut creer un nouvel evenement :
+ * la prochaine avance du temps repassera par le chemin complet. */
+static inline void bus_sync(const PsxBus *bus, uint32_t address, bool write)
+{
+    PsxBus *const b = (PsxBus *)bus;
+    if (b->lazy_quiet == 0u || address < 0x1f801000u || address >= 0x1f802000u) return;
+    if (b->lazy_pending != 0u) b->lazy_sync(b->lazy_machine);
+    if (write || !((address >= 0x1f801070u && address < 0x1f801078u) || (address >= 0x1f801080u && address < 0x1f801130u) ||
+                   address >= PSX_GPU_GP1_ADDR)) b->lazy_quiet = 0u;
+}
+
 static bool bus_ctrl_slot(uint32_t address, unsigned *index)
 {
     if (address >= 0x1f801000u && address <= 0x1f801023u) { *index = (address - 0x1f801000u) >> 2; return true; }
@@ -246,6 +257,7 @@ bool psx_bus_read8(const PsxBus *bus, uint32_t address, uint8_t *value)
 {
     if (!bus || !bus->initialized || !value) return false;
     address = physical_address(address);
+    bus_sync(bus, address, false);
     { uint32_t cv; if (bus_ctrl_read(bus, address, 1u, &cv)) { *value = (uint8_t)cv; return true; } }
     if (bus->sio && psx_sio0_read8(bus->sio, address, value)) return true;
     if (bus->cdrom && psx_cdrom_read8(bus->cdrom, address, value)) return true;
@@ -262,6 +274,7 @@ bool psx_bus_read16(const PsxBus *bus, uint32_t address, uint16_t *value)
 {
     if (!bus || !bus->initialized || !value) return false;
     address = physical_address(address);
+    bus_sync(bus, address, false);
     { uint32_t cv; if (bus_ctrl_read(bus, address, 2u, &cv)) { *value = (uint16_t)cv; return true; } }
     if (bus->sio && psx_sio0_read16(bus->sio, address, value)) return true;
     if (bus->spu && psx_spu_read16(bus->spu, address, value)) {
@@ -281,6 +294,7 @@ bool psx_bus_read32(const PsxBus *bus, uint32_t address, uint32_t *value)
 {
     if (!bus || !bus->initialized || !value) return false;
     address = physical_address(address);
+    bus_sync(bus, address, false);
     { uint32_t cv; if (bus_ctrl_read(bus, address, 4u, &cv)) { *value = (uint32_t)cv; return true; } }
     /* Reserve the complete DMA register window before peripheral dispatch:
      * an absent controller or an unmapped DMA register must never alias RAM
@@ -323,6 +337,7 @@ bool psx_bus_write8(PsxBus *bus, uint32_t address, uint8_t value)
 {
     if (!bus || !bus->initialized) return false;
     address = physical_address(address);
+    bus_sync(bus, address, true);
     if (bus_ctrl_write(bus, address, 1u, (uint32_t)value)) return true;
     if (bus->sio && psx_sio0_write8(bus->sio, address, value)) {
         bus_sio_raise_irq_if_needed(bus);
@@ -346,6 +361,7 @@ bool psx_bus_write16(PsxBus *bus, uint32_t address, uint16_t value)
 {
     if (!bus || !bus->initialized) return false;
     address = physical_address(address);
+    bus_sync(bus, address, true);
     if (bus_ctrl_write(bus, address, 2u, (uint32_t)value)) return true;
     if (bus->sio && psx_sio0_write16(bus->sio, address, value)) {
         bus_sio_raise_irq_if_needed(bus);
@@ -995,6 +1011,7 @@ bool psx_bus_cpu_write32(PsxBus *bus, uint32_t address, uint32_t value)
 {
     if (!bus || !bus->initialized) return false;
     address = physical_address(address);
+    bus_sync(bus, address, true);
     if (address == PSX_GPU_GP0_ADDR) {
         /* Do not overwrite or execute a command early: a full FIFO applies
          * backpressure to the issuing CPU instruction. */
@@ -1007,6 +1024,7 @@ bool psx_bus_write32(PsxBus *bus, uint32_t address, uint32_t value)
 {
     if (!bus || !bus->initialized) return false;
     address = physical_address(address);
+    bus_sync(bus, address, true);
     if (bus_ctrl_write(bus, address, 4u, (uint32_t)value)) return true;
     if (bus->sio && psx_sio0_write32(bus->sio, address, value)) {
         bus_sio_raise_irq_if_needed(bus);

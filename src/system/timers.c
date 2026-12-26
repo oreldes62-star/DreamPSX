@@ -148,6 +148,11 @@ static PsxTimerClock selected_clock(unsigned index, uint16_t mode)
     return (source & 2u) != 0u ? PSX_TIMER_CLOCK_SYSTEM_DIV8 : PSX_TIMER_CLOCK_SYSTEM;
 }
 
+bool psx_timers_running(const PsxTimers *timers, unsigned timer)
+{
+    return timers && timer < PSX_TIMER_COUNT && timer_sync_allows_ticks(&timers->timer[timer], timer);
+}
+
 bool psx_timers_advance_clock(PsxTimers *timers, unsigned index,
                               PsxTimerClock clock, uint32_t ticks,
                               uint8_t *irq_sources)

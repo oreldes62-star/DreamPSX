@@ -146,7 +146,7 @@ int main(int argc, char **argv)
         psx_irq_set_line(&m.irq, 2u, psx_cdrom_irq_output(&m.cdrom)); psx_machine_refresh_interrupts(&m);
     }
     m.lite = getenv("LITE") != NULL;
-    if (use_hw) { psx_gpu_hw_init(&hw); m.gpu.hw = &hw; }
+    if (use_hw) { psx_gpu_hw_init(&hw); m.gpu.hw = &hw; hw.allow_skip = getenv("SKIP") != NULL; }
     for (unsigned i = 0; i < frames; ++i) {
         psx_sio0_set_buttons(&m.sio, play_buttons(i / 100.0));
         psx_fast_run(&m, 338688u);

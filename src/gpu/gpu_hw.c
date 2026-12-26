@@ -60,7 +60,7 @@ static PsxHwList *hw_detach(PsxGpuHw *hw, unsigned i, bool keep)
 
 static void hw_restart(PsxHwList *l)
 {
-    l->stale = false; l->count = 0u; l->ntex = 0u; l->overwritten = 0u; l->prev = NULL;
+    l->stale = false; l->skip = false; l->count = 0u; l->ntex = 0u; l->overwritten = 0u; l->prev = NULL;
     l->last_tex = 0u;
     l->zone_l = l->zone_t = 1024; l->zone_r = l->zone_b = -1;
     memset(l->full, 0, sizeof l->full);
@@ -186,6 +186,23 @@ static PsxHwList *hw_writable(PsxGpuHw *hw, unsigned i)
     return l == hw->shown ? hw_detach(hw, i, true) : l;
 }
 
+/* Le jeu commence une image dans la liste l (l->stale) : faut-il la sauter ? */
+#define HW_SKIP_MIN_PRIMS 250u           /* en dessous, le gain ne vaut pas le risque de manquer un dessin fait une seule fois */
+static bool hw_skip_image(PsxGpuHw *hw, PsxHwList *l)
+{
+    if (l->skip) return true;
+    if (!l->stale) return false;
+    {
+        const bool every_vblank = hw->vblanks - hw->last_start <= 1u;
+        l->skip = hw->allow_skip && every_vblank && !hw->last_skipped && hw->shown_valid && hw->shown->count >= HW_SKIP_MIN_PRIMS &&
+                  l->count >= HW_SKIP_MIN_PRIMS && !l->vram_bg && (int32_t)(hw->vblanks - hw->no_skip_before) >= 0;
+        hw->last_start = hw->vblanks;
+        hw->last_skipped = l->skip;
+    }
+    return l->skip;
+}
+#define HW_SKIPPED(gpu) hw_skip_image((gpu)->hw, (gpu)->hw->list[(gpu)->hw->cur])
+
 static void hw_zone_add(PsxHwList *l, const HwRect *r);
 static inline PsxHwList *hw_current(PsxGpu *gpu)
 {
@@ -253,7 +270,7 @@ void psx_gpu_hw_display_changed(PsxGpu *gpu)
     i = hw_display_list(gpu, &d);
     if (i < 0) i = hw_new_list(hw, &d);
     /* le tampon qui vient de quitter l'ecran sera redessine par le jeu */
-    if (hw->display >= 0 && hw->display != i) hw->list[hw->display]->stale = true;
+    if (hw->display >= 0 && hw->display != i) { hw->list[hw->display]->stale = true; hw->list[hw->display]->skip = false; }
     hw->display = i;
     l = hw->list[i];
     l->confirmed = true;
@@ -460,8 +477,10 @@ void psx_gpu_hw_scanline(PsxGpu *gpu, bool vblank)
     hw = gpu->hw;
     if (!vblank || hw->prev_vblank) { hw->prev_vblank = vblank; return; }
     hw->prev_vblank = true;
+    hw->vblanks++;
     if (hw->display < 0) psx_gpu_hw_display_changed(gpu);
     l = hw->list[hw->display];
+    if (l->skip) { if (hw->cur == hw->display) l->skip = false; return; }       /* rien de nouveau a montrer */
     if (l->count == 0u || (gpu->display.mode & 0x10u) != 0u) { hw->shown_valid = false; l->uploaded = false; return; }
     if (l->dirty || !hw->shown_valid) {
         l->disp_x = (int)gpu->display.start_x; l->disp_y = (int)gpu->display.start_y;
@@ -785,6 +804,7 @@ bool psx_gpu_hw_poly(PsxGpu *gpu, const uint32_t *w)
         if (((tpage >> 7u) & 3u) == 3u) return false;
         gpu->draw_mode = (gpu->draw_mode & ~0x1ffu) | (tpage & 0x1ffu);      /* reste en place pour les formes suivantes */
     }
+    if (HW_SKIPPED(gpu)) return true;
     area.l = gpu->hw->clip_l; area.t = gpu->hw->clip_t; area.r = gpu->hw->clip_r; area.b = gpu->hw->clip_b;
     if (x1 < area.l || x0 > area.r || y1 < area.t || y0 > area.b) return true;
     l = hw_current(gpu);
@@ -850,6 +870,7 @@ bool psx_gpu_hw_poly(PsxGpu *gpu, const uint32_t *w)
 
 void psx_gpu_hw_flat_tri(PsxGpu *gpu)
 {
+    if (HW_SKIPPED(gpu)) return;
     PsxHwVertex v[3];
     PsxHwList *l = hw_current(gpu);
     const HwRect area = hw_clip_area(gpu, l);
@@ -860,6 +881,7 @@ void psx_gpu_hw_flat_tri(PsxGpu *gpu)
 
 void psx_gpu_hw_gouraud_tri(PsxGpu *gpu)
 {
+    if (HW_SKIPPED(gpu)) return;
     PsxHwVertex v[3];
     PsxHwList *l = hw_current(gpu);
     const HwRect area = hw_clip_area(gpu, l);
@@ -872,6 +894,7 @@ void psx_gpu_hw_gouraud_tri(PsxGpu *gpu)
 
 void psx_gpu_hw_textured_tri(PsxGpu *gpu, bool modulate, bool semi, bool gouraud)
 {
+    if (HW_SKIPPED(gpu)) return;
     PsxHwVertex v[3];
     PsxHwTexKey key;
     PsxHwList *l = hw_current(gpu);
@@ -918,6 +941,7 @@ static void hw_quad(PsxGpu *gpu, PsxHwList *l, float x0, float y0, float x1, flo
 
 void psx_gpu_hw_rect(PsxGpu *gpu, unsigned width, unsigned height)
 {
+    if (HW_SKIPPED(gpu)) return;
     PsxHwVertex p;
     PsxHwList *l = hw_current(gpu);
     const HwRect area = hw_clip_area(gpu, l);
@@ -930,6 +954,7 @@ void psx_gpu_hw_rect(PsxGpu *gpu, unsigned width, unsigned height)
 
 void psx_gpu_hw_textured_rect(PsxGpu *gpu, unsigned width, unsigned height, bool modulate, bool semi)
 {
+    if (HW_SKIPPED(gpu)) return;
     PsxHwVertex p;
     PsxHwTexKey key;
     PsxHwList *l = hw_current(gpu);
@@ -962,6 +987,10 @@ void psx_gpu_hw_covered(PsxGpu *gpu, unsigned x, unsigned y, unsigned w, unsigne
         const int64_t o = l->used ? hw_overlap(&r, l) : 0;
         uint32_t sum;
         if (o == 0) continue;
+        if (w > 2u) {                           /* le jeu copie des images par-dessus la scene : ne plus rien sauter pendant deux secondes */
+            hw->no_skip_before = hw->vblanks + 120u;
+            l->skip = false;
+        } else if (l->skip) continue;
         sum = l->overwritten + (uint32_t)o;
         if ((l->count == 0u && !l->prev) || (float)sum >= hw_list_area(l) * 0.8f) {
             if (l->count != 0u) { l = hw_detach(hw, i, false); hw_restart(l); }
@@ -997,6 +1026,7 @@ void psx_gpu_hw_covered(PsxGpu *gpu, unsigned x, unsigned y, unsigned w, unsigne
 /* Segment de droite : un ruban d'un pixel de large. */
 void psx_gpu_hw_line(PsxGpu *gpu, uint32_t xy0, uint32_t c0, uint32_t xy1, uint32_t c1)
 {
+    if (HW_SKIPPED(gpu)) return;
     PsxHwVertex a, b, q[4];
     PsxHwList *l = hw_current(gpu);
     const HwRect area = hw_clip_area(gpu, l);
@@ -1031,6 +1061,7 @@ void psx_gpu_hw_fill(PsxGpu *gpu, uint32_t command, uint32_t xy, uint32_t wh)
         PsxHwList *l = hw->list[i];
         const int64_t o = l->used ? hw_overlap(&r, l) : 0;
         if (o == 0) continue;
+        if (hw_skip_image(hw, l)) continue;
         if ((float)o >= hw_list_area(l) * 0.85f) { l = hw_detach(hw, i, false); hw_restart(l); l->vram_bg = false; }
         else l = hw_writable(hw, i);
         {

@@ -44,6 +44,11 @@ typedef struct {
     bool cdrom_dma_completion_pending;
     bool cdrom_dma_suspended;
     bool initialized;
+    /* Horloge paresseuse (mode allege, voir psx_machine_sync) : rien ne peut arriver avant lazy_quiet cycles ; lazy_pending cycles sont deja
+     * ecoules sans avoir ete appliques aux peripheriques. Tout acces a un registre les applique d'abord. */
+    uint32_t lazy_quiet, lazy_pending;
+    void (*lazy_sync)(void *machine);
+    void *lazy_machine;
     uint32_t ctrl_regs[11]; /* memoire/cache : voir bus_ctrl_slot */
 } PsxBus;
 

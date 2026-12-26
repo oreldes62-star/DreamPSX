@@ -50,6 +50,8 @@ bool psx_timers_write32(PsxTimers *timers, uint32_t address,
 /* Synchronization input: Timer 1 is driven by the GPU VBlank level. */
 bool psx_timers_set_sync_signal(PsxTimers *timers, unsigned timer,
                                 bool active);
+/* Le compteur avance-t-il en ce moment ? (faux : retenu par sa synchronisation) */
+bool psx_timers_running(const PsxTimers *timers, unsigned timer);
 /* Advance one selected counter by external clock ticks. */
 bool psx_timers_advance(PsxTimers *timers, unsigned timer,
                         uint32_t ticks);

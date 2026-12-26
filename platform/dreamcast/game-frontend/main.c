@@ -329,6 +329,7 @@ static PauseChoice run_game(const char *title, const char **error)
         if (++pc_n >= 20u) {
             const uint64_t tot = td - pc_t0 ? td - pc_t0 : 1u;
             speed_pct = (unsigned)(20u * 10000u * 100ull / tot);
+            hwpvr_allow_skip(speed_pct < 92u);
             PsxJitStats st; psx_jit_get_stats(&st);
             static unsigned shows;                         /* redessiner le texte coute cher : une mesure sur trois une fois lance */
             if (shows < 12u || shows % 3u == 0u) {

@@ -84,6 +84,8 @@ bool psx_machine_init(PsxMachine *machine,
                       const uint8_t *bios, size_t bios_size,
                       uint16_t *gpu_vram, size_t gpu_vram_pixels);
 void psx_machine_reset(PsxMachine *machine);
+/* Applique le temps ecoule que l'horloge paresseuse (mode allege) garde de cote. */
+void psx_machine_sync(PsxMachine *machine);
 void psx_machine_refresh_interrupts(PsxMachine *machine);
 bool psx_machine_interrupt_eligible(const PsxMachine *machine);
 /* Advance one GPU scanline, route HBlank to Timer1 and VBlank to IRQ0. */
