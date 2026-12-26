@@ -21,7 +21,7 @@
 #define AUDIO_PREFILL_FRAMES PSX_AUDIO_BUFFER_CAPACITY_FRAMES
 #define MENU_HOLD_US 1200000u            /* START garde enfonce : menu */
 
-static uint8_t ram[PSX_RAM_SIZE] __attribute__((aligned(32)));
+static uint8_t ram[PSX_RAM_SIZE + PSX_RAM_MARGIN] __attribute__((aligned(32)));
 static uint8_t bios[PSX_BIOS_SIZE] __attribute__((aligned(32)));
 static uint16_t vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
 static PsxMachine machine;
@@ -245,7 +245,7 @@ static const char *start_machine(void)
     memset(&machine, 0, sizeof machine);
     memset(ram, 0, sizeof ram);
     memset(vram, 0, sizeof vram);
-    if (!psx_machine_init(&machine, ram, sizeof(ram), bios, sizeof(bios), vram, PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT)) return "La console n'a pas pu être préparée";
+    if (!psx_machine_init(&machine, ram, PSX_RAM_SIZE, bios, sizeof(bios), vram, PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT)) return "La console n'a pas pu être préparée";
     psx_machine_reset(&machine);
     hwpvr_attach(&machine);
     /* Latences materielles realistes, indispensables aux vrais BIOS/jeux (voir tools/boot_bios) */

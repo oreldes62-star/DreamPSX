@@ -71,7 +71,7 @@ static void put(uint8_t *ram, uint32_t a, uint32_t v) { memcpy(ram + a, &v, 4); 
 static uint64_t hash(const uint8_t *p, size_t n) { uint64_t h = 1469598103934665603ull; while (n--) h = (h ^ *p++) * 1099511628211ull; return h; }
 
 static uint16_t vramA[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT], vramB[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
-static uint8_t ramA[PSX_RAM_SIZE] __attribute__((aligned(32))), ramB[PSX_RAM_SIZE] __attribute__((aligned(32)));
+static uint8_t ramA[PSX_RAM_SIZE + PSX_RAM_MARGIN] __attribute__((aligned(32))), ramB[PSX_RAM_SIZE + PSX_RAM_MARGIN] __attribute__((aligned(32)));
 static uint8_t bios[PSX_BIOS_SIZE] __attribute__((aligned(32))), biosB[PSX_BIOS_SIZE] __attribute__((aligned(32)));
 static PsxMachine A, B;
 static void *code;
@@ -100,6 +100,7 @@ static int run_one(uint64_t seed, uint32_t K, uint32_t *done_out, int verbose)
             const uint32_t k = rnd() % 16u, o = 0x100u + (rnd() & 0x1fcu);
             A.cpu.gpr[r] = B.cpu.gpr[r] = k < 9u ? 0x80020000u + o : k < 11u ? 0x00020000u + o : k < 12u ? 0xa0020000u + o : k < 13u ? 0x80220000u + o : 0x1f800000u + o;
         }
+        if (rnd() % 4u == 0u) A.cpu.gpr[29] = B.cpu.gpr[29] = 0x807fff00u;        /* pile dans la derniere copie de la RAM (Tomb Raider) */
         A.cpu.gpr[31] = B.cpu.gpr[31] = 0x80010000u + (rnd() & 0x7fcu);
         B.lite = true;
     }

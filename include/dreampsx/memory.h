@@ -14,10 +14,15 @@
 #define PSX_BIOS_BASE      0x1fc00000u
 #define PSX_BIOS_SIZE      0x00080000u
 
+/* Avec le compilateur dynamique, l'appelant reserve cette marge apres les 2 Mio de RAM : le controle d'adresse porte sur le debut d'un groupe
+ * d'acces, et un programme fautif pourrait en deborder. */
+#define PSX_RAM_MARGIN 128u
+
 typedef struct {
     uint8_t *ram;              /* Caller-owned, exactly 2 MiB. */
     const uint8_t *bios;       /* Caller-owned, exactly 512 KiB. */
     uint8_t scratchpad[PSX_SCRATCH_SIZE];
+    uint8_t scratch_margin[PSX_RAM_MARGIN];    /* un acces groupe du compilateur dynamique peut deborder un peu (programme fautif) */
     bool initialized;
     /* Compilateur dynamique : une case par bloc de 256 octets de RAM contenant du code traduit. Une ecriture (CPU ou DMA)
      * sur un mot marque positionne code_dirty et elargit l'intervalle touche : le compilateur ne refait que les blocs concernes. */

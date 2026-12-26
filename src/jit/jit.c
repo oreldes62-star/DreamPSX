@@ -116,6 +116,7 @@ static struct {
     Node *page[PSX_RAM_SIZE >> 8];
     unsigned ndead;
     bool flush_all;
+    bool mirror;                   /* le jeu utilise les copies de la RAM : voir guard_mask */
     char pad1[4096];
     JrSlot jr[JR_SLOTS];           /* cibles recentes des sauts par registre */
     JrSlot jr_load[JR_SLOTS];      /* idem, arrivee avec un chargement en attente : cle = pc ^ (registre << 21), valeur dans ctx->slot[0] */
@@ -777,8 +778,8 @@ void __attribute__((used)) dreampsx_h_code_range(uint32_t at, uint32_t mask, uin
 #define ALIGN4 "\ttst #3,r0\n\tbf 90f\n"
 #define ALIGN2 "\ttst #1,r0\n\tbf 90f\n"
 /* (memoire rapide attendue a tort : la RAM est lue ici aussi, meme methode que em_strip) */
-#define ASM_STRIP "\tmov.l 94f,r3\n\tand r3,r0\n"            /* les adresses 0xa0xxxxxx (sans cache sur PS1) passent par ici */
-#define ASM_STRIP_LIT "94:\t.long 0x1fffffff\n"
+#define ASM_STRIP "\tmov.l 94f,r3\n\tand r3,r0\n"            /* adresses 0xa0xxxxxx (sans cache sur PS1) et miroirs compris */
+#define ASM_STRIP_LIT "94:\t.long 0x001fffff\n"
 #define ACCESS_LOAD(name, op, ext, align, mask) \
     ACCESS_TEST("90f", ASM_SYM(name) ":\n" align) "\t" op " @(r0,r3),r1\n\t" ext "\n\trts\n\tmov #1,r0\n90:\tmov.l 92f,r3\n\ttst r0,r3\n\tbf 93f\n" ASM_STRIP "\t" op " @(r0,r10),r1\n\t" ext "\n\trts\n\tmov #1,r0\n93:\tbra 99f\n\tnop\n\t.align 2\n91:\t.long 0x1f800000\n92:\t.long " mask "\n" ASM_STRIP_LIT
 #define ACCESS_STORE(name, op, align) \
@@ -786,8 +787,8 @@ void __attribute__((used)) dreampsx_h_code_range(uint32_t at, uint32_t mask, uin
 #define SAVE47 "\tmov.l r4,@-r15\n\tmov.l r5,@-r15\n\tmov.l r6,@-r15\n\tmov.l r7,@-r15\n\tsts.l pr,@-r15\n"
 #define LOAD47 "\tlds.l @r15+,pr\n\tmov.l @r15+,r7\n\tmov.l @r15+,r6\n\tmov.l @r15+,r5\n\trts\n\tmov.l @r15+,r4\n"
 __asm__("\t.text\n"
-    ACCESS_LOAD(dreampsx_lw, "mov.l", "nop", ALIGN4, "0x5fe00003") ACCESS_LOAD(dreampsx_lh, "mov.w", "nop", ALIGN2, "0x5fe00001") ACCESS_LOAD(dreampsx_lhu, "mov.w", "extu.w r1,r1", ALIGN2, "0x5fe00001")
-    ACCESS_LOAD(dreampsx_lb, "mov.b", "nop", "", "0x5fe00000") ACCESS_LOAD(dreampsx_lbu, "mov.b", "extu.b r1,r1", "", "0x5fe00000")
+    ACCESS_LOAD(dreampsx_lw, "mov.l", "nop", ALIGN4, "0x5f800003") ACCESS_LOAD(dreampsx_lh, "mov.w", "nop", ALIGN2, "0x5f800001") ACCESS_LOAD(dreampsx_lhu, "mov.w", "extu.w r1,r1", ALIGN2, "0x5f800001")
+    ACCESS_LOAD(dreampsx_lb, "mov.b", "nop", "", "0x5f800000") ACCESS_LOAD(dreampsx_lbu, "mov.b", "extu.b r1,r1", "", "0x5f800000")
     "\t.align 2\n99:\n" SAVE47 "\tsts pr,r6\n\tmov r0,r4\n\tmov.l 97f,r1\n\tjsr @r1\n\tmov r2,r5\n\tmov.l @(48,r11),r1\n" LOAD47 "\t.align 2\n97:\t.long " ASM_SYM(dreampsx_h_load) "\n"
     ACCESS_STORE(dreampsx_sw, "mov.l", ALIGN4) ACCESS_STORE(dreampsx_sh, "mov.w", ALIGN2) ACCESS_STORE(dreampsx_sb, "mov.b", "")
     "\t.align 2\n98:\n" SAVE47 "\tmov r1,r6\n\tmov r0,r4\n\tmov.l 97f,r1\n\tjsr @r1\n\tmov r2,r5\n" LOAD47 "\t.align 2\n97:\t.long " ASM_SYM(dreampsx_h_store) "\n"
@@ -869,6 +870,10 @@ static uint32_t extra_cycles(uint32_t ins)                /* memes couts que l'i
     if (op == 0x12u && (ins & 0x02000000u)) return (uint32_t)psx_gte_command_cycles(ins) - 1u;
     return 0u;
 }
+
+/* Bits qui doivent etre nuls dans une adresse de RAM. La PS1 repete ses 2 Mio quatre fois ; la plupart des jeux n'utilisent que la premiere copie.
+ * Tomb Raider met sa pile dans la derniere (0x807fxxxx) : les copies sont alors acceptees partout, contre une instruction de plus. */
+static uint32_t guard_mask(void) { return J.mirror ? 0x5f800000u : 0x7fe00000u; }
 
 static bool lite_alu(void) { return J.m->lite; }
 
@@ -1044,6 +1049,7 @@ static bool is_store(uint32_t op) { return op == 0x28u || op == 0x29u || op == 0
 /* r0 = adresse PS1 (deja verifiee) -> indice utilisable avec r10 */
 static void em_strip(void)
 {
+    if (J.mirror) { em_lit32(3, PSX_RAM_SIZE - 1u); em(OP_AND(0, 3)); return; }
 #ifndef DREAMPSX_KOS
     em_lit32(3, 0x1fffffffu); em(OP_AND(0, 3));     /* sur Dreamcast r10 = RAM - 0x80000000 : 0x80xxxxxx et 0x00xxxxxx tombent tous deux sur la RAM (P1 ou P0) */
 #endif
@@ -1080,7 +1086,7 @@ static unsigned ptr_for(uint32_t ins, uint32_t pc, uint32_t ndone, uint32_t cyc,
     }
     {
         const uint32_t now = J.m->cpu.gpr[rs] + (uint32_t)first, ph = now & 0x1fffffffu;
-        if (!((E.written >> rs) & 1u) && !((now & 0x7fe00000u) == 0u) && !(ph - PSX_SCRATCH_BASE < PSX_SCRATCH_SIZE)) { E.noptr |= 1u << rs; return NSLOT; }
+        if (!((E.written >> rs) & 1u) && !((now & guard_mask()) == 0u) && !(ph - PSX_SCRATCH_BASE < PSX_SCRATCH_SIZE)) { E.noptr |= 1u << rs; return NSLOT; }
     }
     /* deux passages : 1) fenetre et alignement 2) mots ecrits */
     for (unsigned pass = 0u; pass < 2u; ++pass) {
@@ -1124,7 +1130,7 @@ static unsigned ptr_for(uint32_t ins, uint32_t pc, uint32_t ndone, uint32_t cyc,
             st = em_stub(true, S_PTR_SCRATCH);
             em(OP_LDL(p, 11, 13)); em(OP_ADD(p, 0));
         } else {
-            if (align == 3u) em(OP_TST(12, 0)); else { em_lit32(2, 0x7fe00000u | align); em(OP_TST(2, 0)); }
+            if (align == 3u) em(OP_TST(12, 0)); else { em_lit32(2, guard_mask() | align); em(OP_TST(2, 0)); }
             st = em_stub(true, S_PTR);
             em_strip();
             em(OP_MOV(p, 0)); em(OP_ADD(p, 10));
@@ -1202,7 +1208,7 @@ static unsigned em_access(uint32_t ins, uint32_t pc, uint32_t ndone, uint32_t cy
             em_lit32(3, PSX_SCRATCH_BASE); em(OP_XOR(3, 0));
             em_lit32(2, ~(PSX_SCRATCH_SIZE - 1u) | bits); em(OP_TST(2, 3));
         } else if (bits == 3u) em(OP_TST(12, 0));
-        else { em_lit32(2, 0x7fe00000u | bits); em(OP_TST(2, 0)); }
+        else { em_lit32(2, guard_mask() | bits); em(OP_TST(2, 0)); }
         g = em_stub(true, J.m->lite ? (st ? S_STORE : S_LOAD) : S_BAIL);
         E.stub[g].pc = pc; E.stub[g].info = bail_info(ndone, cyc, pend);
         E.stub[g].ins = op == 0x32u ? (ins & 0x03ffffffu) | 0x8c000000u : ins;       /* LWC2 : l'aide lit un mot, comme LW */
@@ -1530,7 +1536,7 @@ static void em_cold(Stub *s)
             em(OP_LDL(s->host, 11, 13));
             em_goto(s->resume, OP_ADD(s->host, 0));
         } else {
-            em_lit32(2, 0x7fe00000u | s->align); em(OP_TST(2, 0)); bad = E.n; em(OP_BF(0));
+            em_lit32(2, guard_mask() | s->align); em(OP_TST(2, 0)); bad = E.n; em(OP_BF(0));
             em_strip();
             em(OP_MOV(s->host, 0)); em(OP_ADD(s->host, 10));
             if (s->mask) { em(OP_PUSH(1)); em(OP_MOV(1, s->host)); em_hit_call(s->mask, s->how); em(OP_POP(1)); }
@@ -1660,7 +1666,7 @@ static bool compile_len(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_
     em(OP_PUSH(8)); em(OP_PUSH(9)); em(OP_PUSH(10)); em(OP_PUSH(11));
     em(OP_PUSH(12)); em(OP_PUSH(13)); em(OP_PUSH(14)); em(0x4f22u);
     em(OP_MOV(8, 4)); em(OP_MOV(9, 4)); em(OP_ADDI(9, 64)); em(OP_MOV(10, 5)); em(OP_MOV(11, 6));
-    em_lit32(12, 0x7fe00003u); em(OP_MOVI(14, 0));      /* gardes par tous les blocs enchaines */
+    em_lit32(12, guard_mask() | 3u); em(OP_MOVI(14, 0));      /* gardes par tous les blocs enchaines */
     if (E.n & 1u) em(OP_NOP);
     const size_t body_start = E.n;
 #ifdef JIT_DEBUG_COST
@@ -1872,6 +1878,7 @@ static bool compile(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_ld)
     const unsigned links0 = J.nlinks;
     const bool nshare = noptr(pc0);
     uint32_t var, off;
+    if (!J.mirror && (m->cpu.gpr[29] & 0x5f800000u) == 0u && (m->cpu.gpr[29] & 0x600000u) != 0u) { J.mirror = true; J.flush_all = true; }
     if (m->lite && hle_vs_n < 4u && !hle_pc(pc0) && hle_vs_match(m, pc0, &var, &off)) hle_vs_pc[hle_vs_n++] = pc0;
     for (uint32_t len = JIT_MAX_INSNS; len >= 2u; len = len > 8u ? len - 8u : len / 2u) {
         memset(E_long, 0, sizeof E_long); E_far16 = false;

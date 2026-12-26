@@ -132,11 +132,13 @@ Mesures chronometrees (option `t` de `/cd/OPT.TXT` : temps PS1 et temps reel sur
 
 | Scene (Flycast, 200 MHz) | version 7a95f6d | maintenant |
 |---|---|---|
-| Crash Bandicoot 2, ecran titre | 56 % | 65 % |
+| Crash Bandicoot 2, ecran titre | 56 % | 65-67 % |
 | Crash Bandicoot 2, niveau de demonstration | 63-64 % | 67-72 % |
-| Tekken 3, vrai combat (decor tire au hasard) | 48-55 % | 53-60 % |
+| Tekken 3, vrai combat (decor tire au hasard) | 48-55 % | 52-60 % |
 
 La version cbc909e avait un defaut : LWC2 hors de la RAM principale appelait l'aide des ecritures, et les combattants de Tekken 3 disparaissaient.
 Les vitesses mesurees sur elle pour ce jeu ne valent rien. `GTE=1` dans le test differentiel couvre maintenant toutes les instructions du GTE.
+
+Tomb Raider place sa pile dans la derniere copie de la RAM (0x807fxxxx) : le compilateur l'accepte maintenant directement (`guard_mask`). En jeu : 99-100 %.
 
 Verification : `tools/test_jit_qemu.sh` compare le JIT au coeur precis sur des programmes aleatoires, maintenant aussi en mode allege (celui des jeux).

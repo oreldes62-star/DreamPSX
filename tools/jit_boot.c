@@ -36,13 +36,13 @@ int main(int c, char **v)
 {
     static PsxMachine m; static PsxDiscImage disc;
     static uint16_t vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
-    static uint8_t ram[PSX_RAM_SIZE] __attribute__((aligned(32))), bios[PSX_BIOS_SIZE] __attribute__((aligned(32)));
+    static uint8_t ram[PSX_RAM_SIZE + PSX_RAM_MARGIN] __attribute__((aligned(32))), bios[PSX_BIOS_SIZE] __attribute__((aligned(32)));
     static char cue[4096]; FILE *f;
     if (c < 6) return 1;
     f = fopen(v[1], "rb"); if (!f || fread(bios, 1, sizeof bios, f) != sizeof bios) return 2; fclose(f);
     f = fopen(v[2], "rb"); if (!f) return 3; size_t n = fread(cue, 1, sizeof cue - 1, f); fclose(f);
     g_bin = fopen(v[3], "rb"); if (!g_bin) return 4; fseek(g_bin, 0, SEEK_END); size_t sz = (size_t)ftell(g_bin);
-    psx_machine_init(&m, ram, sizeof ram, bios, sizeof bios, vram, sizeof vram / 2); psx_machine_reset(&m);
+    psx_machine_init(&m, ram, PSX_RAM_SIZE, bios, sizeof bios, vram, sizeof vram / 2); psx_machine_reset(&m);
     psx_cdrom_set_command_latency(&m.cdrom, 50000u); psx_sio0_set_ack_delay(&m.sio, 300u);
     if (!psx_disc_mount_cue_reader(&disc, cue, n, sz, rd, NULL) || !psx_cdrom_mount_disc(&m.cdrom, &disc)) return 5;
     psx_irq_set_line(&m.irq, 2u, psx_cdrom_irq_output(&m.cdrom)); psx_machine_refresh_interrupts(&m);
