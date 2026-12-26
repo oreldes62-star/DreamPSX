@@ -176,3 +176,15 @@ Crash Bandicoot 2 : titre 71 -> 73 %, niveau 76 % (inchange).
 - Essaye et abandonne : lots de 3 x 1024 cycles (Tekken 3 perd 3 points, les attentes sont reconnues plus tard).
 
 qemu-sh4 8.2 execute mal MAC.W : cette voie n'est compilee que pour la Dreamcast (DREAMPSX_KOS) et a ete verifiee dans Flycast avec tests/test_gte_reference.c.
+
+## Tekken 3 : routine de dessin native (26 decembre, nuit)
+
+La routine 0x80036cac de Tekken 3 (SLUS-00402), qui projette, eclaire et range chaque piece de personnage et de decor, prenait la moitie du temps du code
+traduit. Elle est ecrite en C dans `src/system/native.c` et reconnue par l'empreinte de tout son code ; ailleurs, ou si ce code change, le traducteur s'en charge.
+Flycast, meme suite de touches, tranches de 5 s de temps PS1 (58, 63, 68, 73 s) : 73,9 / 76,9 / 69,7 / 77,1 % -> 81,9 / 86,9 / 76,8 / 88,0 %.
+Le combat ne se deroule pas exactement pareil d'une version a l'autre (la routine s'execute d'un bloc, les interruptions passent un peu plus tard).
+
+Verification : `tools/native_compare.c` execute chaque appel des deux facons et compare registres, memoire, memoire rapide, GTE et duree.
+
+Corrige au passage : une image a piste unique sans ses videos (Tekken 3 en CHD) finissait sur un ecran noir apres l'ecran titre. La lecture de donnees au-dela de la
+fin tombait dans les pistes muettes ajoutees pour la musique et echouait sans fin. Test : `tests/test_cdrom.c`.

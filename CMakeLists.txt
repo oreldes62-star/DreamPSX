@@ -38,6 +38,7 @@ add_library(dreampsx_core STATIC
     src/jit/jit.c
     src/system/timers.c
     src/system/tweaks.c
+    src/system/native.c
 )
 
 # Lecture des CHD (libchdr, copie reduite)
@@ -94,6 +95,7 @@ set(DREAMPSX_TESTS
     test_tweaks
     test_memcard
     test_gte_reference
+    test_native
     test_gpu_texture_clip
     test_gpu_texture_wrap
     test_gpu_raw_texture

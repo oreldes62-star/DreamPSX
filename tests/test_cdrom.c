@@ -84,6 +84,29 @@ static void test_xa_clock_chunking_across_rate_boundary(void)
     }
 }
 
+/* Tekken 3 sans ses videos, en CHD : la video retiree commence juste apres la fin de l'image, la ou des pistes muettes sont ajoutees.
+ * Lire des donnees a cet endroit doit avancer dans le vide, pas echouer. */
+static void test_data_read_past_trimmed_disc(void)
+{
+    static const char cue[] = "REM DREAMPSX ALLEGE 60 30\nFILE \"A.BIN\" BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:00\n";
+    static uint8_t image[4u * 2352u];
+    static PsxCdrom drive;
+    static PsxDiscImage disc;
+    CdromReaderFixture fixture = { image, sizeof image, 0u };
+    assert(psx_disc_mount_cue_reader(&disc, cue, sizeof cue - 1u, sizeof image, cdrom_memory_read_at, &fixture));
+    assert(disc.track_count == 61u && disc.stripped);
+    for (unsigned lba = 4u; lba < 7u; ++lba) {
+        assert(psx_cdrom_init(&drive) && psx_cdrom_mount_disc(&drive, &disc));
+        select_bank(&drive, 0u);
+        assert(psx_cdrom_write8(&drive, PSX_CDROM_BASE_ADDR + 2u, 0x00u));
+        assert(psx_cdrom_write8(&drive, PSX_CDROM_BASE_ADDR + 2u, 0x02u));
+        assert(psx_cdrom_write8(&drive, PSX_CDROM_BASE_ADDR + 2u, (uint8_t)lba));
+        assert(psx_cdrom_write8(&drive, PSX_CDROM_BASE_ADDR + 1u, 0x02u));          /* Setloc */
+        assert(psx_cdrom_write8(&drive, PSX_CDROM_BASE_ADDR + 1u, 0x06u));          /* ReadN */
+        assert(drive.read_active && drive.data_count == PSX_CDROM_SECTOR_SIZE);
+    }
+}
+
 int main(void)
 {
     PsxCdrom cdrom;
@@ -91,6 +114,7 @@ int main(void)
     static uint8_t iso[PSX_CDROM_SECTOR_SIZE * 2u];
     unsigned i;
 
+    test_data_read_past_trimmed_disc();
     assert(psx_cdrom_init(&cdrom));
     assert(psx_cdrom_read8(&cdrom, PSX_CDROM_BASE_ADDR, &value));
     assert((value & 0x18u) == 0x18u); /* parameter FIFO empty and writable */

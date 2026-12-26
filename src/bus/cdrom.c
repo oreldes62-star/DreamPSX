@@ -276,7 +276,9 @@ static bool load_current_sector(PsxCdrom *cdrom)
     clear_sector_info(cdrom);
     if (cdrom->disc.mounted) {
         PsxDiscTrackMode track_mode;
-        if (!psx_disc_get_track_mode(&cdrom->disc, offset, &track_mode)) {
+        /* les pistes muettes ajoutees apres la fin ne servent qu'a la musique : pour une lecture de donnees, il n'y a rien */
+        if (!psx_disc_get_track_mode(&cdrom->disc, offset, &track_mode) ||
+            (cdrom->disc.stripped && !cdrom->cdda_play_active && offset >= cdrom->disc.sector_count)) {
             if (!cdrom->disc.stripped || cdrom->cdda_play_active) return false;
             /* fichier retire d'un disque allege : la lecture avance dans le vide au lieu d'echouer sans fin */
             memset(cdrom->sector_data, 0, PSX_CDROM_SECTOR_SIZE);

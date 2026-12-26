@@ -1,4 +1,5 @@
 #include "dreampsx/jit.h"
+#include "dreampsx/native.h"
 #include "dreampsx/fast_cpu.h"
 #include <stddef.h>
 #include <string.h>
@@ -1327,6 +1328,19 @@ static bool is_delayed(uint32_t ins, Kind k)          /* chargement avec delai :
 static bool first_reads(const PsxMachine *m, uint32_t pc, unsigned g) { const uint8_t *p = fetch_ptr(m, pc); return !p || ((reads_of(rd32(p)) >> g) & 1u); }
 static bool seen(uint32_t pc) { for (unsigned i = 0u; i < E.ntr; ++i) if (E.tr[i].pc == pc) return true; return false; }
 static inline bool hle_pc(uint32_t pc);
+/* Routines de jeu remplacees par du code natif (native.h). Leur code est marque comme traduit : une reecriture les fait oublier. */
+#define NATIVE_MAX 4u
+static PsxNative natives[NATIVE_MAX];
+static unsigned native_n;
+static void native_learn(const PsxMachine *m, uint32_t pc)
+{
+    PsxNative found;
+    if (!m->lite || native_n == NATIVE_MAX) return;
+    for (unsigned i = 0u; i < native_n; ++i) if (natives[i].pc == pc) return;
+    if (!psx_native_find(m, pc, &found)) return;
+    natives[native_n++] = found;
+    for (uint32_t a = found.pc; a < found.end; a += 4u) mark_code(a);
+}
 
 /* Le bloc traverse les sauts dont la cible est connue et les branches vers l'avant (supposees non prises : sortie de cote). */
 #ifndef JIT_FOLLOW
@@ -1374,7 +1388,7 @@ static void build_trace(PsxMachine *m, uint32_t pc0, unsigned entry_ld, uint32_t
         const bool room = dk != K_COP0 && m->lite && branches < JIT_FOLLOW && E.ntr + 4u < max;
         bool always = false, reg = false;
         t->taken = pc + 4u + ((uint32_t)(int32_t)(int16_t)ins << 2); t->next = pc + 8u;
-        if (op == 2u || op == 3u) { t->taken = ((pc + 4u) & 0xf0000000u) | ((ins & 0x03ffffffu) << 2); always = true; }
+        if (op == 2u || op == 3u) { t->taken = ((pc + 4u) & 0xf0000000u) | ((ins & 0x03ffffffu) << 2); always = true; native_learn(m, t->taken); }
         else if (op == 0u) {
             if ((ins & 63u) == 8u && rs == 31u && ra_known) { t->taken = ra; always = true; } else reg = true;
         } else if (op == 4u && rs == rt) always = true;
@@ -1923,6 +1937,7 @@ static bool hle_vs_match(const PsxMachine *m, uint32_t pc, uint32_t *var, uint32
 static inline bool hle_pc(uint32_t pc)
 {
     for (unsigned i = 0; i < hle_vs_n; i++) if (hle_vs_pc[i] == pc) return true;
+    for (unsigned i = 0; i < native_n; i++) if (natives[i].pc == pc) return true;
     return pc == 0x80054160u || pc == 0x80059d54u || pc == 0x80059dc8u;
 }
 
@@ -1938,6 +1953,7 @@ static bool compile(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_ld)
     const bool nshare = noptr(pc0);
     uint32_t var, off;
     if (!J.mirror && (m->cpu.gpr[29] & 0x5f800000u) == 0u && (m->cpu.gpr[29] & 0x600000u) != 0u) { J.mirror = true; J.flush_all = true; }
+    native_learn(m, pc0);
     if (m->lite && hle_vs_n < 4u && !hle_pc(pc0) && hle_vs_match(m, pc0, &var, &off)) hle_vs_pc[hle_vs_n++] = pc0;
     for (uint32_t len = JIT_MAX_INSNS; len >= 2u; len = len > 8u ? len - 8u : len / 2u) {
         memset(E_long, 0, sizeof E_long); E_far16 = false;
@@ -1958,7 +1974,7 @@ static bool compile(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_ld)
 
 static void flush_cache(void)
 {
-    hle_vs_n = 0u;
+    hle_vs_n = 0u; native_n = 0u;
     memset(J.tbl, 0, sizeof J.tbl);
     memset(J.map, 0, sizeof J.map);
     memset(J.near, 0, sizeof J.near);
@@ -1998,6 +2014,10 @@ static void invalidate_code(PsxMachine *m)
     for (unsigned i = 0u; i < hle_vs_n; ) {
         const uint32_t off = hle_vs_pc[i] & (PSX_RAM_SIZE - 1u);
         if (off <= high && off + 96u > low) hle_vs_pc[i] = hle_vs_pc[--hle_vs_n]; else ++i;
+    }
+    for (unsigned i = 0u; i < native_n; ) {
+        const uint32_t from = natives[i].pc & (PSX_RAM_SIZE - 1u), to = from + (natives[i].end - natives[i].pc);
+        if (from <= high && to > low) natives[i] = natives[--native_n]; else ++i;
     }
     J.st.invalidations++;
     /* un nouveau niveau vient d'etre charge et le tampon est deja bien rempli : autant repartir de zero maintenant, plutot qu'en pleine partie */
@@ -2108,6 +2128,15 @@ static bool hle_run(PsxMachine *m, uint32_t pc, uint32_t budget, uint32_t *cyc, 
 {
     PsxCpu *c = &m->cpu;
     uint32_t *g = c->gpr;
+    for (unsigned i = 0u; i < native_n; ++i) if (natives[i].pc == pc) {
+        uint32_t next, low, high;
+        if (c->load_delay_pending || !psx_native_run(m, &natives[i], &next, cyc, &low, &high)) return false;
+        for (uint32_t p = low >> 8u; p <= high >> 8u && p < PSX_RAM_SIZE >> 8u; ++p) if (J.near[p])       /* polygones poses la ou il y avait du code ? */
+            for (uint32_t a = p << 8u; a < (p + 1u) << 8u; a += 4u) if (a >= (low & ~3u) && a < high) dreampsx_h_code_hit(a);
+        c->pc = next; c->next_pc = next + 4u;
+        *ins = *cyc / 2u;
+        return true;
+    }
     if (pc == 0x80054160u) {
         if (!hle_sig(m, pc, hle_sig_delay, 13)) return false;
         if (c->load_delay_pending) {                     /* le 1er mot est un nop : le chargement en attente (delai de la branche) s'applique ici */

@@ -32,6 +32,7 @@ CORE_SOURCES = \
     ../../../src/jit/jit.c \
     ../../../src/system/timers.c \
     ../../../src/system/tweaks.c \
+    ../../../src/system/native.c \
     ../../../src/platform/dreamcast/kos_audio_backend.c
 
 CHD = ../../../third_party/libchdr
