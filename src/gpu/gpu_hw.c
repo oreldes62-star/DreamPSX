@@ -379,9 +379,19 @@ static bool hw_background_visible(const PsxGpu *gpu, const PsxHwList *l)
     return false;
 }
 
+/* Tous les sommets, couleurs et textures comprises : en fin de manche Tekken 3 empile des centaines de polygones au meme endroit,
+ * et une empreinte faite des seules positions rendait la recherche quadratique (300 ms). */
+static inline unsigned hw_prim_hash(const PsxHwTri *t)
+{
+    const unsigned char *const p = (const unsigned char *)t->v;
+    uint32_t h = t->n;
+    for (size_t i = 0u; i < sizeof t->v[0] * t->n; i += 4u) { uint32_t w; memcpy(&w, p + i, 4u); h = ((h << 5) | (h >> 27)) ^ w; h += h >> 13; }
+    return (h ^ (h >> 11) ^ (h >> 22)) & 1023u;
+}
+
 static void hw_settle(const PsxGpu *gpu, PsxHwList *l)
 {
-    static uint16_t kept[HW_KEEP_MAX], chain[PSX_HW_MAX_TRIS], head[256];
+    static uint16_t kept[HW_KEEP_MAX], chain[PSX_HW_MAX_TRIS], head[1024];
     PsxHwList *const old = l->prev;
     uint32_t rows[PSX_HW_ROWS], wanted[PSX_HW_ROWS], rim[PSX_HW_ROWS];      /* rim : cases en partie hors de la zone redessinee */
     unsigned n = 0u, fresh, holes, black = 0u;
@@ -399,9 +409,8 @@ static void hw_settle(const PsxGpu *gpu, PsxHwList *l)
             if (x0 <= l->right && old->cover[q][c] > 0.0f && (x0 < l->zone_l || y0 < l->zone_t || x1 > l->zone_r || y1 > l->zone_b)) rim[q] |= 1u << c;
         }
     }
-#define HW_PRIM_HASH(t) ((unsigned)((int)(t)->v[0].x * 7 + (int)(t)->v[0].y * 31 + (int)(t)->v[2].x) & 255u)
     memset(head, 0, sizeof head);
-    for (unsigned i = 0u; i < l->count; ++i) { const unsigned h = HW_PRIM_HASH(&l->tri[i]); chain[i] = head[h]; head[h] = (uint16_t)(i + 1u); }
+    for (unsigned i = 0u; i < l->count; ++i) { const unsigned h = hw_prim_hash(&l->tri[i]); chain[i] = head[h]; head[h] = (uint16_t)(i + 1u); }
     for (unsigned i = old->count; i-- > 0u && n < HW_KEEP_MAX && l->count + n < PSX_HW_MAX_TRIS; ) {
         const PsxHwTri *const t = &old->tri[i];
         float x0 = t->v[0].x, x1 = x0, y0 = t->v[0].y, y1 = y0;
@@ -437,7 +446,7 @@ static void hw_settle(const PsxGpu *gpu, PsxHwList *l)
                     if ((int)x0 <= left && (int)y0 <= top && (int)x1 - 1 >= right && (int)y1 - 1 >= bottom) { rows[r] &= ~(1u << c); rim[r] &= ~(1u << c); }
                 }
         }
-        for (unsigned k = head[HW_PRIM_HASH(t)]; k != 0u && need; k = chain[k - 1u]) {       /* redessine a l'identique */
+        for (unsigned k = head[hw_prim_hash(t)]; k != 0u && need; k = chain[k - 1u]) {       /* redessine a l'identique */
             const PsxHwTri *const f = &l->tri[k - 1u];
             if (f->n == t->n && (f->tex != 0u) == (t->tex != 0u) && memcmp(f->v, t->v, sizeof t->v[0] * t->n) == 0) need = false;
         }

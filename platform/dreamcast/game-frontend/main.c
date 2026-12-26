@@ -27,7 +27,7 @@
 static uint8_t ram[PSX_RAM_SIZE + PSX_RAM_MARGIN] __attribute__((aligned(32)));
 static uint8_t bios[PSX_BIOS_SIZE] __attribute__((aligned(32)));
 static uint16_t vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT] __attribute__((aligned(32)));
-static uint32_t jit_buf[(3u * 1024u * 1024u) / 4u] __attribute__((aligned(4096)));
+static uint32_t jit_buf[(17u * 256u * 1024u) / 4u] __attribute__((aligned(4096)));
 static PsxMachine machine;
 static PsxGameImage image;
 static PsxDiscImage disc;
@@ -59,7 +59,7 @@ static void fail_screen(const char *m)          /* avant que le menu existe */
 /* Cache de lecture : blocs de 64 Ko (16 blocs, remplacement tournant). Le BIOS PS1 relit les memes secteurs et les jeux lisent
  * surtout a la suite : un fil d'execution lit (et decompresse, pour un CHD) les blocs suivants en avance pendant que l'emulation tourne. */
 #define RC_BLK 65536u
-#define RC_N 16u
+#define RC_N 8u
 #define RC_AHEAD 2u
 static uint8_t g_rc_data[RC_N][RC_BLK] __attribute__((aligned(32)));
 static uint32_t g_rc_idx[RC_N];
@@ -67,6 +67,7 @@ static uint32_t g_rc_len[RC_N];
 static volatile bool g_rc_ok[RC_N];
 static unsigned g_rc_next;
 static volatile unsigned g_rc_pin = RC_N;         /* bloc en cours de copie par l'emulation : ne pas le remplacer */
+static bool g_rc_log;
 static uint64_t g_rc_us;            /* temps passe a attendre le disque (affiche : "dsk") */
 static uint32_t g_rc_last = 0xfffffffeu;
 static volatile uint32_t g_rc_want = 0xffffffffu; /* premier bloc a lire en avance */
@@ -121,7 +122,7 @@ static bool rc_fetch(uint32_t blk, unsigned *slot)
         const bool ok = rc_load(blk, slot);
         if (ok) g_rc_pin = *slot;
         mutex_unlock(&g_rc_lock);
-        g_rc_us += timer_us_gettime64() - t0;
+        { const uint32_t us = (uint32_t)(timer_us_gettime64() - t0); g_rc_us += us; if (g_rc_log) dbgio_printf("L %u %u %u\n", (unsigned)(machine.elapsed_system_cycles / 33869u), (unsigned)blk, (unsigned)us); }      /* t : attente du disque */
         if (!ok) return false;
     }
     g_rc_pin = *slot;
@@ -182,7 +183,7 @@ static bool has_opt(char c) { for (const char *p = g_opt; *p; ++p) if (*p == c) 
 
 /* Mesures reproductibles : /cd/PLAY.TXT facultatif, « instant:boutons:duree » separes par des virgules (centiemes de seconde PS1, boutons en
  * hexadecimal, 1 = appuye), comme la variable PLAY des outils de bureau. */
-static char g_play[400];
+static char g_play[1600];
 static uint16_t script_buttons(void)
 {
     const uint32_t now = (uint32_t)(machine.elapsed_system_cycles / 338688u);
@@ -333,6 +334,8 @@ static PauseChoice run_game(const char *title, const char **error)
         }
         machine.audio_muted = !priming && (!audio_backend.initialized || audio_backend.paused);   /* pas de son a fabriquer si rien n'est joue */
         uint64_t ta = timer_us_gettime64();
+        const uint64_t rc_before = g_rc_us;
+        PsxJitStats before; if (g_rc_log) psx_jit_get_stats(&before);
         /* mode rapide : instructions simples en ligne, cas rares via le coeur precis */
         if (!psx_jit_run(&machine, (uint32_t)TICK_CYCLES)) {
             psx_kos_audio_backend_pause(&audio_backend);
@@ -344,6 +347,12 @@ static PauseChoice run_game(const char *title, const char **error)
         show_saves_news();
         menu_notice_poll();
         uint64_t tb = timer_us_gettime64();
+        if (g_rc_log && tb - ta > 40000u) {                     /* t : un pas de 10 ms qui en prend plus de 40 */
+            PsxJitStats is; psx_jit_get_stats(&is);
+            dbgio_printf("G %u pas %u ms, disque %u ms, blocs +%u, vidages +%u, code reecrit %u fois, tours +%u\n", (unsigned)(machine.elapsed_system_cycles / 33869u),
+                         (unsigned)((tb - ta) / 1000u), (unsigned)((g_rc_us - rc_before) / 1000u), (unsigned)(is.blocks_compiled - before.blocks_compiled),
+                         (unsigned)(is.flushes - before.flushes), (unsigned)(is.invalidations - before.invalidations), (unsigned)(is.block_runs - before.block_runs));
+        }
         /* Son : seulement si l'emulation tient la cadence en moyenne (un seul pas rapide ne suffit pas), sinon il hacherait et ferait lire la
          * musique du disque pour rien. speed_pct = vitesse moyenne en %, mise a jour toutes les 20 mesures. */
         if (!audio_backend.initialized || audio_backend.paused) {
@@ -421,6 +430,7 @@ int main(int argc, char **argv)
     storage_init();
     settings_load();
     (void)storage_read_small("/cd/OPT.TXT", g_opt, sizeof g_opt);
+    g_rc_log = has_opt('t');
     (void)storage_read_small("/cd/PLAY.TXT", g_play, sizeof g_play);
     if (has_opt('g')) { storage_scan(); if (g_game_count) next = &g_games[0]; }
     bool have_bios = storage_load_bios(bios);

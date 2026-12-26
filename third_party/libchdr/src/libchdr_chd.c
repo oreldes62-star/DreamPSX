@@ -745,7 +745,9 @@ static chd_error cdlz_codec_decompress(void *codec, const uint8_t *src, uint32_t
 		if ((src[framenum / 8] & (1 << (framenum % 8))) != 0)
 		{
 			memcpy(sector, s_cd_sync_header, sizeof(s_cd_sync_header));
+#ifndef DREAMPSX_CHD_NO_ECC	/* les codes correcteurs ne servent pas a l'emulation et coutent un quart de la lecture */
 			ecc_generate(sector);
+#endif
 		}
 #endif
 	}
@@ -845,7 +847,9 @@ static chd_error cdzl_codec_decompress(void *codec, const uint8_t *src, uint32_t
 		if ((src[framenum / 8] & (1 << (framenum % 8))) != 0)
 		{
 			memcpy(sector, s_cd_sync_header, sizeof(s_cd_sync_header));
+#ifndef DREAMPSX_CHD_NO_ECC	/* les codes correcteurs ne servent pas a l'emulation et coutent un quart de la lecture */
 			ecc_generate(sector);
+#endif
 		}
 #endif
 	}
@@ -1222,7 +1226,9 @@ static chd_error cdzs_codec_decompress(void *codec, const uint8_t *src, uint32_t
 		if ((src[framenum / 8] & (1 << (framenum % 8))) != 0)
 		{
 			memcpy(sector, s_cd_sync_header, sizeof(s_cd_sync_header));
+#ifndef DREAMPSX_CHD_NO_ECC	/* les codes correcteurs ne servent pas a l'emulation et coutent un quart de la lecture */
 			ecc_generate(sector);
+#endif
 		}
 #endif
 	}

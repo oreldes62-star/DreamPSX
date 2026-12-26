@@ -188,3 +188,12 @@ Verification : `tools/native_compare.c` execute chaque appel des deux facons et 
 
 Corrige au passage : une image a piste unique sans ses videos (Tekken 3 en CHD) finissait sur un ecran noir apres l'ecran titre. La lecture de donnees au-dela de la
 fin tombait dans les pistes muettes ajoutees pour la musique et echouait sans fin. Test : `tests/test_cdrom.c`.
+
+## Saccades en combat (26 decembre, fin de soiree)
+
+Tekken 3, coups varies en continu : le tampon de code traduit (3 Mio) debordait toutes les 15 a 28 s de temps PS1 ; il etait vide puis retraduit d'un coup (gel de 0,6 s environ).
+- Code froid interprete pendant JIT_WARMUP (8) passages, arrete aux vraies fins de bloc, avant d'etre traduit. Tampon : 3 -> 4,25 Mio ; cache du disque : 1 Mio -> 512 Kio.
+  Plus aucun vidage en 100 s de combat. Crash Bandicoot 2, niveau : 76 -> 82 %, titre 73 -> 74 %.
+- hw_settle : empreinte de tous les sommets (fin de manche de Tekken 3 : 310 -> 119 ms).
+- CHD : codes correcteurs non recalcules (DREAMPSX_CHD_NO_ECC), attentes 25 a 45 % plus courtes. La somme de controle des blocs n'est alors plus verifiee.
+- Option `t` de `/cd/OPT.TXT` : `L` = attente du disque, `G` = pas de plus de 40 ms, avec sa cause probable.

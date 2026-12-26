@@ -47,8 +47,8 @@ int main(int c, char **v)
     psx_cdrom_set_command_latency(&m.cdrom, 50000u); psx_sio0_set_ack_delay(&m.sio, 300u);
     if (!psx_disc_mount_cue_reader(&disc, cue, n, sz, rd, NULL) || !psx_cdrom_mount_disc(&m.cdrom, &disc)) return 5;
     psx_irq_set_line(&m.irq, 2u, psx_cdrom_irq_output(&m.cdrom)); psx_machine_refresh_interrupts(&m);
-    code = mmap(NULL, 3u << 20, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (!psx_jit_init(&m, code, 3u << 20)) return 6;
+    code = mmap(NULL, 17u << 18, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (!psx_jit_init(&m, code, 17u << 18)) return 6;
     m.lite = !getenv("EXACT"); m.audio_muted = getenv("MUTE") != NULL;
     static PsxGpuHw hw; if (getenv("HW")) { psx_gpu_hw_init(&hw); m.gpu.hw = &hw; }
     const unsigned a = (unsigned)(atof(v[4]) * 100), b = a + (unsigned)(atof(v[5]) * 100);

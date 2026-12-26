@@ -1972,8 +1972,32 @@ static bool compile(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_ld)
     return false;
 }
 
+/* Code froid : un endroit nouveau est d'abord interprete, et traduit apres JIT_WARMUP passages. Traduire coute autant que l'interpreter des
+ * dizaines de fois, et ce qui ne sert presque jamais n'occupe plus le tampon (plein, il doit etre vide et tout refait d'un coup). */
+#ifndef JIT_WARMUP
+#define JIT_WARMUP 8u
+#endif
+#define HEAT_SIZE 32768u
+#define COLD_RUN 32u                 /* instructions interpretees par passage, au plus */
+static uint8_t heat[HEAT_SIZE];
+static inline uint8_t *heat_of(uint32_t pc) { return &heat[((pc >> 2) ^ (pc >> 15)) & (HEAT_SIZE - 1u)]; }
+
+/* Jusqu'a la premiere branche comprise, avec sa case de delai : s'arreter ailleurs ferait naitre des entrees de blocs inutiles. */
+static uint32_t cold_length(const PsxMachine *m, uint32_t pc)
+{
+    for (uint32_t n = 0u; n < COLD_RUN; ++n) {
+        const uint8_t *const p = fetch_ptr(m, pc + 4u * n);
+        if (!p) return n ? n : 1u;
+        const uint32_t ins = rd32(p), op = ins >> 26, fn = ins & 63u;
+        if ((op >= 1u && op <= 7u) || (op == 0u && (fn == 8u || fn == 9u))) return n + 2u;
+    }
+    return COLD_RUN;
+}
+
 static void flush_cache(void)
 {
+    /* tampon plein : ce qui etait chaud le reste, inutile de le remettre a l'epreuve */
+    if (J.used_hw < J.cap_hw / 2u) memset(heat, 0, sizeof heat);
     hle_vs_n = 0u; native_n = 0u;
     memset(J.tbl, 0, sizeof J.tbl);
     memset(J.map, 0, sizeof J.map);
@@ -2624,6 +2648,21 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
                          (m->cop0_status & (SR_USER | SR_ISOLATE)) || (pc & 3u);
         const bool force_mmio_off = false;
         force_step = false;
+
+        if (!step_only && !bounded && m->lite && !m->defer_advance && JIT_WARMUP != 0u && (pc & 0x1fffffffu) < PSX_RAM_MIRROR_END &&
+            !(ent->state != 0u && ent->pc == pc && ent->entld == entry_ld) && !hle_pc(pc)) {
+            uint8_t *const h = heat_of(pc);
+            if (*h < JIT_WARMUP) {
+                uint32_t d = 0u;
+                ++*h;
+                FLUSH();
+                const uint64_t at = m->elapsed_system_cycles;
+                if (!psx_fast_run_ex(m, 0x7fffffffu, cold_length(m, pc), &d)) return false;
+                insns += d ? d : 1u;
+                since_flush += (uint32_t)(m->elapsed_system_cycles - at);
+                continue;
+            }
+        }
 
         if (!step_only) {
             if (ent->state == 0u || ent->pc != pc || ent->entld != entry_ld || (ent->state == 2u && ent->body != dead_end_key(m, pc))) {
