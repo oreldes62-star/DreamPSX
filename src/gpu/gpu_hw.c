@@ -1050,15 +1050,37 @@ void psx_gpu_hw_line(PsxGpu *gpu, uint32_t xy0, uint32_t c0, uint32_t xy1, uint3
     hw_push(gpu, l, q, 4, 0u, (gpu->command & (1u << 25u)) ? ((gpu->draw_mode >> 5u) & 3u) + 1u : 0u, &area);
 }
 
-void psx_gpu_hw_fill(PsxGpu *gpu, uint32_t command, uint32_t xy, uint32_t wh)
+static uint32_t hw_tiles_sum(const PsxGpuHw *hw, unsigned x, unsigned y, unsigned w, unsigned h)
+{
+    unsigned c1 = (x + w - 1u) / 64u, r1 = (y + h - 1u) / 32u;
+    uint32_t sum = 0u;
+    if (c1 > 15u) c1 = 15u;
+    if (r1 > 15u) r1 = 15u;
+    for (unsigned r = y / 32u; r <= r1; ++r) for (unsigned c = x / 64u; c <= c1; ++c) sum += hw->tile_gen[r * 16u + c];
+    return sum;
+}
+
+bool psx_gpu_hw_fill(PsxGpu *gpu, uint32_t command, uint32_t xy, uint32_t wh, uint16_t color)
 {
     PsxGpuHw *hw = gpu->hw;
     const unsigned x = (xy & 0x3ffu) & ~15u, y = (xy >> 16u) & 0x1ffu;
     const unsigned w = ((wh & 0x3ffu) + 15u) & ~15u, h = (wh >> 16u) & 0x1ffu;
     const HwRect r = { (int)x, (int)y, (int)(x + w) - 1, (int)(y + h) - 1 };
     PsxHwVertex p;
-    if (w == 0u || h == 0u) return;
-    psx_gpu_hw_texture_dirty(gpu, x, y, w, h);
+    bool known = false;
+    if (w == 0u || h == 0u) return false;
+    xy = x | y << 16; wh = w | h << 16;
+    for (unsigned i = 0u; i < 4u && !known; ++i)          /* les compteurs ne font que monter : meme somme, rien n'a ete ecrit depuis */
+        known = hw->filled[i].valid && hw->filled[i].xy == xy && hw->filled[i].wh == wh && hw->filled[i].color == color &&
+                hw->filled[i].sum == hw_tiles_sum(hw, x, y, w, h);
+    if (!known) {
+        unsigned i = 0u;
+        while (i < 4u && !(hw->filled[i].valid && hw->filled[i].xy == xy && hw->filled[i].wh == wh)) ++i;
+        if (i == 4u) { i = hw->filled_next; hw->filled_next = (i + 1u) & 3u; }
+        psx_gpu_hw_texture_dirty(gpu, x, y, w, h);
+        hw->filled[i].xy = xy; hw->filled[i].wh = wh; hw->filled[i].color = color; hw->filled[i].valid = true;
+        hw->filled[i].sum = hw_tiles_sum(hw, x, y, w, h);
+    }
     if (!hw->cur_valid) hw_target(gpu);      /* premier effacement d'un nouveau tampon */
     memset(&p, 0, sizeof p);
     p.r = (uint8_t)(command & 0xffu); p.g = (uint8_t)((command >> 8u) & 0xffu); p.b = (uint8_t)((command >> 16u) & 0xffu);
@@ -1075,4 +1097,5 @@ void psx_gpu_hw_fill(PsxGpu *gpu, uint32_t command, uint32_t xy, uint32_t wh)
             hw_quad(gpu, l, (float)r.l, (float)r.t, (float)(r.r + 1), (float)(r.b + 1), &p, 0, 0, 0, 0, 0u, 0u, &c);
         }
     }
+    return known;
 }

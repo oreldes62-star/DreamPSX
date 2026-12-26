@@ -501,7 +501,7 @@ static void em_gte_write(unsigned i)                      /* r1 -> registre */
 
 /* Acces hors RAM faits sans quitter le bloc (mode allege) : scratchpad, ROM du BIOS et registres qui changent lentement.
  * Retourne 0 si le chemin general doit s'en charger. */
-typedef struct { uint32_t pc, val; uint32_t gpr[32]; uint8_t other; bool valid; } IdleState;
+typedef struct { uint32_t pc, val; uint32_t gpr[32]; uint8_t other; bool valid, copied; } IdleState;
 static IdleState idle_io;
 static bool idle_same(IdleState *s, const PsxCpu *c, uint32_t pc, uint32_t val);
 static bool idle_wanted, flush_wanted;
@@ -1466,11 +1466,13 @@ static bool idle_same(IdleState *s, const PsxCpu *c, uint32_t pc, uint32_t val)
     s->other = 0u;
     if (s->valid && s->pc == pc && s->val == val) {
         unsigned i = 1u;
-        while (i < 32u && s->gpr[i] == c->gpr[i]) i++;
+        if (s->copied) while (i < 32u && s->gpr[i] == c->gpr[i]) i++;
         if (i == 32u) return true;
+        memcpy(s->gpr, c->gpr, sizeof s->gpr);                 /* les registres ne sont releves qu'a la deuxieme lecture identique */
+        s->copied = true;
+        return false;
     }
-    s->pc = pc; s->val = val; s->valid = true;
-    memcpy(s->gpr, c->gpr, sizeof s->gpr);
+    s->pc = pc; s->val = val; s->valid = true; s->copied = false;
     return false;
 }
 

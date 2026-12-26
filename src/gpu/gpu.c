@@ -139,12 +139,12 @@ uint64_t psx_gpu_estimate_vram_copy_cycles_x100(unsigned encoded_width,
 static void execute_fill_rectangle(PsxGpu *gpu, uint32_t command,
                                     uint32_t xy, uint32_t wh)
 {
-    if (gpu->hw) psx_gpu_hw_fill(gpu, command, xy, wh);
     const unsigned x = (xy & 0x3ffu) & ~15u;
     const unsigned y = (xy >> 16u) & 0x1ffu;
     const unsigned width = ((wh & 0x3ffu) + 15u) & ~15u;
     const unsigned height = (wh >> 16u) & 0x1ffu;
     const uint16_t color = rgb24_to_rgb15(command);
+    if (gpu->hw && psx_gpu_hw_fill(gpu, command, xy, wh, color)) return;
 
     /* x et width sont multiples de 16 : premiere ligne ecrite pixel par pixel, les suivantes copiees */
     const unsigned columns = width > PSX_GPU_VRAM_WIDTH - x ? PSX_GPU_VRAM_WIDTH - x : width;

@@ -91,6 +91,8 @@ typedef struct PsxGpuHw {
     int clip_l, clip_t, clip_r, clip_b;   /* zone de dessin limitee au tampon vise */
     bool cur_valid;              /* faux : la zone, le decalage ou l'affichage a change, a recalculer */
     uint32_t tile_gen[256];      /* compteurs de modification par bloc 64x32 de la VRAM */
+    struct { uint32_t xy, wh, sum; uint16_t color; bool valid; } filled[4];   /* derniers effacements : a refaire dans la VRAM seulement si elle a change */
+    unsigned filled_next;
     uint32_t clock;
     uint32_t dropped;            /* triangles perdus (liste pleine) */
     /* Saut d'image. Quand l'emulation est en retard et que le jeu dessine a chaque VBlank, une image sur deux n'aurait de toute facon pas le temps
@@ -117,7 +119,8 @@ void psx_gpu_hw_gouraud_tri(PsxGpu *gpu);
 void psx_gpu_hw_textured_tri(PsxGpu *gpu, bool modulate, bool semi, bool gouraud);
 void psx_gpu_hw_rect(PsxGpu *gpu, unsigned width, unsigned height);
 void psx_gpu_hw_textured_rect(PsxGpu *gpu, unsigned width, unsigned height, bool modulate, bool semi);
-void psx_gpu_hw_fill(PsxGpu *gpu, uint32_t command, uint32_t xy, uint32_t wh);
+/* Rend vrai si la VRAM contient deja cette couleur dans tout le rectangle : rien a y ecrire. */
+bool psx_gpu_hw_fill(PsxGpu *gpu, uint32_t command, uint32_t xy, uint32_t wh, uint16_t color);
 void psx_gpu_hw_area_changed(PsxGpu *gpu);
 void psx_gpu_hw_display_changed(PsxGpu *gpu);
 void psx_gpu_hw_vram_dirty(PsxGpu *gpu, unsigned x, unsigned y, unsigned w, unsigned h);      /* les deux a la fois : */
