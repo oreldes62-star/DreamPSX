@@ -128,7 +128,7 @@ static uint16_t play_buttons(double t)
 
 /* hw_dump bios.bin secondes 0|1 image.ppm [jeu.cue|bin|iso|chd]
  * variables : PLAY (manette), EVERY=n (une image toutes les n secondes : image.ppm.NNN), LITE=1, PCS=1 (echantillons du compteur ordinal),
- * RAMOUT=fichier (RAM a la fin), VRAMOUT=image de la VRAM */
+ * POKE (memoire), RAMOUT=fichier (RAM a la fin), VRAMOUT=image de la VRAM */
 int main(int argc, char **argv)
 {
     FILE *f = fopen(argv[1], "rb");
@@ -158,6 +158,11 @@ int main(int argc, char **argv)
     for (unsigned i = 0; i < frames; ++i) {
         psx_sio0_set_buttons(&m.sio, play_buttons(i / 100.0));
         psx_fast_run(&m, 338688u);
+        for (const char *p = getenv("POKE"); p && *p; ) {          /* POKE="instant:adresse:octets:valeur,..." : change la RAM une fois (aller droit a une scene) */
+            double at; unsigned a, n; int v;
+            if (sscanf(p, "%lf:%x:%u:%i", &at, &a, &n, &v) == 4 && i == (unsigned)(at * 100 + .5)) memcpy(&ram[a & 0x1fffff], &v, n);
+            p = strchr(p, ','); if (p) ++p;
+        }
         if (getenv("PCS") && i + 100u >= frames) printf("%08x\n", m.cpu.pc);
         if (getenv("EVERY") && (i + 1u) % (unsigned)(100 * atoi(getenv("EVERY"))) == 0u) {
             char name[512]; snprintf(name, sizeof name, "%s.%03u", out, (i + 1u) / 100u); shot(name, use_hw);

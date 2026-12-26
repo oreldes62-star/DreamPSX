@@ -551,7 +551,7 @@ int main(void)
     assert(psx_gte_read_data(&gte, 19u, &value) && value == 0u);
     assert(psx_gte_read_control(&gte, 31u, &value));
     assert((value & (1u << 17u)) != 0u);
-    assert((value & (1u << 18u)) == 0u);
+    assert((value & (1u << 18u)) != 0u);
 
     /* RTPT transforms V0/V1/V2 and leaves their results in FIFO order. */
     psx_gte_reset(&gte);
@@ -1004,7 +1004,7 @@ int main(void)
     assert(psx_gte_write_data(&gte, 0u, 0x7fff0000u)); /* V0.y=32767 */
     assert(psx_gte_execute(&gte, 0x4a000012u));
     assert(psx_gte_read_control(&gte, 31u, &value));
-    assert((value & (1u << 28u)) != 0u);
+    assert((value & (1u << 29u)) != 0u);
     assert((value & (1u << 31u)) != 0u);
 
     psx_gte_reset(&gte);
@@ -1013,7 +1013,7 @@ int main(void)
     assert(psx_gte_write_data(&gte, 0u, 0x80000000u)); /* V0.y=-32768 */
     assert(psx_gte_execute(&gte, 0x4a000012u));
     assert(psx_gte_read_control(&gte, 31u, &value));
-    assert((value & (1u << 25u)) != 0u);
+    assert((value & (1u << 26u)) != 0u);
     assert((value & (1u << 31u)) != 0u);
 
     /* MVMVA positive/negative 44-bit overflow on MAC3. */
@@ -1023,7 +1023,7 @@ int main(void)
     assert(psx_gte_write_data(&gte, 1u, 0x00007fffu)); /* V0.z=32767 */
     assert(psx_gte_execute(&gte, 0x4a000012u));
     assert(psx_gte_read_control(&gte, 31u, &value));
-    assert((value & (1u << 26u)) != 0u);
+    assert((value & (1u << 28u)) != 0u);
     assert((value & (1u << 31u)) != 0u);
 
     psx_gte_reset(&gte);

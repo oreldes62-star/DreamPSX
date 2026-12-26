@@ -93,6 +93,7 @@ set(DREAMPSX_TESTS
     test_gte_fast
     test_tweaks
     test_memcard
+    test_gte_reference
     test_gpu_texture_clip
     test_gpu_texture_wrap
     test_gpu_raw_texture

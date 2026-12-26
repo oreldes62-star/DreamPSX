@@ -786,6 +786,18 @@ static void hw_vertex(PsxGpu *gpu, PsxHwVertex *v, uint32_t xy, uint32_t color)
  * (un seul texel, comme la peau dans Tomb Raider) vise le centre ; les autres sont decalees d'un rien. */
 #define HW_TEXEL_BIAS(low, high) ((low) == (high) ? 0.5f : 0.03125f)
 
+/* La texture est-elle prise dans une image dessinee par le PowerVR ? Cette image n'existe pas dans la VRAM de la PS1, qui y est restee noire. */
+static __attribute__((noinline)) bool hw_reads_screen(const PsxGpuHw *hw, uint32_t tpage, unsigned u0, unsigned v0, unsigned u1, unsigned v1)
+{
+    const int x = (int)(tpage & 15u) * 64, y = (int)((tpage >> 4u) & 1u) * 256;
+    for (unsigned i = 0u; i < PSX_HW_LISTS; ++i) {
+        const PsxHwList *const l = hw->list[i];
+        if (l->used && l->confirmed && !l->vram_bg && l->count != 0u && x + (int)u0 >= l->left && x + (int)u1 <= l->right &&
+            y + (int)v0 >= l->top && y + (int)v1 <= l->bottom + 16) return true;
+    }
+    return false;
+}
+
 /* Recopiee pour chaque genre de polygone (n, gouraud, textured constants) : pas de question a se poser a chaque sommet. */
 static inline __attribute__((always_inline)) bool hw_poly(PsxGpu *gpu, const uint32_t *w, const unsigned n, const bool gouraud, const bool textured)
 {
@@ -822,13 +834,29 @@ static inline __attribute__((always_inline)) bool hw_poly(PsxGpu *gpu, const uin
     l = hw_current(gpu);
     if (op & 2u) blend = ((gpu->draw_mode >> 5u) & 3u) + 1u;
     if (textured) {
-        const uint32_t page = (uv[1] & 0xffff0000u) | (uv[0] >> 16u);
+        const uint32_t page = (uv[1] & 0xffff0000u) | (uv[0] >> 16u), tpage_word = uv[1] >> 16u;
         const uint32_t window = gpu->texture_window_mask_x | (uint32_t)gpu->texture_window_mask_y << 8u | (uint32_t)gpu->texture_window_offset_x << 16u | (uint32_t)gpu->texture_window_offset_y << 24u;
         unsigned u0 = uv[0] & 255u, u1 = u0, v0 = (uv[0] >> 8u) & 255u, v1 = v0;
         for (unsigned i = 1u; i < n; ++i) {
             const unsigned u = uv[i] & 255u, v = (uv[i] >> 8u) & 255u;
             if (u < u0) u0 = u; else if (u > u1) u1 = u;
             if (v < v0) v0 = v; else if (v > v1) v1 = v;
+        }
+        /* Cristal de sauvegarde de Tomb Raider : ses facettes refletent l'ecran. Elles deviennent du verre teinte, plus ou moins clair selon l'endroit
+         * vise par la texture. (Les formes qui couvrent l'ecran, elles, sont des effets d'un autre genre : inchangees.) */
+        if (((tpage_word >> 7u) & 3u) == 2u && !raw && x1 - x0 < 256 && y1 - y0 < 160 && hw_reads_screen(gpu->hw, tpage_word, u0, v0, u1, v1)) {
+            PsxHwVertex g[4];
+            for (unsigned i = 0u; i < n; ++i) {
+                const int v = (int)((uv[i] >> 8u) & 255u) - 128;
+                const uint32_t shade = (300u - (uint32_t)(v < 0 ? -v : v)) * (170u + ((uv[i] & 255u) >> 1u)) >> 8u;      /* clair au milieu, sombre aux pointes */
+                uint32_t q[3];
+                for (unsigned k = 0u; k < 3u; ++k) { const uint32_t p = (c[i] >> (8u * k)) & 255u; q[k] = p * p * shade >> 16u; if (q[k] > 255u) q[k] = 255u; }
+                g[i].x = (float)x[i]; g[i].y = (float)y[i]; g[i].u = g[i].v = 0.0f;
+                hw_color(&g[i], q[0] | q[1] << 8u | q[2] << 16u);
+            }
+            hw_push(gpu, l, g, 3, 0u, 1u, &area);
+            if (n == 4u) hw_push(gpu, l, g + 1, 3, 0u, 1u, &area);
+            return true;
         }
         if (l->last_tex != 0u && l->last_page == page && l->last_window == window) tex = l->last_tex;
         else {
