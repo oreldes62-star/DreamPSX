@@ -53,9 +53,11 @@ static bool key_eq(const PsxHwTexKey *a, const PsxHwTexKey *b)
 static void (*g_overlay)(void);
 void hwpvr_set_overlay(void (*draw)(void)) { g_overlay = draw; }
 
+static void font_capture(void);
 bool hwpvr_init(void)
 {
     pvr_init_params_t p;
+    font_capture();
     memset(&p, 0, sizeof p);
     p.opb_sizes[PVR_LIST_OP_POLY] = PVR_BINSIZE_16;
     p.opb_sizes[PVR_LIST_OP_MOD] = PVR_BINSIZE_0;
@@ -321,6 +323,41 @@ static void draw_quad(int list_id, pvr_ptr_t tex, int fmt, int tw, int th, float
     v.x = x1; v.y = y1; v.u = u1;   v.v = v1;   pvr_prim(&v, sizeof v);
 }
 
+/* Police du BIOS (12x24), copiee au demarrage : pendant une lecture du disque en flux, le vrai BIOS la garde verrouillee (elle partage le bus du
+ * lecteur) et bfont_draw attendrait sans fin. */
+#define FONT_W 12u
+#define FONT_H 24u
+static uint16_t g_font[95][FONT_H];
+
+static void font_capture(void)
+{
+    static uint16_t cell[FONT_W * FONT_H];
+    bfont_set_foreground_color(0xffffffffu);
+    bfont_set_background_color(0x00000000u);
+    for (unsigned c = 0u; c < 95u; ++c) {
+        const char s[2] = { (char)(c + 32u), 0 };
+        memset(cell, 0, sizeof cell);
+        bfont_draw_str(cell, FONT_W, 1, s);
+        for (unsigned y = 0u; y < FONT_H; ++y) {
+            unsigned bits = 0u;
+            for (unsigned x = 0u; x < FONT_W; ++x) bits |= (cell[y * FONT_W + x] ? 1u : 0u) << x;
+            g_font[c][y] = (uint16_t)bits;
+        }
+    }
+}
+
+static void font_draw(uint16_t *to, unsigned pitch, const char *s)
+{
+    for (unsigned column = 0u; *s && (column + 1u) * FONT_W <= pitch; ++s, ++column) {
+        const unsigned c = (uint8_t)*s - 32u;
+        if (c >= 95u) continue;
+        for (unsigned y = 0u; y < FONT_H; ++y) {
+            uint16_t *const d = to + y * pitch + column * FONT_W;
+            for (unsigned x = 0u, bits = g_font[c][y]; bits; ++x, bits >>= 1) if (bits & 1u) d[x] = 0xffffu;      /* ARGB1555 opaque */
+        }
+    }
+}
+
 static void update_text(const char *l0, const char *l1, const char *l2, const char *l3)
 {
     const char *ln[4] = { l0, l1, l2, l3 };
@@ -328,15 +365,11 @@ static void update_text(const char *l0, const char *l1, const char *l2, const ch
     for (int i = 0; i < 4; ++i) if (strncmp(g_txt_prev[i], ln[i], sizeof g_txt_prev[i]) != 0) changed = true;
     if (!changed) return;
     memset(g_txt_buf, 0, sizeof g_txt_buf);
-    bfont_set_foreground_color(0xffffffffu);
-    bfont_set_background_color(0x00000000u);
     for (int i = 0; i < 4; ++i) {
         strncpy(g_txt_prev[i], ln[i], sizeof g_txt_prev[i] - 1u);
         g_txt_prev[i][sizeof g_txt_prev[i] - 1u] = 0;
-        bfont_draw_str(g_txt_buf + (unsigned)i * 30u * 512u, 512u, 1, ln[i]);
+        font_draw(g_txt_buf + (unsigned)i * 30u * 512u, 512u, ln[i]);
     }
-    /* bfont ecrit en RGB565 : met le bit alpha (ARGB1555) sur les pixels non nuls */
-    for (unsigned i = 0; i < 512u * 128u; ++i) if (g_txt_buf[i]) g_txt_buf[i] = 0x8000u | 0x7fffu;
     pvr_txr_load(g_txt_buf, g_txt_tex, sizeof g_txt_buf);
     g_txt_ready = true;
 }

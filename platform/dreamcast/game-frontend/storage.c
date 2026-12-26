@@ -61,8 +61,16 @@ static bool io_read(void *user, void *handle, uint32_t offset, void *destination
     (void)user;
     if (!g_dma_bad && ((uintptr_t)dst & 31u) == 0u) {
         if (o->position == offset || fs_seek(o->file, (off_t)offset, SEEK_SET) == (off_t)offset) {      /* un fs_seek inutile couperait le flux */
+            /* Avec le vrai BIOS de la Dreamcast, KallistiOS attend sans fin une lecture en flux de moins de 32 octets. La fin d'une lecture passe donc
+             * par le cache de secteurs : deplacer le curseur coupe le flux. */
+            const uint32_t whole = length & ~31u;
             while (done < length) {
-                const ssize_t n = fs_read(o->file, dst + done, length - done);
+                ssize_t n;
+                if (done >= whole) {
+                    const off_t at = (off_t)(offset + done);
+                    if (fs_seek(o->file, at ? 0 : 1, SEEK_SET) < 0 || fs_seek(o->file, at, SEEK_SET) != at) break;
+                }
+                n = fs_read(o->file, dst + done, done < whole ? whole - done : length - done);
                 if (n <= 0) break;
                 done += (uint32_t)n;
             }

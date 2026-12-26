@@ -18,3 +18,12 @@ Code : `src/media/game_image.c` (portable, teste par `tests/test_game_image.c`),
 
 Verifie dans Flycast, disque seulement. Carte SD et vraie console : pas encore essayees. Lire un CHD plutot qu'un BIN coute environ
 2 points de vitesse pendant les videos de Tomb Raider (21 % contre 23 %).
+
+## Vrai BIOS Dreamcast
+
+Le BIOS integre de Flycast (HLE) cachait deux blocages, corriges le 26 decembre 2026 :
+
+- KallistiOS attend sans fin une lecture en flux de moins de 32 octets : la fin d'une lecture passe par le cache de secteurs (`storage.c`) ;
+- la police du BIOS reste verrouillee tant qu'un flux du lecteur est ouvert : elle est copiee en memoire au demarrage (`hw_pvr.c`).
+
+Crash Bandicoot 2, Tekken 3, Tomb Raider et Snake demarrent dans Flycast avec un vrai BIOS. Pas encore essaye sur une console.
