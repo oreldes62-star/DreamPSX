@@ -98,7 +98,7 @@ typedef struct Node { struct Node *next; Meta *meta; } Node;
 /* Sauts par registre (retours de fonction surtout) : le code genere cherche lui-meme sa cible ici, sans repasser par le dispatcher. */
 typedef struct { uint32_t pc, body; } JrSlot;
 #define JR_INDEX(pc) ((((pc) ^ (pc) >> 10) >> 2) & (JR_SLOTS - 1u))      /* idem */
-#define JR_SLOTS 1024u              /* valeur utilisee dans l'assembleur ci-dessous */
+#define JR_SLOTS 4096u              /* valeur utilisee dans l'assembleur ci-dessous */
 
 static struct {
     JitCtx ctx;
@@ -828,14 +828,14 @@ extern char dreampsx_code_hit[];
     "\tmov.l @(32,r11),r2\n\tcmp/hs r2,r14\n\tbt 90f\n\tmov.l @r11,r0\n\tmov.w 91f,r2\n\tmov r0,r1\n\tshlr8 r1\n\tshlr2 r1\n\txor r0,r1\n\tshll r1\n\tand r2,r1\n" key \
     "\tmov.l @(" table ",r11),r3\n\tadd r3,r1\n\tmov.l @r1,r2\n\tcmp/eq r2,r0\n\tbf 90f\n\tmov.l @(4,r1),r0\n\tjmp @r0\n\tnop\n"
 __asm__("\t.text\n\t.align 5\n"
-    ASM_SYM(dreampsx_jr) ":\n" JR_PROBE("56", "") "90:\n" JR_RETURN "91:\t.word 0x1ff8\n\t.align 5\n"
+    ASM_SYM(dreampsx_jr) ":\n" JR_PROBE("56", "") "90:\n" JR_RETURN "91:\t.word 0x7ff8\n\t.align 5\n"
     ASM_SYM(dreampsx_jr_load) ":\n\tmov.l r6,@(20,r11)\n" JR_PROBE("60", "\tmov #21,r2\n\tmov r7,r3\n\tshld r2,r3\n\txor r3,r0\n")
-    "90:\tmov.l r7,@(44,r11)\n" JR_RETURN "91:\t.word 0x1ff8\n\t.align 2\n");
+    "90:\tmov.l r7,@(44,r11)\n" JR_RETURN "91:\t.word 0x7ff8\n\t.align 2\n");
 /* Bloc perime (son code a ete reecrit) : r0 = adresse PS1, r7 = registre du chargement en attente ou 0. Retour au dispatcher. */
 __asm__("\t.text\n\t.align 5\n" ASM_SYM(dreampsx_stale) ":\n\tmov.l r7,@(44,r11)\n" JR_RETURN);
 extern char dreampsx_stale[];
 extern char dreampsx_jr[], dreampsx_jr_load[];
-_Static_assert(JR_SLOTS == 1024u && sizeof(JrSlot) == 8u && offsetof(JitCtx, slot) == 20u && offsetof(JitCtx, lim) == 32u && offsetof(JitCtx, acc) == 36u &&
+_Static_assert(JR_SLOTS == 4096u && sizeof(JrSlot) == 8u && offsetof(JitCtx, slot) == 20u && offsetof(JitCtx, lim) == 32u && offsetof(JitCtx, acc) == 36u &&
                offsetof(JitCtx, ldinfo) == 44u && offsetof(JitCtx, jr) == 56u && offsetof(JitCtx, jr_load) == 60u, "decalages utilises dans l'assembleur");
 extern char dreampsx_lw[], dreampsx_lh[], dreampsx_lhu[], dreampsx_lb[], dreampsx_lbu[], dreampsx_sw[], dreampsx_sh[], dreampsx_sb[];
 

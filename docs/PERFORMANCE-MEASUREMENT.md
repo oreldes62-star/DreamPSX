@@ -163,3 +163,16 @@ Verification : `tools/test_jit_qemu.sh` compare le JIT au coeur precis sur des p
 
 La boucle d'attente du retour d'image de Sony existe en plusieurs variantes selon la version du SDK. Celle de Crash Bandicoot 2 est maintenant reconnue et sautee.
 Flycast, meme scene : ecran titre 69 -> 71 %, debut du niveau 70 -> 76 %. Images identiques. Aucun autre travail inutile n'a ete trouve dans ce jeu.
+
+## Tekken 3 et calcul 3D (26 decembre, soir)
+
+Flycast, combat aux entrees identiques, tranches de 5 s de temps PS1 (58, 63, 68 s) : 67,6 / 69,4 / 63,0 % -> 73,9 / 76,9 / 69,7 %.
+Crash Bandicoot 2 : titre 71 -> 73 %, niveau 76 % (inchange).
+
+- GTE : lignes de matrice par MAC.W (exact sur 64 bits), RTPT en une passe, une fonction par forme de MVMVA. Cycles mesures dans Flycast par commande :
+  RTPT 510 -> 353, MVMVA 184 -> 78, NCCS 414 -> 276, GPF 227 -> 116.
+- Listes de polygones envoyees droit a psx_gpu_hw_poly tant qu'elles ne contiennent que cela.
+- Table des sauts par registre : 1024 -> 4096 cases.
+- Essaye et abandonne : lots de 3 x 1024 cycles (Tekken 3 perd 3 points, les attentes sont reconnues plus tard).
+
+qemu-sh4 8.2 execute mal MAC.W : cette voie n'est compilee que pour la Dreamcast (DREAMPSX_KOS) et a ete verifiee dans Flycast avec tests/test_gte_reference.c.

@@ -50,3 +50,10 @@ Le menu montre une image par jeu, cherchée dans cet ordre :
 3. un disque dont la couleur dépend du nom.
 
 Les images sont décodées par stb_image (domaine public, `third_party/stb`).
+
+## Tomb Raider : camera et cristal de sauvegarde
+
+- La camera traversait les murs et les piliers. Cause : en sf = 0, IR doit saturer sur les 32 bits de MAC, pas sur le resultat complet ; les drapeaux de
+  debordement etaient aussi mal places. Verifie contre un emulateur de reference (Beetle PSX) parti du meme etat memoire, puis fige par tests/test_gte_reference.c.
+- Le cristal prend sa texture dans l'image affichee, qui n'existe pas dans la VRAM avec le rendu PowerVR. Il est dessine en verre bleu teinte (sans le reflet
+  de la scene qu'il a sur PS1).
