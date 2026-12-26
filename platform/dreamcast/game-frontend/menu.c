@@ -462,6 +462,27 @@ const GameEntry *menu_choose_game(void)
     }
 }
 
+/* ------------------------------------------------------------------ petit message pendant le jeu */
+static char g_notice[96];
+static bool g_notice_warn;
+static uint64_t g_notice_end;
+static void draw_notice(void)
+{
+    const float w = text_width(FONT_SMALL, g_notice) + 46.0f;
+    begin();
+    panel(320 - w / 2.0f, 424, w, 34, 10, 0xe0171d33u);
+    rect(320 - w / 2.0f + 16, 437, 8, 8, g_notice_warn ? 0xffe05040u : C_ACCENT);
+    text(FONT_SMALL, 320 - w / 2.0f + 32, 430, 0, C_TEXT, g_notice);
+}
+void menu_notice(const char *s, bool warn, unsigned ms)
+{
+    if (!s) { g_notice_end = 0u; hwpvr_set_overlay(NULL); return; }
+    snprintf(g_notice, sizeof g_notice, "%s", s);
+    g_notice_warn = warn; g_notice_end = timer_ms_gettime64() + ms;
+    hwpvr_set_overlay(draw_notice);
+}
+void menu_notice_poll(void) { if (g_notice_end && timer_ms_gettime64() >= g_notice_end) menu_notice(NULL, false, 0u); }
+
 /* ------------------------------------------------------------------ menu en cours de jeu */
 static const char *const g_pause_items[] = { "Reprendre", "Réglages", "Recommencer le jeu", "Retour à la liste" };
 static int g_pause_sel, g_confirm;

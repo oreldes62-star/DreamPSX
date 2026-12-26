@@ -29,6 +29,13 @@ typedef struct {
     bool dsr;
     bool irq_pending;
     bool irq_event;
+    /* carte memoire du premier emplacement : 128 Kio fournis par l'appelant, NULL si absente */
+    uint8_t *card;
+    uint32_t card_writes;         /* trames ecrites depuis le debut */
+    uint16_t card_phase;          /* 0 : la carte n'est pas en dialogue */
+    uint16_t card_frame;
+    uint8_t card_command, card_flag, card_sum, card_last;
+    uint8_t card_buffer[128];
     bool initialized;
 } PsxSio0;
 
@@ -42,6 +49,8 @@ void psx_sio0_set_analog_state(PsxSio0 *sio, bool enabled,
                                uint8_t left_x, uint8_t left_y);
 /* Sur la console le /ACK de la manette arrive quelques microsecondes APRES l'octet recu ; les pilotes du BIOS
  * sondent l'ACK avant l'octet et echouent si les deux apparaissent ensemble. Valeur realiste : ~300 cycles. */
+/* Insere une carte memoire (ou NULL pour la retirer). */
+void psx_sio0_insert_card(PsxSio0 *sio, uint8_t *card);
 void psx_sio0_set_ack_delay(PsxSio0 *sio, uint32_t cycles);
 bool psx_sio0_take_irq_event(PsxSio0 *sio);
 /* Advance the SIO0 baud clock in PS1 master-clock cycles. */

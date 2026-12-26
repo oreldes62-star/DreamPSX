@@ -79,6 +79,54 @@ static void sio0_ack(PsxSio0 *sio)
     sio->irq_event = true;
 }
 
+/* Dialogue avec la carte memoire, un octet a la fois. Rend l'octet recu ; *more : la carte repond /ACK et attend la suite. */
+static uint8_t sio0_card(PsxSio0 *sio, uint8_t sent, bool *more)
+{
+    const unsigned p = sio->card_phase++;
+    const uint8_t before = sio->card_last;
+    uint8_t out = before;
+    *more = true;
+    sio->card_last = sent;
+    if (p == 0u) return 0xffu;                                              /* 0x81 : adresse */
+    if (p == 1u) {                                                          /* commande */
+        sio->card_command = sent;
+        if (sent != 'R' && sent != 'W' && sent != 'S') { *more = false; sio->card_phase = 0u; }
+        return sio->card_flag;
+    }
+    if (p == 2u) return 0x5au;
+    if (p == 3u) return 0x5du;
+    if (sio->card_command == 'S') {
+        static const uint8_t id[6] = { 0x5cu, 0x5du, 0x04u, 0x00u, 0x00u, 0x80u };
+        out = id[p - 4u];
+        if (p == 9u) { *more = false; sio->card_phase = 0u; }
+        return out;
+    }
+    if (p == 4u) { sio->card_frame = (uint16_t)(sent << 8); sio->card_sum = sent; return 0u; }
+    if (p == 5u) { sio->card_frame |= sent; sio->card_sum ^= sent; return before; }
+    if (sio->card_command == 'R') {
+        if (p == 6u) return 0x5cu;
+        if (p == 7u) return 0x5du;
+        if (sio->card_frame >= 1024u) { *more = false; sio->card_phase = 0u; return 0xffu; }
+        if (p == 8u) return (uint8_t)(sio->card_frame >> 8);
+        if (p == 9u) return (uint8_t)sio->card_frame;
+        if (p < 138u) { out = sio->card[sio->card_frame * 128u + p - 10u]; sio->card_sum ^= out; return out; }
+        if (p == 138u) return sio->card_sum;
+        *more = false; sio->card_phase = 0u;
+        return 0x47u;
+    }
+    if (p < 134u) { sio->card_buffer[p - 6u] = sent; sio->card_sum ^= sent; return before; }
+    if (p == 134u) { sio->card_sum ^= sent; return before; }                /* nul si la somme de controle est bonne */
+    if (p == 135u) return 0x5cu;
+    if (p == 136u) return 0x5du;
+    *more = false; sio->card_phase = 0u;
+    if (sio->card_frame >= 1024u) return 0xffu;
+    if (sio->card_sum != 0u) return 0x4eu;
+    memcpy(sio->card + sio->card_frame * 128u, sio->card_buffer, 128u);
+    sio->card_flag &= (uint8_t)~0x08u;                                      /* la carte n'est plus « nouvelle » */
+    sio->card_writes++;
+    return 0x47u;
+}
+
 static uint8_t sio0_exchange(PsxSio0 *sio, uint8_t sent)
 {
     uint8_t received = 0xffu;
@@ -96,7 +144,9 @@ static uint8_t sio0_exchange(PsxSio0 *sio, uint8_t sent)
         return received;
     }
 
-    if (!sio->selected) {
+    if (sio->card && !sio->selected && (sio->card_phase != 0u || sent == 0x81u)) {
+        received = sio0_card(sio, sent, &acknowledge);
+    } else if (!sio->selected) {
         if (sent == 0x01u) {
             sio->selected = true;
             sio->protocol_phase = 1u;
@@ -217,10 +267,12 @@ static void sio0_write_control(PsxSio0 *sio, uint16_t value)
     sio->control = next;
     if ((next & SIO0_CR_DTR) == 0u) {
         sio->selected = false;
+        sio->card_phase = 0u;
         sio->protocol_phase = 0u;
         sio0_clear_rx(sio);
     } else if (!was_selected) {
         sio->selected = false;
+        sio->card_phase = 0u;
         sio->protocol_phase = 0u;
         sio0_clear_rx(sio);
     }
@@ -245,8 +297,11 @@ void psx_sio0_reset(PsxSio0 *sio)
     uint16_t buttons;
     uint8_t axes[4];
     bool analog_mode;
-    uint32_t ack_delay;
+    uint32_t ack_delay, writes;
+    uint8_t *card;
+    uint8_t flag;
     if (!sio) return;
+    card = sio->card; writes = sio->card_writes; flag = sio->card_flag;
     ack_delay = sio->ack_delay_setting;
     buttons = sio->buttons;
     memcpy(axes, sio->analog_axes, sizeof(axes));
@@ -256,6 +311,7 @@ void psx_sio0_reset(PsxSio0 *sio)
     memcpy(sio->analog_axes, axes, sizeof(axes));
     sio->analog_mode = analog_mode;
     sio->ack_delay_setting = ack_delay;
+    sio->card = card; sio->card_writes = writes; sio->card_flag = flag;
     sio->mode = 0x000du; /* Eight data bits, no parity, clock idle high. */
     sio->baud = 0x0088u; /* Standard controller clock reload. */
     sio->initialized = true;
@@ -276,6 +332,14 @@ void psx_sio0_set_analog_state(PsxSio0 *sio, bool enabled,
     sio->analog_axes[1] = right_y;
     sio->analog_axes[2] = left_x;
     sio->analog_axes[3] = left_y;
+}
+
+void psx_sio0_insert_card(PsxSio0 *sio, uint8_t *card)
+{
+    if (!sio) return;
+    sio->card = card;
+    sio->card_phase = 0u;
+    sio->card_flag = 0x08u;
 }
 
 void psx_sio0_set_ack_delay(PsxSio0 *sio, uint32_t cycles)

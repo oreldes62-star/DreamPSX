@@ -33,5 +33,13 @@ void storage_scan(void);                     /* remplit g_games */
 bool storage_load_bios(uint8_t *bios);       /* 512 Kio */
 bool storage_read_small(const char *path, char *text, unsigned size);   /* petit fichier texte, termine par 0 */
 void settings_load(void);
+
+/* Carte memoire PS1 : un fichier par jeu sur une VMU. id : numero du disque (« SLUS-00402 »), sinon le titre sert de nom. */
+typedef enum { SAVES_NONE, SAVES_WRITING, SAVES_DONE, SAVES_NO_VMU, SAVES_FULL, SAVES_ERROR, SAVES_LOADED, SAVES_DAMAGED } SavesNews;
+uint8_t *saves_open(const char *id, const char *title);   /* carte de 128 Kio, remplie depuis la VMU */
+void saves_poll(uint32_t writes);                         /* a chaque pas : enregistre peu apres la derniere ecriture du jeu, sans l'arreter */
+bool saves_close(uint32_t writes);                        /* avant de quitter : enregistre et attend. Faux si une sauvegarde n'a pas pu l'etre */
+SavesNews saves_news(unsigned *blocks);                   /* derniere nouvelle a montrer, une seule fois ; blocks : blocs VMU du fichier */
+
 bool settings_save(void);                    /* faux : pas de VMU ou plus de place */
 #endif

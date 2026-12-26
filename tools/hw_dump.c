@@ -4,6 +4,7 @@
 #include "dreampsx/machine.h"
 #include "dreampsx/fast_cpu.h"
 #include "dreampsx/gpu_hw.h"
+#include "dreampsx/memcard.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -147,6 +148,13 @@ int main(int argc, char **argv)
     }
     m.lite = getenv("LITE") != NULL;
     if (use_hw) { psx_gpu_hw_init(&hw); m.gpu.hw = &hw; hw.allow_skip = getenv("SKIP") != NULL; }
+    static uint8_t card[PSX_MEMCARD_SIZE];                 /* CARD=fichier : carte memoire brute (.mcr), creee si absente, reecrite a la fin */
+    if (getenv("CARD")) {
+        FILE *c = fopen(getenv("CARD"), "rb");
+        if (!c || fread(card, 1, sizeof card, c) != sizeof card) psx_memcard_format(card);
+        if (c) fclose(c);
+        psx_sio0_insert_card(&m.sio, card);
+    }
     for (unsigned i = 0; i < frames; ++i) {
         psx_sio0_set_buttons(&m.sio, play_buttons(i / 100.0));
         psx_fast_run(&m, 338688u);
@@ -161,6 +169,11 @@ int main(int argc, char **argv)
         }
     }
 
+    if (getenv("CARD")) {
+        FILE *c = fopen(getenv("CARD"), "wb");
+        if (c) { fwrite(card, 1, sizeof card, c); fclose(c); }
+        fprintf(stderr, "carte : %u trames ecrites, %u blocs occupes\n", m.sio.card_writes, psx_memcard_used(card));
+    }
     shot(out, use_hw);
     if (getenv("VRAMOUT")) {           /* toute la VRAM en image 1024x512 */
         FILE *o = fopen(getenv("VRAMOUT"), "wb");

@@ -1904,16 +1904,19 @@ static unsigned hle_vs_n;
 
 static bool hle_vs_match(const PsxMachine *m, uint32_t pc, uint32_t *var, uint32_t *off)
 {
-    uint32_t w[24];
+    uint32_t w[26], d;
     const uint8_t *p = fetch_ptr(m, pc);
     if (!p || !fetch_ptr(m, pc + sizeof w - 4u)) return false;
     memcpy(w, p, 4u);
     if ((w[0] >> 16) != 0x8fa2u) return false;
     memcpy(w, p, sizeof w);
-    if (w[1] || w[2] != 0x2442ffffu || w[3] != (0xafa20000u | (w[0] & 0xffffu)) || w[4] != w[0] || w[5] || w[6] != 0x1443000bu || w[7]) return false;
-    if ((w[18] >> 16) != 0x3c02u || (w[19] >> 16) != 0x8c42u || w[20] || w[21] != 0x0044102au || w[22] != 0x1440ffe9u || w[23]) return false;
+    if (w[1] || w[2] != 0x2442ffffu || w[3] != (0xafa20000u | (w[0] & 0xffffu)) || w[4] != w[0] || w[5] || (w[6] >> 16) != 0x1443u || w[7]) return false;
+    d = (w[6] & 0xffffu) + 7u;                         /* la lecture du compteur : la branche d'erreur, entre les deux, varie selon la version du kit */
+    if (d < 18u || d + 5u >= sizeof w / sizeof w[0]) return false;
+    if ((w[d] >> 16) != 0x3c02u || (w[d + 1u] >> 16) != 0x8c42u || w[d + 2u] || w[d + 3u] != 0x0044102au ||
+        w[d + 4u] != (0x14400000u | ((0u - (d + 5u)) & 0xffffu)) || w[d + 5u]) return false;
     *off = (uint32_t)(int32_t)(int16_t)w[0];
-    *var = (w[18] << 16) + (uint32_t)(int32_t)(int16_t)w[19];
+    *var = (w[d] << 16) + (uint32_t)(int32_t)(int16_t)w[d + 1u];
     return true;
 }
 

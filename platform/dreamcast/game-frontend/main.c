@@ -257,7 +257,7 @@ static bool poll_pad(void)
 }
 
 /* Remet la console PS1 a zero avec le disque deja ouvert. */
-static const char *start_machine(void)
+static const char *start_machine(const char *title)
 {
     static uint32_t jit_pad_a[4096 / 4] __attribute__((aligned(4096), used));
     static uint32_t jit_buf[(3u * 1024u * 1024u) / 4u] __attribute__((aligned(4096)));
@@ -274,6 +274,7 @@ static const char *start_machine(void)
     psx_sio0_set_ack_delay(&machine.sio, 300u);
     if (!psx_cdrom_mount_disc(&machine.cdrom, &disc)) return "Le disque n'a pas pu être inséré";
     psx_tweaks_init(&tweaks, &disc);
+    psx_sio0_insert_card(&machine.sio, saves_open(tweaks.id, title));
     if (has_opt('r')) tweaks.id[0] = 0;
     psx_irq_set_line(&machine.irq, 2u, psx_cdrom_irq_output(&machine.cdrom));
     psx_machine_refresh_interrupts(&machine);
@@ -288,6 +289,23 @@ static const char *start_machine(void)
     machine.debug_noadv = has_opt('a');
     machine.lite = !has_opt('x');
     return NULL;
+}
+
+/* Dit au joueur ce que devient sa sauvegarde. */
+static void show_saves_news(void)
+{
+    char s[96];
+    unsigned blocks;
+    switch (saves_news(&blocks)) {
+    case SAVES_WRITING: menu_notice("Sauvegarde sur la VMU… N'éteignez pas la console.", false, 60000u); break;
+    case SAVES_DONE: snprintf(s, sizeof s, "Sauvegardé sur la VMU (%u blocs)", blocks); menu_notice(s, false, 2500u); break;
+    case SAVES_LOADED: menu_notice("Sauvegardes chargées depuis la VMU", false, 2500u); break;
+    case SAVES_NO_VMU: menu_notice("Pas de VMU : la sauvegarde sera perdue", true, 6000u); break;
+    case SAVES_FULL: snprintf(s, sizeof s, "VMU pleine : il faut %u blocs libres", blocks); menu_notice(s, true, 6000u); break;
+    case SAVES_ERROR: menu_notice("La sauvegarde sur la VMU a échoué", true, 6000u); break;
+    case SAVES_DAMAGED: menu_notice("Fichier de sauvegarde abîmé sur la VMU", true, 6000u); break;
+    default: break;
+    }
 }
 
 /* Fait tourner le jeu jusqu'a ce que le joueur le quitte. */
@@ -306,6 +324,7 @@ static PauseChoice run_game(const char *title, const char **error)
         if (poll_pad()) {
             psx_kos_audio_backend_pause(&audio_backend);
             const PauseChoice c = menu_pause(&machine, title);
+            menu_notice(NULL, false, 0u);
             if (c != PAUSE_RESUME) return c;
             g_speed_reset = true;
             due_us = 0u; ahead_us = 0; speed_pct = 0u; priming = false;             /* la pause ne compte pas comme un retard */
@@ -320,6 +339,9 @@ static PauseChoice run_game(const char *title, const char **error)
             return PAUSE_QUIT;
         }
         psx_tweaks_run(&tweaks, &machine);
+        saves_poll(machine.sio.card_writes);
+        show_saves_news();
+        menu_notice_poll();
         uint64_t tb = timer_us_gettime64();
         /* Son : seulement si l'emulation tient la cadence en moyenne (un seul pas rapide ne suffit pas), sinon il hacherait et ferait lire la
          * musique du disque pour rien. speed_pct = vitesse moyenne en %, mise a jour toutes les 20 mesures. */
@@ -411,7 +433,13 @@ int main(int argc, char **argv)
         menu_loading(game.title); menu_loading(game.title);
         if (!open_game(game.path)) { menu_message("Ouverture impossible", image.error ? image.error : "Fichier illisible"); continue; }
         if (strcmp(g_settings.last, game.path) != 0) { snprintf(g_settings.last, sizeof g_settings.last, "%s", game.path); (void)settings_save(); }
-        while (c == PAUSE_RESTART && !(error = start_machine())) c = run_game(game.title, &error);
+        while (c == PAUSE_RESTART && !(error = start_machine(game.title))) {
+            c = run_game(game.title, &error);
+            menu_notice(NULL, false, 0u);
+            if (!saves_close(machine.sio.card_writes))
+                menu_message("Sauvegarde non enregistrée", "Branchez une VMU avec de la place, puis appuyez sur A pour réessayer.");
+            if (!saves_close(machine.sio.card_writes)) menu_message("Sauvegarde perdue", "Toujours pas de VMU utilisable : la dernière sauvegarde n'a pas pu être gardée.");
+        }
         close_game();
         if (error) menu_message("Le jeu s'est arrêté", error);
     }

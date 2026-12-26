@@ -32,6 +32,7 @@ add_library(dreampsx_core STATIC
     src/media/mdec.c
     src/media/boot_config.c
     src/media/psx_exe.c
+    src/media/memcard.c
     src/machine/machine.c
     src/fast/fast_cpu.c
     src/jit/jit.c
@@ -91,6 +92,7 @@ set(DREAMPSX_TESTS
     test_gpu_hw
     test_gte_fast
     test_tweaks
+    test_memcard
     test_gpu_texture_clip
     test_gpu_texture_wrap
     test_gpu_raw_texture

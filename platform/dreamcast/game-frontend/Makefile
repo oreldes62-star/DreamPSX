@@ -26,6 +26,7 @@ CORE_SOURCES = \
     ../../../src/media/mdec.c \
     ../../../src/media/boot_config.c \
     ../../../src/media/psx_exe.c \
+    ../../../src/media/memcard.c \
     ../../../src/machine/machine.c \
     ../../../src/fast/fast_cpu.c \
     ../../../src/jit/jit.c \

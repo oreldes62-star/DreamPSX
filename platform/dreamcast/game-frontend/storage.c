@@ -9,6 +9,7 @@
 #include <strings.h>
 #include "storage.h"
 #include "dreampsx/memory.h"
+#include "dreampsx/memcard.h"
 
 GameEntry g_games[GAMES_MAX];
 unsigned g_game_count;
@@ -325,4 +326,163 @@ bool settings_save(void)
     if (f != FILEHND_INVALID && fs_close(f) != 0) ok = false;
     free(out);
     return ok;
+}
+
+/* ------------------------------------------------------------------ sauvegardes PS1 sur VMU
+ * La carte memoire PS1 (128 Kio) ne tient pas sur une VMU (100 Kio) : seuls les blocs occupes sont gardes, compresses. L'ecriture, lente, se
+ * fait dans un fil a part pendant que le jeu continue. */
+static uint8_t g_card[PSX_MEMCARD_SIZE] __attribute__((aligned(32)));
+static char g_save_name[13], g_save_title[33];
+static uint32_t g_seen_writes, g_saved_sig, g_wanted_sig;
+static uint64_t g_write_at;                     /* derniere ecriture du jeu, 0 : rien a enregistrer */
+static kthread_t *g_save_thread;
+static uint8_t *g_save_file;                    /* fichier VMU complet, donne au fil */
+static int g_save_size;
+static volatile bool g_save_busy;
+static volatile int g_save_result;              /* celui de vmufs_write */
+static bool g_save_failed;
+static SavesNews g_news;
+static unsigned g_news_blocks;
+
+static void say(SavesNews n) { g_news = n; }
+SavesNews saves_news(unsigned *blocks) { const SavesNews n = g_news; g_news = SAVES_NONE; *blocks = g_news_blocks; return n; }
+
+/* VMU qui contient deja le fichier, sinon la premiere qui a « need » blocs libres, sinon celle qui en a le plus. */
+static maple_device_t *vmu_for(const char *name, int need, bool *found)
+{
+    maple_device_t *best = NULL;
+    int most = -1;
+    *found = false;
+    for (int i = 0; ; ++i) {
+        maple_device_t *const d = maple_enum_type(i, MAPLE_FUNC_MEMCARD);
+        vmu_dir_t *dir = NULL;
+        int n = 0, room;
+        if (!d) break;
+        if (vmufs_readdir(d, &dir, &n) != 0) continue;              /* carte non formatee ou retiree */
+        for (int k = 0; k < n; ++k) if (strncmp(dir[k].filename, name, sizeof dir[k].filename) == 0) *found = true;
+        free(dir);
+        if (*found) return d;
+        room = vmufs_free_blocks(d);
+        if (room > most && most < need) { most = room; best = d; }
+    }
+    return best;
+}
+
+uint8_t *saves_open(const char *id, const char *title)
+{
+    bool found;
+    maple_device_t *dev;
+    unsigned n = 0u;
+    if (g_save_thread) { thd_join(g_save_thread, NULL); g_save_thread = NULL; g_save_busy = false; free(g_save_file); g_save_file = NULL; }
+    psx_memcard_format(g_card);
+    for (const char *p = id; *p && n < 9u; ++p) if (*p != '-' && *p != '.' && *p != '_') g_save_name[n++] = *p;
+    g_save_name[n] = 0;
+    if (n == 0u) {                                                   /* disque sans numero */
+        uint32_t h = 2166136261u;
+        for (const char *p = title; *p; ++p) h = (h ^ (uint8_t)*p) * 16777619u;
+        snprintf(g_save_name, sizeof g_save_name, "P%08lX", (unsigned long)h);
+    }
+    strcat(g_save_name, ".PS");
+    n = 0u;
+    for (const char *p = title; *p && n < 32u; ++p) if ((uint8_t)*p >= 32u && (uint8_t)*p < 127u) g_save_title[n++] = *p;
+    g_save_title[n] = 0;
+    g_seen_writes = 0u; g_write_at = 0u; g_saved_sig = 0u; g_save_failed = false; g_news = SAVES_NONE;
+    dev = vmu_for(g_save_name, 0, &found);
+    if (found) {
+        void *data = NULL;
+        int size = 0;
+        vmu_pkg_t pkg;
+        if (vmufs_read(dev, g_save_name, &data, &size) == 0 && vmu_pkg_parse(data, (size_t)size, &pkg) == 0 && pkg.data_len > 0 &&
+            psx_memcard_unpack(pkg.data, (size_t)pkg.data_len, g_card)) {
+            g_saved_sig = psx_memcard_signature(g_card);
+            g_news_blocks = (unsigned)size / 512u;
+            say(SAVES_LOADED);
+        } else say(SAVES_DAMAGED);
+        free(data);
+    }
+    return g_card;
+}
+
+static void *save_thread(void *arg)
+{
+    bool found;
+    maple_device_t *const dev = vmu_for(g_save_name, (g_save_size + 511) / 512, &found);
+    (void)arg;
+    g_save_result = !dev ? -100 : vmufs_write(dev, g_save_name, g_save_file, g_save_size, VMUFS_OVERWRITE);
+    g_save_busy = false;
+    return NULL;
+}
+
+/* Fabrique le fichier VMU et lance son ecriture. L'icone est celle de la premiere sauvegarde du jeu, agrandie deux fois. */
+static bool save_begin(void)
+{
+    static uint8_t icon[512];
+    uint8_t small[256];
+    uint16_t pal[16];
+    char title[33];
+    vmu_pkg_t pkg;
+    const size_t cap = 24u + (psx_memcard_used(g_card) + 1u) * (PSX_MEMCARD_BLOCK + PSX_MEMCARD_BLOCK / 8u + 1u);
+    uint8_t *const packed = malloc(cap);
+    size_t n;
+    int st;
+    if (!packed) return false;
+    n = psx_memcard_pack(g_card, packed, cap);
+    memset(&pkg, 0, sizeof pkg);
+    memset(icon, 0, sizeof icon);
+    if (psx_memcard_first_save(g_card, title, small, pal)) {
+        for (unsigned k = 0; k < 16u; ++k) {                         /* rouge et bleu echanges, 5 bits -> 4 ; 0 = transparent */
+            const uint16_t c = pal[k];
+            pkg.icon_pal[k] = (uint16_t)(c ? 0xf000u | (c & 31u) >> 1 << 8 | (c >> 5 & 31u) >> 1 << 4 | (c >> 10 & 31u) >> 1 : 0u);
+        }
+        for (unsigned y = 0; y < 32u; ++y) for (unsigned x = 0; x < 32u; x += 2u) icon[y * 16u + x / 2u] = (uint8_t)(small[y / 2u * 16u + x / 2u] * 17u);
+    } else snprintf(title, sizeof title, "Sauvegardes PS1");
+    snprintf(pkg.desc_short, sizeof pkg.desc_short, "%.16s", g_save_title);
+    snprintf(pkg.desc_long, sizeof pkg.desc_long, "%.32s", title);
+    snprintf(pkg.app_id, sizeof pkg.app_id, "DreamPSX");
+    pkg.icon_cnt = 1; pkg.icon_data = icon;
+    pkg.data = packed; pkg.data_len = (int)n;
+    st = n ? vmu_pkg_build(&pkg, &g_save_file, &g_save_size) : -1;
+    free(packed);
+    if (st != 0 || !g_save_file) return false;
+    g_news_blocks = ((unsigned)g_save_size + 511u) / 512u;
+    g_save_busy = true;
+    g_save_thread = thd_create(false, save_thread, NULL);
+    if (!g_save_thread) { g_save_busy = false; free(g_save_file); g_save_file = NULL; return false; }
+    return true;
+}
+
+static void save_end(void)
+{
+    thd_join(g_save_thread, NULL);
+    g_save_thread = NULL;
+    free(g_save_file); g_save_file = NULL;
+    g_save_failed = g_save_result != 0;
+    if (!g_save_failed) g_saved_sig = g_wanted_sig;
+    say(!g_save_failed ? SAVES_DONE : g_save_result == -100 ? SAVES_NO_VMU : g_save_result == -7 ? SAVES_FULL : SAVES_ERROR);
+}
+
+static void save_now(void)
+{
+    g_write_at = 0u;
+    g_wanted_sig = psx_memcard_signature(g_card);
+    if (g_wanted_sig == g_saved_sig) { g_save_failed = false; return; }              /* simple essai de la carte par le jeu */
+    if (save_begin()) say(SAVES_WRITING); else { g_save_failed = true; say(SAVES_ERROR); }
+}
+
+void saves_poll(uint32_t writes)
+{
+    if (g_save_thread) { if (!g_save_busy) save_end(); }
+    if (writes != g_seen_writes) { g_seen_writes = writes; g_write_at = timer_ms_gettime64(); }
+    else if (g_write_at && !g_save_thread && timer_ms_gettime64() - g_write_at > 1500u) save_now();
+}
+
+bool saves_close(uint32_t writes)
+{
+    if (g_save_thread) save_end();
+    if (g_write_at || writes != g_seen_writes || g_save_failed) {
+        g_seen_writes = writes;
+        save_now();
+        if (g_save_thread) save_end();
+    }
+    return !g_save_failed;
 }

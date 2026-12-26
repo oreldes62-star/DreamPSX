@@ -10,5 +10,7 @@ const GameEntry *menu_choose_game(void);                   /* liste des jeux ; r
 void menu_loading(const char *title);                      /* une image « ouverture de ... » */
 void menu_message(const char *title, const char *text);    /* attend un bouton */
 PauseChoice menu_pause(PsxMachine *m, const char *title);  /* par-dessus le jeu */
+void menu_notice(const char *text, bool warn, unsigned ms); /* petit message en bas de l'image, le jeu continue ; NULL : l'effacer */
+void menu_notice_poll(void);                               /* a chaque pas du jeu : l'efface a temps */
 uint32_t menu_pad(void);                                   /* boutons KallistiOS, stick converti en croix */
 #endif
