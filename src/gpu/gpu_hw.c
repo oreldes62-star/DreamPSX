@@ -201,7 +201,12 @@ static bool hw_skip_image(PsxGpuHw *hw, PsxHwList *l)
     }
     return l->skip;
 }
-#define HW_SKIPPED(gpu) hw_skip_image((gpu)->hw, (gpu)->hw->list[(gpu)->hw->cur])
+static inline bool hw_skipped(PsxGpu *gpu)
+{
+    PsxHwList *const l = gpu->hw->list[gpu->hw->cur];
+    return (l->skip || l->stale) && hw_skip_image(gpu->hw, l);
+}
+#define HW_SKIPPED(gpu) hw_skipped(gpu)
 
 static void hw_zone_add(PsxHwList *l, const HwRect *r);
 static inline PsxHwList *hw_current(PsxGpu *gpu)

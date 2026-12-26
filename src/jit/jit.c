@@ -1663,6 +1663,48 @@ static int idle_probe(PsxMachine *m, uint32_t *ins, uint32_t *cyc)
     return result;
 }
 
+/* MFC0, MTC0 et RFE, seuls ou juste apres un « jr ». Rend les cycles consommes, 0 si ce n'est pas un cas simple (rien n'a change). */
+static int quick_cop0(PsxMachine *m, uint32_t pc)
+{
+    PsxCpu *const c = &m->cpu;
+    const uint8_t *ip = fetch_ptr(m, pc);
+    uint32_t ins, target = pc + 4u;
+    bool jump = false;
+    if (!ip) return 0;
+    ins = rd32(ip);
+    if ((ins & 0xfc1fffffu) == 0x00000008u) {                                      /* jr rs */
+        target = c->gpr[(ins >> 21) & 31u];
+        ip = fetch_ptr(m, pc + 4u);
+        if (!ip || (target & 3u) != 0u) return 0;
+        ins = rd32(ip);
+        jump = true;
+    }
+    if ((ins >> 26) != 0x10u) return 0;
+    {
+        const uint32_t rs = (ins >> 21) & 31u, rt = (ins >> 16) & 31u, rd = (ins >> 11) & 31u;
+        const bool rfe = rs == 16u && (ins & 0x7ffu) == 0x10u, load = rs == 0u, store = rs == 4u;
+        uint32_t value = 0u;
+        if (!rfe && !(rd == 12u || rd == 13u || rd == 14u) ) return 0;
+        if (!rfe && !load && !store) return 0;
+        if (store && rd != 12u) return 0;
+        if (load && rd == 13u) psx_machine_refresh_interrupts(m);
+        if (load) value = rd == 12u ? m->cop0_status : rd == 13u ? m->cop0_cause : m->cop0_epc;
+        /* le chargement precedent arrive : apres un « jr » il est visible dans la case de delai, sinon seulement apres cette instruction */
+        if (store && !jump) value = c->gpr[rt];
+        if (c->load_delay_pending) {
+            if (!(load && !jump && c->load_delay_register == rt) && c->load_delay_register != 0u) c->gpr[c->load_delay_register] = c->load_delay_value;
+            c->load_delay_pending = false;
+        }
+        if (store && jump) value = c->gpr[rt];
+        if (load && rt != 0u) { c->load_delay_pending = true; c->load_delay_register = (uint8_t)rt; c->load_delay_value = value; c->load_delay_mergeable = false; }
+        if (store) { m->cop0_status = value; flush_wanted = true; }
+        if (rfe) { m->cop0_status = (m->cop0_status & ~15u) | ((m->cop0_status >> 2) & 15u); flush_wanted = true; }
+        c->gpr[0] = 0u;
+        c->pc = target; c->next_pc = target + 4u;
+    }
+    return jump ? 2 : 1;
+}
+
 bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, uint32_t *instructions_done)
 {
     if (!m || !J.ready || m != J.m) return psx_fast_run_ex(m, cycles, max_instructions, instructions_done);
@@ -1689,6 +1731,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
             if (n_) continue;
         }
 
+        const bool forced_ = flush_wanted;                 /* simple verification d'interruption : pas un bon endroit pour chercher une attente */
         if (flush_wanted) { flush_wanted = false; since_flush = JIT_BATCH_CYCLES; }
         if (since_flush >= JIT_BATCH_CYCLES) {
             since_flush = 0u;
@@ -1704,7 +1747,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
                 idle_run = idle_left = 0u;
                 continue;
             }
-            if (JIT_PROBE && m->lite && !bounded) {
+            if (JIT_PROBE && m->lite && !bounded && !forced_) {
                 /* attente reconnue : une ligne video a la fois, pour qu'une interruption y mette fin tout de suite */
                 /* les endroits deja reconnus sont verifies tout de suite, le reste de moins en moins souvent */
                 uint32_t *const known_ = &probe_known[(c->pc >> 2) & 63u];
@@ -1849,6 +1892,16 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
             }
         }
 
+        if (step_only && m->lite && !bounded && !c->delay_slot_pending && !(m->cop0_status & (SR_USER | SR_ISOLATE)) && !(pc & 3u) && !m->defer_advance) {
+            /* COP0 (sections critiques, retour d'interruption), seul ou dans la case de delai d'un jr : tres frequent, et le coeur precis recopie tout l'etat. */
+            const int q_ = quick_cop0(m, pc);
+            if (q_ != 0) {
+                pending += (uint32_t)q_; since_flush += (uint32_t)q_; insns += q_ > 1 ? 2u : 1u;
+                if (m->gte.busy_cycles) psx_gte_advance_cycles(&m->gte, (uint32_t)q_);
+                continue;
+            }
+        }
+
         if (step_only && !force_mmio_off && !c->delay_slot_pending && !(m->cop0_status & (SR_USER | SR_ISOLATE)) && !(pc & 3u) &&
             !m->defer_advance) {
             /* Voie rapide MMIO : un chargement/ecriture simple vers un peripherique, sans passer par le coeur precis. */
@@ -1916,7 +1969,9 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
         if (step_only) {
 #ifdef JIT_DEBUG_HIST
             { const uint8_t *hp = fetch_ptr(m, pc); if (hp) { uint32_t w = rd32(hp); unsigned k = (w >> 26) == 0u ? 64u + (w & 63u) : (w >> 26);
-              J_hist[k]++; if (c->load_delay_pending) J_hist[128]++; if (c->delay_slot_pending) J_hist[129]++; if (force_step) J_hist[130]++; if (ent->state == 2u) J_hist[131]++; } }
+              J_hist[k]++;
+              if (k == 0x2bu || k == 0x28u || k == 0x29u) { extern int printf(const char *, ...); static unsigned nn; if (++nn % 9973u == 0u) printf("PC %08x ins %08x ea %08x ld%d ds%d fs%d ent%d\n", pc, w, c->gpr[(w >> 21) & 31u] + (uint32_t)(int32_t)(int16_t)w, c->load_delay_pending, c->delay_slot_pending, 0, ent->state); }
+              if (c->load_delay_pending) J_hist[128]++; if (c->delay_slot_pending) J_hist[129]++; if (force_step) J_hist[130]++; if (ent->state == 2u) J_hist[131]++; } }
 #endif
             uint32_t d = 0u;
             const uint32_t t2_ = JNOW();
