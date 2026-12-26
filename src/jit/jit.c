@@ -203,6 +203,9 @@ static struct {
     uint8_t npc_mode, cond;
     bool taken_if_set;
     uint32_t tg[2];
+    uint8_t base;       /* registre de base de l'acces memoire en cours : r10 (RAM) ou r3 (memoire rapide) */
+    bool no_code;       /* l'adresse n'est pas en RAM : rien a verifier dans la carte du code */
+    uint32_t written;   /* registres PS1 modifies depuis le debut du bloc */
     bool commit;        /* le chargement en cours peut etre ecrit tout de suite */
 } E;
 
@@ -285,6 +288,7 @@ static void stg(unsigned g, unsigned host)
 {
     if (g == 0u) return;
     st_memory(g, host);
+    E.written |= 1u << g;
     rc_drop(g); E.known &= ~(1u << g);
 }
 
@@ -298,12 +302,13 @@ static unsigned dst_from(unsigned g, unsigned from)
     em(OP_MOV(h, from));
     return h;
 }
-static void put(unsigned g, unsigned host) { st_memory(g, host); E.known &= ~(1u << g); }
+static void put(unsigned g, unsigned host) { st_memory(g, host); E.written |= 1u << g; E.known &= ~(1u << g); }
 static void put_const(unsigned g, uint32_t v)
 {
     const unsigned d = dst_new(g);
     em_const(d, v);
     st_memory(g, d);
+    E.written |= 1u << g;
     E.known |= 1u << g; E.value[g] = v;
 }
 static bool is_known(unsigned g) { return g == 0u || ((E.known >> g) & 1u) != 0u; }
@@ -507,6 +512,7 @@ static inline bool slow_register(uint32_t ph)
            ph == 0x1f80104au || (ph >= 0x1f801c00u && ph < 0x1f801e00u) || (ph >= 0x1f801080u && ph < 0x1f801100u);
 }
 
+void dreampsx_h_code_hit(uint32_t offset);
 uint32_t __attribute__((used)) dreampsx_h_load(uint32_t ea, uint32_t ins, uint32_t pc)
 {
     PsxMachine *const m = J.m;
@@ -516,6 +522,7 @@ uint32_t __attribute__((used)) dreampsx_h_load(uint32_t ea, uint32_t ins, uint32
     uint32_t v;
     if (!m->lite || (ea & (0x40000000u | mask)) != 0u) return 0u;
     if (ph - PSX_SCRATCH_BASE < PSX_SCRATCH_SIZE && ea < 0xa0000000u) p = (const uint8_t *)m->memory.scratchpad + (ph - PSX_SCRATCH_BASE);
+    else if (ph < PSX_RAM_MIRROR_END && ea < 0xc0000000u) p = m->memory.ram + (ph & (PSX_RAM_SIZE - 1u));      /* memoire rapide attendue a tort */
     else if (ph - PSX_BIOS_BASE < PSX_BIOS_SIZE) p = m->memory.bios + (ph - PSX_BIOS_BASE);
     else if (slow_register(ph)) {
         uint8_t v8; uint16_t v16;
@@ -548,8 +555,9 @@ uint32_t __attribute__((used)) dreampsx_h_store(uint32_t ea, uint32_t ins, uint3
         if (ph < 0x1f801078u) { flush_wanted = true; J.ctx.lim = 0u; }          /* une interruption est peut-etre devenue possible */
         return 1u;
     }
-    if (ph - PSX_SCRATCH_BASE >= PSX_SCRATCH_SIZE || ea >= 0xa0000000u) return 0u;
-    p = (uint8_t *)m->memory.scratchpad + (ph - PSX_SCRATCH_BASE);
+    if (ph < PSX_RAM_MIRROR_END && ea < 0xc0000000u) { p = m->memory.ram + (ph & (PSX_RAM_SIZE - 1u)); dreampsx_h_code_hit(ph & (PSX_RAM_SIZE - 1u)); }
+    else if (ph - PSX_SCRATCH_BASE < PSX_SCRATCH_SIZE && ea < 0xa0000000u) p = (uint8_t *)m->memory.scratchpad + (ph - PSX_SCRATCH_BASE);
+    else return 0u;
     if (mask == 3u) *(uint32_t *)(void *)p = v; else if (mask == 1u) *(uint16_t *)(void *)p = (uint16_t)v; else *p = (uint8_t)v;
     return 1u;
 }
@@ -781,14 +789,34 @@ static unsigned em_address(uint32_t ins, uint32_t pc, unsigned align_bits, uint3
     const unsigned st = E.nstub;
     const uint32_t rs = (ins >> 21) & 31u;
     const int32_t simm = (int16_t)ins;
+    E.base = 10u; E.no_code = false;
     if (is_known(rs)) {                             /* adresse connue : RAM ou memoire rapide, aucun controle a faire */
         const uint32_t ea = known_value(rs) + (uint32_t)simm, ph = ea & 0x1fffffffu;
         if ((ea & (0x5f800000u | align_bits)) == 0u) { em_const(0, ph & (PSX_RAM_SIZE - 1u)); return NO_STUB; }
+        if (J.m->lite && ph - PSX_SCRATCH_BASE < PSX_SCRATCH_SIZE && ea < 0xa0000000u && !(ea & align_bits)) {
+            em_lit32(0, (uint32_t)(uintptr_t)J.m->memory.scratchpad + (ph - PSX_SCRATCH_BASE) - (uint32_t)(uintptr_t)J.m->memory.ram);
+            E.no_code = true;
+            return NO_STUB;
+        }
     }
     ldg(0, rs);
     if (simm) {
         if (simm >= -128 && simm <= 127) em(OP_ADDI(0, simm));
         else { em_lit16(2, simm); em(OP_ADD(0, 2)); }
+    }
+    if (J.m->lite) {
+        /* Le bloc est traduit juste avant sa premiere execution : si le registre de base vise maintenant la memoire rapide, il la visera
+         * presque toujours. On teste alors ce cas d'abord ; les autres passent par l'aide. */
+        const uint32_t now = J.m->cpu.gpr[rs] + (uint32_t)simm;
+        if (now - PSX_SCRATCH_BASE < PSX_SCRATCH_SIZE && !((E.written >> rs) & 1u)) {
+            em_lit32(2, PSX_SCRATCH_BASE); em(OP_XOR(2, 0));
+            em_lit32(3, ~(PSX_SCRATCH_SIZE - 1u) | align_bits); em(OP_TST(3, 2));
+            em_guard(true, pc, ndone, cyc, pend);
+            em_lit32(3, (uint32_t)(uintptr_t)J.m->memory.scratchpad - PSX_SCRATCH_BASE);
+            if (st < 24u) { E.stub[st].kind = (uint8_t)kind; E.stub[st].ins = ins; E.stub[st].host = 1u; }
+            E.base = 3u; E.no_code = true;
+            return st;
+        }
     }
     /* bit 30 : exclut 0x4... 0x6... (non decodes) et kseg2 */
     if (align_bits == 3u) em(OP_TST(12, 0));
@@ -852,11 +880,11 @@ static void em_plain(uint32_t ins, uint32_t pc, Kind k, uint32_t n, uint32_t *cy
         const unsigned st_ = em_address(ins, pc, align, n, *cyc, pend, 1u);
         if (commit) { E.locked = 0u; h = dst_new(rt); }
         switch (op) {
-        case 0x23: em(OP_LDL_R0(h, 10)); break;
-        case 0x21: em(OP_LDW_R0(h, 10)); break;
-        case 0x25: em(OP_LDW_R0(h, 10)); em(OP_EXTUW(h, h)); break;
-        case 0x20: em(OP_LDB_R0(h, 10)); break;
-        default:   em(OP_LDB_R0(h, 10)); em(OP_EXTUB(h, h)); break;
+        case 0x23: em(OP_LDL_R0(h, E.base)); break;
+        case 0x21: em(OP_LDW_R0(h, E.base)); break;
+        case 0x25: em(OP_LDW_R0(h, E.base)); em(OP_EXTUW(h, h)); break;
+        case 0x20: em(OP_LDB_R0(h, E.base)); break;
+        default:   em(OP_LDB_R0(h, E.base)); em(OP_EXTUB(h, h)); break;
         }
         if (st_ < 24u) E.stub[st_].host = (uint8_t)h;
         em_resume(st_);
@@ -910,7 +938,7 @@ static void em_plain(uint32_t ins, uint32_t pc, Kind k, uint32_t n, uint32_t *cy
         }
         else if (op == 0x12u && sub == 4u) { ldg(1, rt); em_gte_write(rd); }                                                /* MTC2 */
         else if (op == 0x12u) { rc_clear(); ldg(5, rt); em(OP_MOVI(4, (int)rd)); em_call((const void *)h_gte_wc); }                       /* CTC2 */
-        else if (op == 0x32u) { const unsigned st_ = em_address((ins & 0x03ffffffu) | 0x8c000000u, pc, 3u, n, *cyc, pend, 1u); em(OP_LDL_R0(1, 10)); em_resume(st_); em_gte_write(rt); *cyc += 1u; } /* LWC2 */
+        else if (op == 0x32u) { const unsigned st_ = em_address((ins & 0x03ffffffu) | 0x8c000000u, pc, 3u, n, *cyc, pend, 1u); em(OP_LDL_R0(1, E.base)); em_resume(st_); em_gte_write(rt); *cyc += 1u; } /* LWC2 */
     }
     if (k == K_UNALIGNED || (k == K_GTE && op != 0x3au)) {
         /* deja emis ci-dessus */
@@ -919,10 +947,10 @@ static void em_plain(uint32_t ins, uint32_t pc, Kind k, uint32_t n, uint32_t *cy
         unsigned v = 1u;
         if (op == 0x3au) em_gte_read(rt); else v = src(rt);                                                /* valeur (r1) preservee pendant le calcul d'adresse */
         const unsigned st_ = em_address(ins, pc, align, n, *cyc, pend, 2u);
-        em((op == 0x2bu || op == 0x3au) ? OP_STL_R0(10, v) : op == 0x29u ? OP_STW_R0(10, v) : OP_STB_R0(10, v));
+        em((op == 0x2bu || op == 0x3au) ? OP_STL_R0(E.base, v) : op == 0x29u ? OP_STW_R0(E.base, v) : OP_STB_R0(E.base, v));
         if (st_ < 24u) E.stub[st_].host = (uint8_t)v;
         /* cette case de 16 octets contient-il du code traduit ? */
-        if (!(J.m->lite && ((ins >> 21) & 31u) == 29u)) {              /* la pile ne contient jamais de code */
+        if (!E.no_code && !(J.m->lite && ((ins >> 21) & 31u) == 29u)) {              /* la pile ne contient jamais de code */
         em(OP_MOV(1, 0));
         _Static_assert(PSX_CODE_MAP_SHIFT == 4u, "decalage emis ci-dessous");
         em(OP_SHLR2(0)); em(OP_SHLR2(0));

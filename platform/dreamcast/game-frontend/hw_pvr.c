@@ -27,6 +27,8 @@ typedef struct {
     uint16_t u0, v0, w, h;
     float ku, kv;        /* 1/w, 1/h */
     int16_t next;        /* chaine de hachage */
+    uint8_t hdr_for, hdr_pass;   /* en-tete PowerVR deja prepare : melange + 1 (0 = aucun), liste */
+    pvr_poly_hdr_t hdr;
     pvr_ptr_t mem;
 } TexSlot;
 
@@ -111,7 +113,8 @@ static void slot_load(PsxMachine *m, TexSlot *s)
 }
 
 /* Renvoie le slot de texture (charge/recharge si besoin), ou NULL si la memoire video est pleine pour cette image. */
-static TexSlot *get_tex(PsxMachine *m, const PsxHwTexKey *key, const PsxHwTexBox *box)
+/* hold : l'image vient d'avant, garder les texels deja charges meme si le jeu les a remplaces depuis (la console, elle, garde les pixels). */
+static TexSlot *get_tex(PsxMachine *m, const PsxHwTexKey *key, const PsxHwTexBox *box, bool hold)
 {
     const unsigned h0 = key_hash(key);
     unsigned u0 = box->u0 & ~15u, v0 = box->v0 & ~7u, w = 16u, h = 8u;
@@ -121,7 +124,7 @@ static TexSlot *get_tex(PsxMachine *m, const PsxHwTexKey *key, const PsxHwTexBox
         s = &g_slot[i - 1];
         if (!key_eq(&s->key, key)) continue;
         if (box->u0 >= s->u0 && box->v0 >= s->v0 && box->u1 <= s->u0 + s->w && box->v1 <= s->v0 + s->h) {
-            ver = psx_gpu_hw_tex_version(&m->gpu, key, s->u0, s->v0, s->w, s->h);
+            ver = hold ? s->version : psx_gpu_hw_tex_version(&m->gpu, key, s->u0, s->v0, s->w, s->h);
             if (ver != s->version) { slot_load(m, s); s->version = ver; }
             s->frame = g_frame;
             return s;
@@ -151,6 +154,7 @@ static TexSlot *get_tex(PsxMachine *m, const PsxHwTexKey *key, const PsxHwTexBox
     if (!s->mem) return NULL;
     s->used = true; s->key = *key; s->frame = g_frame;
     s->u0 = (uint16_t)u0; s->v0 = (uint16_t)v0; s->w = (uint16_t)w; s->h = (uint16_t)h;
+    s->hdr_for = 0u;
     s->ku = 1.0f / (float)w; s->kv = 1.0f / (float)h;
     s->version = psx_gpu_hw_tex_version(&m->gpu, key, u0, v0, w, h);
     s->next = g_hash[h0]; g_hash[h0] = (int16_t)(s - g_slot + 1);
@@ -168,69 +172,99 @@ static void draw_quad(int list_id, pvr_ptr_t tex, int fmt, int tw, int th, float
                       float u1, float v1, float z, bool alpha);
 
 /* Passe de dessin d'une liste PVR. pass : 0 = OP, 1 = PT, 2 = TR. */
-static void draw_pass(PsxMachine *m, const PsxHwList *l, TexSlot *const *slot_of, unsigned pass,
-                      float ox, float oy, float sx, float sy)
+/* Primitives de la liste, triees par liste PowerVR : opaques, a pixels transparents, semi-transparentes (l'ordre de dessin est garde). */
+static uint16_t g_order[3][PSX_HW_MAX_TRIS];
+static unsigned g_norder[3];
+
+static void sort_prims(const PsxHwList *l, TexSlot *const *slot_of)
+{
+    /* selon la texture : liste d'une primitive ordinaire, liste d'une primitive semi-transparente */
+    static uint8_t plain[PSX_HW_MAX_TEX + 1u], semi[PSX_HW_MAX_TEX + 1u];
+    plain[0] = 0u; semi[0] = 2u;
+    for (unsigned i = 0u; i < l->ntex; ++i) {
+        const TexSlot *const s = slot_of[i];
+        plain[i + 1u] = s && s->alpha ? 1u : 0u;
+        semi[i + 1u] = !s || s->semi ? 2u : plain[i + 1u];
+    }
+    g_norder[0] = g_norder[1] = g_norder[2] = 0u;
+    for (unsigned i = 0u; i < l->count; ++i) {
+        const PsxHwTri *const t = &l->tri[i];
+        const unsigned p = t->blend ? semi[t->tex] : plain[t->tex];
+        g_order[p][g_norder[p]++] = (uint16_t)i;
+    }
+}
+
+static void prim_header(pvr_poly_hdr_t *hdr, int list_id, const TexSlot *s, unsigned blend)
+{
+    pvr_poly_cxt_t cxt;
+    if (s) pvr_poly_cxt_txr(&cxt, list_id, PVR_TXRFMT_ARGB1555 | PVR_TXRFMT_NONTWIDDLED, s->w, s->h, s->mem, PVR_FILTER_NONE);
+    else pvr_poly_cxt_col(&cxt, list_id);
+    cxt.gen.culling = PVR_CULLING_NONE;
+    cxt.depth.comparison = PVR_DEPTHCMP_GREATER;
+    cxt.depth.write = PVR_DEPTHWRITE_ENABLE;
+    if (s) { cxt.txr.env = PVR_TXRENV_MODULATEALPHA; cxt.txr.alpha = PVR_TXRALPHA_ENABLE; }
+    if (list_id == PVR_LIST_TR_POLY) {
+        cxt.gen.alpha = PVR_ALPHA_ENABLE;
+        switch (blend) {
+        case 1: cxt.blend.src = PVR_BLEND_SRCALPHA; cxt.blend.dst = PVR_BLEND_INVSRCALPHA; break;
+        case 2: cxt.blend.src = PVR_BLEND_ONE; cxt.blend.dst = PVR_BLEND_ONE; break;
+        case 3: cxt.blend.src = PVR_BLEND_ZERO; cxt.blend.dst = PVR_BLEND_INVDESTCOLOR; break;
+        default: cxt.blend.src = PVR_BLEND_SRCALPHA; cxt.blend.dst = PVR_BLEND_ONE; break;
+        }
+    }
+    pvr_poly_compile(hdr, &cxt);
+}
+
+static void draw_pass(const PsxHwList *l, TexSlot *const *slot_of, unsigned pass, float ox, float oy, float sx, float sy)
 {
     const int list_id = pass == 0 ? PVR_LIST_OP_POLY : (pass == 1 ? PVR_LIST_PT_POLY : PVR_LIST_TR_POLY);
+    const unsigned count = l ? g_norder[pass] : 0u;
     int last_tex = -2, last_blend = -2;
-    (void)m;
+    float u0 = 0.0f, v0 = 0.0f, ku = 0.0f, kv = 0.0f;
+    uint32_t alpha = 0xff000000u;
+    TexSlot *s = NULL;
+    ox *= -sx; oy *= -sy;
     pvr_list_begin(list_id);
     if (pass == 0u && (!l || l->vram_bg)) {
         draw_quad(list_id, g_fb_tex, PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED, (int)g_fb_w, (int)g_fb_h, 0.0f, 0.0f, 640.0f, 480.0f,
                   (float)g_fb_uw / (float)g_fb_w, (float)g_fb_uh / (float)g_fb_h, 0.0005f, false);
     }
-    for (unsigned i = 0; l && i < l->count; ++i) {
-        const PsxHwTri *t = &l->tri[i];
-        TexSlot *s = t->tex ? slot_of[t->tex - 1u] : NULL;
-        const bool textured = s != NULL;
-        const unsigned blend = textured && !s->semi ? 0u : t->blend;
-        unsigned want;
-        if (blend) want = 2u;
-        else if (textured && s->alpha) want = 1u;
-        else want = 0u;
-        if (want != pass) continue;
+    for (unsigned o = 0u; o < count; ++o) {
+        const unsigned i = g_order[pass][o];
+        const PsxHwTri *const t = &l->tri[i];
+        const unsigned blend = pass == 2u ? t->blend : 0u;
+        const float z = 0.001f + (float)i * 1e-5f;
+        if (o + 1u < count) __builtin_prefetch(&l->tri[g_order[pass][o + 1u]]);
         if ((int)t->tex != last_tex || (int)blend != last_blend) {
-            pvr_poly_cxt_t cxt;
-            pvr_poly_hdr_t hdr;
-            if (textured)
-                pvr_poly_cxt_txr(&cxt, list_id, PVR_TXRFMT_ARGB1555 | PVR_TXRFMT_NONTWIDDLED, s->w, s->h, s->mem, PVR_FILTER_NONE);
-            else
-                pvr_poly_cxt_col(&cxt, list_id);
-            cxt.gen.culling = PVR_CULLING_NONE;
-            cxt.depth.comparison = PVR_DEPTHCMP_GREATER;
-            cxt.depth.write = PVR_DEPTHWRITE_ENABLE;
-            if (textured) { cxt.txr.env = PVR_TXRENV_MODULATEALPHA; cxt.txr.alpha = PVR_TXRALPHA_ENABLE; }
-            if (pass == 2u) {
-                cxt.gen.alpha = PVR_ALPHA_ENABLE;
-                switch (blend) {
-                case 1: cxt.blend.src = PVR_BLEND_SRCALPHA; cxt.blend.dst = PVR_BLEND_INVSRCALPHA; break;
-                case 2: cxt.blend.src = PVR_BLEND_ONE; cxt.blend.dst = PVR_BLEND_ONE; break;
-                case 3: cxt.blend.src = PVR_BLEND_ZERO; cxt.blend.dst = PVR_BLEND_INVDESTCOLOR; break;
-                default: cxt.blend.src = PVR_BLEND_SRCALPHA; cxt.blend.dst = PVR_BLEND_ONE; break;
-                }
+            static pvr_poly_hdr_t flat[5];
+            static bool flat_ready[5];
+            s = t->tex ? slot_of[t->tex - 1u] : NULL;
+            if (s) {
+                if (s->hdr_for != blend + 1u || s->hdr_pass != pass) { prim_header(&s->hdr, list_id, s, blend); s->hdr_for = (uint8_t)(blend + 1u); s->hdr_pass = (uint8_t)pass; }
+                pvr_prim(&s->hdr, sizeof s->hdr);
+                u0 = -(float)s->u0 * s->ku; v0 = -(float)s->v0 * s->kv; ku = s->ku; kv = s->kv;
+            } else {
+                if (!flat_ready[blend]) { prim_header(&flat[blend], list_id, NULL, blend); flat_ready[blend] = true; }
+                pvr_prim(&flat[blend], sizeof flat[0]);
+                u0 = v0 = ku = kv = 0.0f;
             }
-            pvr_poly_compile(&hdr, &cxt);
-            pvr_prim(&hdr, sizeof hdr);
+            alpha = blend == 1u ? 0x80000000u : (blend == 4u ? 0x40000000u : 0xff000000u);
             last_tex = t->tex; last_blend = (int)blend;
         }
         {
-            const float z = 0.001f + (float)i * 1e-5f;
-            const unsigned alpha = blend == 1u ? 0x80u : (blend == 4u ? 0x40u : 0xffu);
-            const float u0 = textured ? (float)s->u0 : 0.0f, v0 = textured ? (float)s->v0 : 0.0f;
-            const float ku = textured ? s->ku : 0.0f, kv = textured ? s->kv : 0.0f;
             const int last = t->n - 1;
             for (int k = 0; k <= last; ++k) {                 /* ecrit directement dans la file d'attente du SH4 */
                 const PsxHwVertex *const p = &t->v[k];
                 pvr_vertex_t *const v = pvr_dr_target();
-                unsigned r = p->r, g = p->g, b = p->b;
-                if (textured) { r = r > 127u ? 255u : r * 2u; g = g > 127u ? 255u : g * 2u; b = b > 127u ? 255u : b * 2u; }
+                uint32_t c = *(const uint32_t __attribute__((may_alias)) *)(const void *)&p->r;          /* 00BBGGRR */
+                if (s) { const uint32_t high = (c >> 7u) & 0x00010101u; c = ((c & 0x007f7f7fu) << 1u) | (high * 255u); }     /* x2, plafonne a 255 */
                 v->flags = k == last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
-                v->x = (p->x - ox) * sx;
-                v->y = (p->y - oy) * sy;
+                v->x = p->x * sx + ox;
+                v->y = p->y * sy + oy;
                 v->z = z;
-                v->u = (p->u - u0) * ku;
-                v->v = (p->v - v0) * kv;
-                v->argb = pack_argb(alpha, r, g, b);
+                v->u = p->u * ku + u0;
+                v->v = p->v * kv + v0;
+                v->argb = alpha | (c & 0x0000ff00u) | ((c & 0xffu) << 16u) | ((c >> 16u) & 0xffu);
                 v->oargb = 0u;
                 pvr_dr_commit(v);
             }
@@ -303,7 +337,10 @@ bool hwpvr_present(PsxMachine *m, const char *l0, const char *l1, const char *l2
 
     pvr_wait_ready();
     if (l) {
-        for (unsigned i = 0; i < l->ntex; ++i) slot_of[i] = get_tex(m, &l->tex[i], &l->box[i]);
+        static uint32_t last_serial;
+        const bool again = g_hw.shown_serial == last_serial;            /* meme image qu'au dernier passage */
+        last_serial = g_hw.shown_serial;
+        for (unsigned i = 0; i < l->ntex; ++i) slot_of[i] = get_tex(m, &l->tex[i], &l->box[i], again || l->frozen[i]);
     }
     if (!l || l->vram_bg) {
         g_fb_w = w <= 512u ? 512u : 1024u;
@@ -316,9 +353,10 @@ bool hwpvr_present(PsxMachine *m, const char *l0, const char *l1, const char *l2
         const float ox = l ? (float)l->disp_x : 0.0f, oy = l ? (float)l->disp_y : 0.0f;
         const float sx = 640.0f / (float)w, sy = 480.0f / (float)h;
         pvr_scene_begin();
-        draw_pass(m, l, slot_of, 0u, ox, oy, sx, sy);
-        draw_pass(m, l, slot_of, 1u, ox, oy, sx, sy);
-        draw_pass(m, l, slot_of, 2u, ox, oy, sx, sy);
+        if (l) sort_prims(l, slot_of);
+        draw_pass(l, slot_of, 0u, ox, oy, sx, sy);
+        draw_pass(l, slot_of, 1u, ox, oy, sx, sy);
+        draw_pass(l, slot_of, 2u, ox, oy, sx, sy);
         pvr_scene_finish();
     }
     (void)beat;

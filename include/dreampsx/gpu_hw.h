@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define PSX_HW_MAX_TRIS  4608u      /* triangles ou quadrilateres */
+#define PSX_HW_MAX_TRIS  3584u      /* triangles ou quadrilateres */
 #define PSX_HW_MAX_TEX   512u
 #define PSX_HW_TEX_HASH  1024u
 #define PSX_HW_LISTS     3u
@@ -51,7 +51,11 @@ typedef struct {
     uint8_t  n;
 } PsxHwTri;
 
-typedef struct {
+#define PSX_HW_BODIES (PSX_HW_LISTS + 2u)    /* + l'image affichee et une image precedente */
+#define PSX_HW_COLS 11u              /* grille de suivi : cases de 64x16 pixels de la VRAM, relatives au tampon */
+#define PSX_HW_ROWS 32u
+
+typedef struct PsxHwList {
     bool used;
     bool stale;                  /* le tampon n'est plus affiche : le prochain dessin commence une nouvelle image */
     bool dirty;                  /* des primitives ont ete ajoutees depuis la derniere publication */
@@ -62,23 +66,28 @@ typedef struct {
     int disp_x, disp_y;          /* coin de l'ecran au moment de la publication (le jeu change souvent de tampon juste apres le VBlank) */
     uint32_t stamp;              /* date de la derniere utilisation */
     uint32_t overwritten;        /* pixels copies par-dessus la scene depuis son dernier polygone */
-    unsigned frame_start;        /* premier triangle de l'image en cours (avant : reste de l'image precedente) */
-    float area;                  /* surface opaque dessinee dans l'image en cours, en pixels */
+    struct PsxHwList *prev;      /* image precedente du meme tampon : ce que la nouvelle ne recouvre pas en sera repris a la publication */
+    int zone_l, zone_t, zone_r, zone_b;   /* union des zones de dessin utilisees par le jeu */
+    float cover[PSX_HW_ROWS][PSX_HW_COLS];/* surface opaque dessinee par case dans l'image en cours */
+    uint32_t full[PSX_HW_ROWS];   /* cases remplies, une fois l'image publiee (restes compris) */
+    uint32_t last_page, last_window;      /* derniere texture demandee, telle que le jeu l'ecrit : meme texture au triangle suivant le plus souvent */
+    unsigned last_tex;
     unsigned count;
     unsigned ntex;
     int16_t tex_hash[PSX_HW_TEX_HASH];
     PsxHwTexKey tex[PSX_HW_MAX_TEX];
     PsxHwTexBox box[PSX_HW_MAX_TEX];
+    bool frozen[PSX_HW_MAX_TEX]; /* utilisee seulement par des restes d'images precedentes : ne pas la relire dans la VRAM */
     PsxHwTri tri[PSX_HW_MAX_TRIS];
 } PsxHwList;
 
 typedef struct PsxGpuHw {
     bool enabled;
-    PsxHwList body[PSX_HW_LISTS + 1u];
+    PsxHwList body[PSX_HW_BODIES];
     PsxHwList *list[PSX_HW_LISTS];
-    PsxHwList *spare;            /* corps libre (NULL quand 'shown' n'est plus dans list[]) */
     int cur;                     /* liste visee par la zone de dessin active, -1 : hors ecran (rendu logiciel) */
     int display;                 /* liste du tampon affiche, -1 : pas encore connue */
+    int clip_l, clip_t, clip_r, clip_b;   /* zone de dessin limitee au tampon vise */
     bool cur_valid;              /* faux : la zone, le decalage ou l'affichage a change, a recalculer */
     uint32_t tile_gen[256];      /* compteurs de modification par bloc 64x32 de la VRAM */
     uint32_t clock;

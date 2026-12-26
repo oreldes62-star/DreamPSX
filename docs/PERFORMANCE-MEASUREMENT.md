@@ -83,3 +83,19 @@ Profil restant (écran titre de Crash 2) : code généré 28 %, répartiteur 16 
   Tekken 3 attend l'image suivante en remuant un generateur aleatoire : 43 % du temps.
 - Cache de registres par bloc (r4-r7), constantes connues a la traduction, sorties de bloc plus courtes.
 - Polygones envoyes directement a la liste, quadrilateres en une seule bande ; GTE en 32 bits, verifie contre la version complete.
+
+## 26 decembre 2026 : ecrans partiellement redessines, memoire rapide predite
+
+Mesures dans Flycast (SH-4 a 200 MHz, profil par echantillonnage) :
+
+| Scene | Avant | Apres |
+|---|---|---|
+| Tekken 3, vrai combat (mode arcade) | 32 % | 43-46 % |
+| Tekken 3, choix du personnage | image incomplete | image complete, 99-100 % |
+| Tomb Raider, en jeu | 99-100 % | 99-100 % |
+| Crash Bandicoot 2, titre | 42-48 % | 45-47 % |
+
+- Une image que le jeu ne redessine qu'en partie garde ce que la nouvelle ne recouvre pas (grille de cases de 64x16 pixels).
+- Une texture remplacee en VRAM pendant qu'une image fixe reste affichee n'est plus relue.
+- Le JIT teste d'abord la memoire rapide (scratchpad) quand le registre de base la vise au moment de la traduction.
+- Dans le choix du personnage, les points blancs derriere la grille sont le texte « PLAYER SELECT » vu a travers : le rendu logiciel exact donne la meme image.

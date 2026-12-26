@@ -18,7 +18,6 @@ void psx_gpu_hw_init(PsxGpuHw *hw)
     hw->cur = -1;
     hw->display = -1;
     for (unsigned i = 0; i < PSX_HW_LISTS; ++i) hw->list[i] = &hw->body[i];
-    hw->spare = &hw->body[PSX_HW_LISTS];
     hw->shown = NULL;
 }
 
@@ -26,30 +25,55 @@ void psx_gpu_hw_init(PsxGpuHw *hw)
 /* Gestion des listes                                                                                              */
 
 /* Avant de modifier la liste i : si c'est elle qui est affichee, lui donner un autre corps (keep : avec son contenu). */
+/* Un corps de liste que personne n'utilise. */
+static PsxHwList *hw_free_body(PsxGpuHw *hw, const PsxHwList *except)
+{
+    for (unsigned pass = 0u; pass < 2u; ++pass) {
+        for (unsigned b = 0u; b < PSX_HW_BODIES; ++b) {
+            PsxHwList *const c = &hw->body[b];
+            bool busy = c == hw->shown || c == except;
+            for (unsigned i = 0u; i < PSX_HW_LISTS; ++i) busy |= hw->list[i] == c || hw->list[i]->prev == c;
+            if (!busy) return c;
+        }
+        for (unsigned i = 0u; i < PSX_HW_LISTS; ++i) hw->list[i]->prev = NULL;      /* plus de place : renoncer aux images precedentes */
+    }
+    return NULL;                                                    /* impossible : il y a deux corps de plus que de listes */
+}
+
+/* Donne a la liste i un corps modifiable (celui qui est affiche ne doit plus changer). */
 static PsxHwList *hw_detach(PsxGpuHw *hw, unsigned i, bool keep)
 {
     PsxHwList *const l = hw->list[i];
     PsxHwList *d;
     if (l != hw->shown) return l;
-    d = hw->spare;
+    d = hw_free_body(hw, NULL);
     memcpy(d, l, offsetof(PsxHwList, tex));
     if (keep) {
         memcpy(d->tex, l->tex, sizeof(PsxHwTexKey) * l->ntex);
         memcpy(d->box, l->box, sizeof(PsxHwTexBox) * l->ntex);
+        memcpy(d->frozen, l->frozen, sizeof(bool) * l->ntex);
         memcpy(d->tri, l->tri, sizeof(PsxHwTri) * l->count);
     }
     hw->list[i] = d;
-    hw->spare = NULL;
     return d;
 }
 
 static void hw_restart(PsxHwList *l)
 {
-    l->stale = false; l->count = 0u; l->ntex = 0u; l->overwritten = 0u; l->frame_start = 0u; l->area = 0.0f;
+    l->stale = false; l->count = 0u; l->ntex = 0u; l->overwritten = 0u; l->prev = NULL;
+    l->last_tex = 0u;
+    l->zone_l = l->zone_t = 1024; l->zone_r = l->zone_b = -1;
+    memset(l->full, 0, sizeof l->full);
+    memset(l->cover, 0, sizeof l->cover);
     memset(l->tex_hash, 0, sizeof l->tex_hash);
 }
 
 typedef struct { int l, t, r, b; } HwRect;
+
+static void hw_use_tex(PsxHwList *l, unsigned tex, unsigned u0, unsigned v0, unsigned u1, unsigned v1);
+static unsigned hw_tex_index(PsxHwList *l, const PsxHwTexKey *k);
+
+static HwRect hw_clip_area(const PsxGpu *gpu, const PsxHwList *l);
 
 static int64_t hw_rect_area(const HwRect *a) { return a->r < a->l || a->b < a->t ? 0 : (int64_t)(a->r - a->l + 1) * (a->b - a->t + 1); }
 
@@ -146,28 +170,65 @@ static int hw_select(PsxGpu *gpu)
     return hw_new_list(hw, &a);
 }
 
-/* Une nouvelle image commence dans la liste : on repart de zero, sauf si la precedente est petite (ecran fixe que le jeu
- * ne fait que completer) ; la publication decidera alors s'il faut la garder. */
-#define HW_KEEP_MAX 600u
+/* Une nouvelle image commence dans la liste : on repart de zero, en gardant l'ancienne de cote jusqu'a la publication (hw_settle). */
 static PsxHwList *hw_writable(PsxGpuHw *hw, unsigned i)
 {
     PsxHwList *l = hw->list[i];
-    const bool keep = !l->stale || l->count <= HW_KEEP_MAX;
-    if (l == hw->shown) l = hw_detach(hw, i, keep);
     if (l->stale) {
-        if (!keep) hw_restart(l);
-        l->stale = false; l->frame_start = l->count; l->area = 0.0f;
+        PsxHwList *const d = hw_free_body(hw, l);
+        memcpy(d, l, offsetof(PsxHwList, prev));
+        l->prev = NULL;
+        hw->list[i] = d;
+        hw_restart(d);
+        d->prev = l;
+        return d;
     }
-    return l;
+    return l == hw->shown ? hw_detach(hw, i, true) : l;
 }
 
-static PsxHwList *hw_current(PsxGpu *gpu) { return hw_writable(gpu->hw, (unsigned)gpu->hw->cur); }
+static void hw_zone_add(PsxHwList *l, const HwRect *r);
+static inline PsxHwList *hw_current(PsxGpu *gpu)
+{
+    PsxHwList *const l = gpu->hw->list[gpu->hw->cur];
+    if (!l->stale && l != gpu->hw->shown) return l;
+    {
+        PsxHwList *const d = hw_writable(gpu->hw, (unsigned)gpu->hw->cur);
+        const HwRect c = { gpu->hw->clip_l, gpu->hw->clip_t, gpu->hw->clip_r, gpu->hw->clip_b };
+        hw_zone_add(d, &c);
+        return d;
+    }
+}
+
+/* Zone utilisee par l'image en cours : union des zones de dessin et des effacements. */
+static void hw_zone_add(PsxHwList *l, const HwRect *r)
+{
+    if (r->l < l->zone_l) l->zone_l = r->l;
+    if (r->t < l->zone_t) l->zone_t = r->t;
+    if (r->r > l->zone_r) l->zone_r = r->r;
+    if (r->b > l->zone_b) l->zone_b = r->b;
+}
+
+/* Recalcule la liste visee et la zone de decoupe apres un changement de zone, de decalage ou d'affichage. */
+static void hw_target(PsxGpu *gpu)
+{
+    PsxGpuHw *const hw = gpu->hw;
+    hw->cur = hw_select(gpu); hw->cur_valid = true;
+    if (hw->cur >= 0) {
+        PsxHwList *const l = hw->list[hw->cur];
+        const HwRect c = hw_clip_area(gpu, l);
+        hw->clip_l = c.l; hw->clip_t = c.t; hw->clip_r = c.r; hw->clip_b = c.b;
+        if (!l->stale) hw_zone_add(l, &c);
+    }
+}
 
 bool psx_gpu_hw_capture(PsxGpu *gpu)
 {
     PsxGpuHw *const hw = gpu->hw;
-    if (!hw->cur_valid) { hw->cur = hw_select(gpu); hw->cur_valid = true; }
-    if (hw->cur >= 0) return true;
+    if (hw->cur_valid && hw->cur >= 0) return true;
+    if (!hw->cur_valid) hw_target(gpu);
+    if (hw->cur >= 0) {
+        return true;
+    }
     /* rendu dans une texture : le rasteriseur logiciel va changer ces pixels */
     psx_gpu_hw_texture_dirty(gpu, gpu->draw_area_left, gpu->draw_area_top, gpu->draw_area_right - gpu->draw_area_left + 1u,
                              gpu->draw_area_bottom - gpu->draw_area_top + 1u);
@@ -196,6 +257,7 @@ void psx_gpu_hw_display_changed(PsxGpu *gpu)
     hw->display = i;
     l = hw->list[i];
     l->confirmed = true;
+    if (l->right - l->left != d.r - d.l || l->bottom - l->top != d.b - d.t) { l->zone_l = l->zone_t = 1024; l->zone_r = l->zone_b = -1; }
     l->left = d.l; l->top = d.t; l->right = d.r; l->bottom = d.b;
     for (int k = 0; k < (int)PSX_HW_LISTS; ++k)              /* restes d'un ancien mode d'affichage */
         if (k != i && hw->list[k]->used && hw_overlap(&d, hw->list[k]) != 0) hw->list[k]->used = false;
@@ -208,35 +270,186 @@ const PsxHwList *psx_gpu_hw_shown(const PsxGpuHw *hw)
 
 static void hw_publish(PsxGpuHw *hw, PsxHwList *l)
 {
-    if (hw->shown != l) {
-        bool shared = hw->shown == NULL;
-        for (unsigned i = 0; i < PSX_HW_LISTS; ++i) if (hw->list[i] == hw->shown) shared = true;
-        if (!shared) hw->spare = hw->shown;         /* l'ancienne image n'etait plus dans la table : son corps se libere */
-        hw->shown = l;
-    }
+    hw->shown = l;                                                  /* le corps de l'image d'avant se libere tout seul (hw_free_body) */
     hw->shown_valid = true;
     hw->shown_serial++;
 }
 
-/* Fin d'une image dans une liste qui avait garde la precedente. */
-static void hw_settle(PsxHwList *l)
+/* Ajoute la surface opaque d'une primitive (bornes incluses, deja limitees au tampon) aux cases de la grille. */
+static void hw_cover(PsxHwList *l, int x0, int y0, int x1, int y1, float area)
 {
-    const unsigned first = l->frame_start, n = l->count - first;
-    if (first == 0u || n == 0u) return;
-    if (l->area >= hw_list_area(l) * 0.9f) {                       /* tout l'ecran a ete redessine */
-        memmove(l->tri, l->tri + first, sizeof(PsxHwTri) * n);
-        l->count = n;
-    } else {                                                /* complement : retirer les anciens triangles redessines a l'identique */
-        unsigned o = 0u;
-        for (unsigned i = 0; i < l->count; ++i) {
-            bool again = false;
-            if (i < first && n <= HW_KEEP_MAX)
-                for (unsigned k = first; k < l->count && !again; ++k) again = l->tri[k].n == l->tri[i].n && l->tri[k].tex == l->tri[i].tex && memcmp(l->tri[k].v, l->tri[i].v, sizeof l->tri[i].v[0] * l->tri[i].n) == 0;
-            if (!again) { if (o != i) l->tri[o] = l->tri[i]; ++o; }
+    int c0, c1, r0, r1;
+    if (x0 < l->left) x0 = l->left;
+    if (y0 < l->top) y0 = l->top;
+    if (x1 > l->right) x1 = l->right;
+    if (y1 > l->bottom) y1 = l->bottom;
+    if (x1 < x0 || y1 < y0) return;
+    x0 -= l->left; x1 -= l->left; y0 -= l->top; y1 -= l->top;
+    c0 = x0 >> 6; c1 = x1 >> 6; r0 = y0 >> 4; r1 = y1 >> 4;
+    if (c1 >= (int)PSX_HW_COLS) c1 = (int)PSX_HW_COLS - 1;
+    if (r1 >= (int)PSX_HW_ROWS) r1 = (int)PSX_HW_ROWS - 1;
+    if (c0 == c1 && r0 == r1) { l->cover[r0][c0] += area; return; }
+    {
+        float density = area / ((float)(x1 - x0 + 1) * (float)(y1 - y0 + 1));
+        if (density > 1.0f) density = 1.0f;
+        for (int r = r0; r <= r1; ++r) {
+            const int a = y0 > r * 16 ? y0 : r * 16, b = y1 < r * 16 + 15 ? y1 : r * 16 + 15;
+            const float h = density * (float)(b - a + 1);
+            for (int c = c0; c <= c1; ++c) {
+                const int p = x0 > c * 64 ? x0 : c * 64, q = x1 < c * 64 + 63 ? x1 : c * 64 + 63;
+                l->cover[r][c] += h * (float)(q - p + 1);
+            }
         }
-        l->count = o;
     }
-    l->frame_start = 0u;
+}
+
+/* Cases que la nouvelle image laisse (presque) vides alors que la precedente (NULL : aucune) y avait quelque chose. Rend leur nombre et note
+ * dans l->full celles qui sont remplies. Une case a moitie vide dans les deux images (bord d'un decor) n'a rien a reprendre.
+ * Les comptes se font dans la zone utilisee par l'image : ce qui en depasse (bandes noires) est garde par hw_settle. */
+static unsigned hw_uncovered(PsxHwList *l, const PsxHwList *old, uint32_t *rows, unsigned *holes)
+{
+    const int width = l->right - l->left + 1, height = l->bottom - l->top + 1;
+    unsigned n = 0u;
+    *holes = 0u;
+    for (unsigned r = 0u; r < PSX_HW_ROWS; ++r) {
+        uint32_t full = 0u, need = 0u;
+        if ((int)r * 16 < height)
+            for (unsigned c = 0u; (int)c * 64 < width && c < PSX_HW_COLS; ++c) {
+                if (l->cover[r][c] >= 512.0f) { full |= 1u << c; continue; }
+                {
+                    int x0 = l->left + (int)c * 64, y0 = l->top + (int)r * 16, x1 = x0 + 63, y1 = y0 + 15;
+                    if (x0 < l->zone_l) x0 = l->zone_l;
+                    if (y0 < l->zone_t) y0 = l->zone_t;
+                    if (x1 > l->zone_r) x1 = l->zone_r;
+                    if (y1 > l->zone_b) y1 = l->zone_b;
+                    if (x1 > l->right) x1 = l->right;
+                    if (y1 > l->bottom) y1 = l->bottom;
+                    if (x1 < x0 || y1 < y0) {                       /* case hors de la zone de cette image : tout garder */
+                        if (old && old->cover[r][c] > 0.0f) { need |= 1u << c; ++n; }
+                        continue;
+                    }
+                    if (l->cover[r][c] >= 0.5f * (float)(x1 - x0 + 1) * (float)(y1 - y0 + 1)) { full |= 1u << c; continue; }
+                    ++*holes;
+                    if (old && (((old->full[r] >> c) & 1u) || (l->cover[r][c] == 0.0f && old->cover[r][c] > 0.0f))) { need |= 1u << c; ++n; }
+                }
+            }
+        l->full[r] = full;
+        rows[r] = need;
+    }
+    return n;
+}
+
+
+/* La console ne redessine pas toujours tout : ce que la nouvelle image ne recouvre pas est repris de la precedente (Tekken 3 : la bande des
+ * portraits, dessinee une seule fois). Sans cases vides, le cas courant, il n'y a rien a faire. */
+#define HW_KEEP_MAX 1500u
+/* Les cases vides laissent-elles voir autre chose que du noir dans la VRAM ? (un pixel sur huit, une ligne sur quatre) */
+static bool hw_background_visible(const PsxGpu *gpu, const PsxHwList *l)
+{
+    for (unsigned r = 0u; r < PSX_HW_ROWS; ++r) {
+        for (int y = l->top + (int)r * 16; y < l->top + (int)r * 16 + 16 && y <= l->bottom; y += 4)
+            for (unsigned c = 0u; c < PSX_HW_COLS; ++c) {
+                if ((l->full[r] >> c) & 1u) continue;
+                for (int x = l->left + (int)c * 64; x < l->left + (int)c * 64 + 64 && x <= l->right; x += 8)
+                    if (gpu->vram[(unsigned)y * PSX_GPU_VRAM_WIDTH + (unsigned)x] & 0x7fffu) return true;
+            }
+    }
+    return false;
+}
+
+static void hw_settle(const PsxGpu *gpu, PsxHwList *l)
+{
+    static uint16_t kept[HW_KEEP_MAX], chain[PSX_HW_MAX_TRIS], head[256];
+    PsxHwList *const old = l->prev;
+    uint32_t rows[PSX_HW_ROWS], wanted[PSX_HW_ROWS], rim[PSX_HW_ROWS];      /* rim : cases en partie hors de la zone redessinee */
+    unsigned n = 0u, fresh, holes, black = 0u;
+    l->prev = NULL;
+    fresh = hw_uncovered(l, old, rows, &holes);
+    if (l->vram_bg && !l->uploaded && (holes == 0u || !hw_background_visible(gpu, l))) l->vram_bg = false;
+    if (fresh == 0u && (!old || (old->zone_l >= l->zone_l && old->zone_t >= l->zone_t && old->zone_r <= l->zone_r && old->zone_b <= l->zone_b))) return;
+    if (!old || old->count == 0u) return;
+    memcpy(wanted, rows, sizeof wanted);
+    for (int q = 0; q < (int)PSX_HW_ROWS; ++q) {
+        const int y0 = l->top + q * 16, y1 = y0 + 15 < l->bottom ? y0 + 15 : l->bottom;
+        rim[q] = 0u;
+        for (int c = 0; y0 <= l->bottom && c < (int)PSX_HW_COLS; ++c) {
+            const int x0 = l->left + c * 64, x1 = x0 + 63 < l->right ? x0 + 63 : l->right;
+            if (x0 <= l->right && old->cover[q][c] > 0.0f && (x0 < l->zone_l || y0 < l->zone_t || x1 > l->zone_r || y1 > l->zone_b)) rim[q] |= 1u << c;
+        }
+    }
+#define HW_PRIM_HASH(t) ((unsigned)((int)(t)->v[0].x * 7 + (int)(t)->v[0].y * 31 + (int)(t)->v[2].x) & 255u)
+    memset(head, 0, sizeof head);
+    for (unsigned i = 0u; i < l->count; ++i) { const unsigned h = HW_PRIM_HASH(&l->tri[i]); chain[i] = head[h]; head[h] = (uint16_t)(i + 1u); }
+    for (unsigned i = old->count; i-- > 0u && n < HW_KEEP_MAX && l->count + n < PSX_HW_MAX_TRIS; ) {
+        const PsxHwTri *const t = &old->tri[i];
+        float x0 = t->v[0].x, x1 = x0, y0 = t->v[0].y, y1 = y0;
+        int c0, c1, r0, r1;
+        bool need = false;
+        for (unsigned k = 1u; k < t->n; ++k) {
+            if (t->v[k].x < x0) x0 = t->v[k].x;
+            if (t->v[k].x > x1) x1 = t->v[k].x;
+            if (t->v[k].y < y0) y0 = t->v[k].y;
+            if (t->v[k].y > y1) y1 = t->v[k].y;
+        }
+        if (x0 < (float)l->left) x0 = (float)l->left;
+        if (y0 < (float)l->top) y0 = (float)l->top;
+        if (x1 > (float)(l->right + 1)) x1 = (float)(l->right + 1);
+        if (y1 > (float)(l->bottom + 1)) y1 = (float)(l->bottom + 1);
+        if ((x1 - x0) * (y1 - y0) <= 4.0f) continue;                /* point isole (Tekken 3 en pose un dans le coin a chaque image) */
+        c0 = (int)x0 - l->left; c1 = (int)x1 - 1 - l->left; r0 = (int)y0 - l->top; r1 = (int)y1 - 1 - l->top;
+        if (c1 < 0 || r1 < 0 || c0 > l->right - l->left || r0 > l->bottom - l->top) continue;
+        c0 = c0 < 0 ? 0 : c0 >> 6; r0 = r0 < 0 ? 0 : r0 >> 4; c1 >>= 6; r1 >>= 4;
+        if (c1 >= (int)PSX_HW_COLS) c1 = (int)PSX_HW_COLS - 1;
+        if (r1 >= (int)PSX_HW_ROWS) r1 = (int)PSX_HW_ROWS - 1;
+        {
+            const bool out = (int)x0 < l->zone_l || (int)y0 < l->zone_t || (int)x1 - 1 > l->zone_r || (int)y1 - 1 > l->zone_b;
+            for (int r = r0; r <= r1 && !need; ++r) need = (((rows[r] | (out ? rim[r] : 0u)) >> c0) & ((2u << (c1 - c0)) - 1u)) != 0u;
+        }
+        if (!need) continue;
+        if (t->n == 4u && t->blend == 0u && t->tex == 0u && t->v[0].y == t->v[1].y && t->v[2].y == t->v[3].y && t->v[0].x == t->v[2].x && t->v[1].x == t->v[3].x) {
+            /* rectangle uni : ce qui est dessous dans les cases entierement recouvertes ne se voit plus (on va du plus recent au plus ancien) */
+            for (int r = r0; r <= r1; ++r)
+                for (int c = c0; c <= c1; ++c) {
+                    const int left = l->left + c * 64, top = l->top + r * 16;
+                    const int right = left + 63 < l->right ? left + 63 : l->right, bottom = top + 15 < l->bottom ? top + 15 : l->bottom;
+                    if ((int)x0 <= left && (int)y0 <= top && (int)x1 - 1 >= right && (int)y1 - 1 >= bottom) { rows[r] &= ~(1u << c); rim[r] &= ~(1u << c); }
+                }
+        }
+        for (unsigned k = head[HW_PRIM_HASH(t)]; k != 0u && need; k = chain[k - 1u]) {       /* redessine a l'identique */
+            const PsxHwTri *const f = &l->tri[k - 1u];
+            if (f->n == t->n && (f->tex != 0u) == (t->tex != 0u) && memcmp(f->v, t->v, sizeof t->v[0] * t->n) == 0) need = false;
+        }
+        if (!need) continue;
+        kept[n++] = (uint16_t)i;
+        if (t->tex == 0u && t->blend == 0u) {
+            unsigned c = 0u;
+            for (unsigned k = 0u; k < t->n; ++k) c |= t->v[k].r | t->v[k].g | t->v[k].b;
+            if (c == 0u) ++black;
+        }
+    }
+    if (n == black && !l->vram_bg) return;                          /* rien, ou seulement des bandes noires : c'est deja la couleur du fond */
+    for (unsigned r = 0u; r < PSX_HW_ROWS; ++r) {
+        l->full[r] |= wanted[r];
+        for (unsigned c = 0u; c < PSX_HW_COLS; ++c) if ((wanted[r] >> c) & 1u) l->cover[r][c] = old->cover[r][c];
+    }
+    if (old->zone_l < l->zone_l) l->zone_l = old->zone_l;
+    if (old->zone_t < l->zone_t) l->zone_t = old->zone_t;
+    if (old->zone_r > l->zone_r) l->zone_r = old->zone_r;
+    if (old->zone_b > l->zone_b) l->zone_b = old->zone_b;
+    memmove(l->tri + n, l->tri, sizeof(PsxHwTri) * l->count);
+    l->count += n;
+    fresh = l->ntex;
+    for (unsigned i = 0u; i < n; ++i) {
+        PsxHwTri *const d = &l->tri[i];
+        *d = old->tri[kept[n - 1u - i]];
+        if (d->tex != 0u) {
+            const unsigned o = d->tex - 1u, before = l->ntex, t = hw_tex_index(l, &old->tex[o]);
+            if (l->ntex != before) l->frozen[t - 1u] = true;
+            if (t > fresh || l->frozen[t - 1u]) l->frozen[t - 1u] = true;
+            hw_use_tex(l, t, old->box[o].u0, old->box[o].v0, old->box[o].u1, old->box[o].v1);
+            d->tex = (uint16_t)t;
+        }
+    }
 }
 
 void psx_gpu_hw_scanline(PsxGpu *gpu, bool vblank)
@@ -252,8 +465,7 @@ void psx_gpu_hw_scanline(PsxGpu *gpu, bool vblank)
     if (l->count == 0u || (gpu->display.mode & 0x10u) != 0u) { hw->shown_valid = false; l->uploaded = false; return; }
     if (l->dirty || !hw->shown_valid) {
         l->disp_x = (int)gpu->display.start_x; l->disp_y = (int)gpu->display.start_y;
-        if (l->dirty && !l->uploaded && l->area >= hw_list_area(l) * 0.9f) l->vram_bg = false;      /* tout est redessine : fond invisible */
-        if (l->dirty) hw_settle(l);
+        if (l->dirty) hw_settle(gpu, l);
         hw_publish(hw, l);
         l->dirty = false; l->uploaded = false;
         /* le jeu dessine dans le tampon affiche (tampon simple) : la prochaine image recommence */
@@ -286,6 +498,7 @@ static unsigned hw_tex_index(PsxHwList *l, const PsxHwTexKey *k)
     if (l->ntex >= PSX_HW_MAX_TEX) return 1u;   /* table pleine : approximation */
     l->tex_hash[h] = (int16_t)(l->ntex + 1u);
     l->tex[l->ntex] = *k;
+    l->frozen[l->ntex] = false;
     l->box[l->ntex] = (PsxHwTexBox){ 256u, 256u, 0u, 0u };
     last = l->ntex;
     return ++l->ntex;
@@ -427,12 +640,13 @@ static int hw_clip_edge(const PsxHwVertex *in, int n, PsxHwVertex *out, int axis
         if (ain && m < HW_MAXV) hw_vcopy(&out[m++], a);
         if (ain != bin && m < HW_MAXV) {
             const float t = (bound - av) / (bv - av);
-            PsxHwVertex c;
+            PsxHwVertex c = *a;
             c.x = a->x + (b->x - a->x) * t; c.y = a->y + (b->y - a->y) * t;
             c.u = a->u + (b->u - a->u) * t; c.v = a->v + (b->v - a->v) * t;
             c.r = (uint8_t)(a->r + ((int)b->r - (int)a->r) * t + 0.5f);
             c.g = (uint8_t)(a->g + ((int)b->g - (int)a->g) * t + 0.5f);
             c.b = (uint8_t)(a->b + ((int)b->b - (int)a->b) * t + 0.5f);
+            if (axis) c.y = bound; else c.x = bound;                /* exactement sur le bord */
             out[m++] = c;
         }
     }
@@ -445,7 +659,7 @@ static PsxHwTri *hw_new_prim(PsxGpu *gpu, PsxHwList *l)
         /* liste pleine : on oublie la moitie la plus ancienne (en grande partie recouverte par la suite) */
         const unsigned keep = PSX_HW_MAX_TRIS / 2u;
         memmove(l->tri, l->tri + (l->count - keep), sizeof(PsxHwTri) * keep);
-        l->count = keep; l->frame_start = 0u;
+        l->count = keep;
         gpu->hw->dropped++;
     }
     l->stamp = ++gpu->hw->clock;
@@ -480,8 +694,17 @@ static void hw_push(PsxGpu *gpu, PsxHwList *l, const PsxHwVertex *src, int n, un
         hw_vcopy(&t->v[0], &o[0]); hw_vcopy(&t->v[1], &o[i]);
         if (quad) { hw_vcopy(&t->v[2], &o[i + 2]); hw_vcopy(&t->v[3], &o[i + 1]); } else hw_vcopy(&t->v[2], &o[i + 1]);
         t->tex = (uint16_t)tex; t->blend = (uint8_t)blend; t->n = quad ? 4u : 3u;
-        if (!blend) for (int k = i; k <= i + (quad ? 1 : 0); ++k)
-            l->area += 0.5f * fabsf((o[k].x - o[0].x) * (o[k + 1].y - o[0].y) - (o[k + 1].x - o[0].x) * (o[k].y - o[0].y));
+        if (!blend) {
+            float x0 = o[0].x, x1 = x0, y0 = o[0].y, y1 = y0, area2 = 0.0f;
+            for (int k = i; k <= i + (quad ? 2 : 1); ++k) {
+                if (o[k].x < x0) x0 = o[k].x;
+                if (o[k].x > x1) x1 = o[k].x;
+                if (o[k].y < y0) y0 = o[k].y;
+                if (o[k].y > y1) y1 = o[k].y;
+                if (k > i) area2 += fabsf((o[k - 1].x - o[0].x) * (o[k].y - o[0].y) - (o[k].x - o[0].x) * (o[k - 1].y - o[0].y));
+            }
+            hw_cover(l, (int)x0, (int)y0, (int)x1 - 1, (int)y1 - 1, area2 * 0.5f);
+        }
     }
 }
 
@@ -562,21 +785,33 @@ bool psx_gpu_hw_poly(PsxGpu *gpu, const uint32_t *w)
         if (((tpage >> 7u) & 3u) == 3u) return false;
         gpu->draw_mode = (gpu->draw_mode & ~0x1ffu) | (tpage & 0x1ffu);      /* reste en place pour les formes suivantes */
     }
-    l = hw_current(gpu);
-    area = hw_clip_area(gpu, l);
+    area.l = gpu->hw->clip_l; area.t = gpu->hw->clip_t; area.r = gpu->hw->clip_r; area.b = gpu->hw->clip_b;
     if (x1 < area.l || x0 > area.r || y1 < area.t || y0 > area.b) return true;
+    l = hw_current(gpu);
     if (op & 2u) blend = ((gpu->draw_mode >> 5u) & 3u) + 1u;
     if (textured) {
-        PsxHwTexKey key;
+        const uint32_t page = (uv[1] & 0xffff0000u) | (uv[0] >> 16u);
+        const uint32_t window = gpu->texture_window_mask_x | (uint32_t)gpu->texture_window_mask_y << 8u | (uint32_t)gpu->texture_window_offset_x << 16u | (uint32_t)gpu->texture_window_offset_y << 24u;
         unsigned u0 = uv[0] & 255u, u1 = u0, v0 = (uv[0] >> 8u) & 255u, v1 = v0;
         for (unsigned i = 1u; i < n; ++i) {
             const unsigned u = uv[i] & 255u, v = (uv[i] >> 8u) & 255u;
             if (u < u0) u0 = u; else if (u > u1) u1 = u;
             if (v < v0) v0 = v; else if (v > v1) v1 = v;
         }
-        hw_make_key(gpu, &key, uv[1] >> 16u, uv[0] >> 16u);
-        tex = hw_tex_index(l, &key);
-        hw_use_tex(l, tex, u0, v0, u1 + 1u, v1 + 1u);
+        if (l->last_tex != 0u && l->last_page == page && l->last_window == window) tex = l->last_tex;
+        else {
+            PsxHwTexKey key;
+            hw_make_key(gpu, &key, uv[1] >> 16u, uv[0] >> 16u);
+            tex = hw_tex_index(l, &key);
+            l->last_page = page; l->last_window = window; l->last_tex = tex;
+        }
+        {
+            PsxHwTexBox *const box = &l->box[tex - 1u];
+            if (u0 < box->u0) box->u0 = (uint16_t)u0;
+            if (v0 < box->v0) box->v0 = (uint16_t)v0;
+            if (u1 >= box->u1) box->u1 = (uint16_t)(u1 + 1u);
+            if (v1 >= box->v1) box->v1 = (uint16_t)(v1 + 1u);
+        }
         du = HW_TEXEL_BIAS(u0, u1); dv = HW_TEXEL_BIAS(v0, v1);
     }
     {
@@ -596,16 +831,18 @@ bool psx_gpu_hw_poly(PsxGpu *gpu, const uint32_t *w)
             hw_push(gpu, l, tmp, 3, tex, blend, &area);
             if (n == 4u) hw_push(gpu, l, tmp + 1, 3, tex, blend, &area);
         } else if (!blend) {
-            /* surface visible, au plus celle du rectangle qui l'entoure */
-            int s = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]), box;
-            if (s < 0) s = -s;
-            if (n == 4u) { const int q = (x[2] - x[1]) * (y[3] - y[1]) - (x[3] - x[1]) * (y[2] - y[1]); s += q < 0 ? -q : q; }
-            if (x0 < area.l) x0 = area.l;
-            if (y0 < area.t) y0 = area.t;
-            if (x1 > area.r) x1 = area.r;
-            if (y1 > area.b) y1 = area.b;
-            box = (x1 - x0) * (y1 - y0) * 2;
-            l->area += (float)(s < box ? s : box) * 0.5f;
+            int s2 = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+            if (s2 < 0) s2 = -s2;
+            if (n == 4u) { const int q = (x[2] - x[1]) * (y[3] - y[1]) - (x[3] - x[1]) * (y[2] - y[1]); s2 += q < 0 ? -q : q; }
+            if (x0 >= area.l && y0 >= area.t && x1 <= area.r && y1 <= area.b) hw_cover(l, x0, y0, x1 - 1, y1 - 1, (float)s2 * 0.5f);
+            else {                                                  /* depasse : garder la meme densite dans la partie visible */
+                const float whole = (float)(x1 - x0) * (float)(y1 - y0);
+                if (x0 < area.l) x0 = area.l;
+                if (y0 < area.t) y0 = area.t;
+                if (x1 > area.r + 1) x1 = area.r + 1;
+                if (y1 > area.b + 1) y1 = area.b + 1;
+                if (whole > 0.0f) hw_cover(l, x0, y0, x1 - 1, y1 - 1, (float)s2 * 0.5f / whole * (float)(x1 - x0) * (float)(y1 - y0));
+            }
         }
     }
     return true;
@@ -726,7 +963,7 @@ void psx_gpu_hw_covered(PsxGpu *gpu, unsigned x, unsigned y, unsigned w, unsigne
         uint32_t sum;
         if (o == 0) continue;
         sum = l->overwritten + (uint32_t)o;
-        if (l->count == 0u || (float)sum >= hw_list_area(l) * 0.8f) {
+        if ((l->count == 0u && !l->prev) || (float)sum >= hw_list_area(l) * 0.8f) {
             if (l->count != 0u) { l = hw_detach(hw, i, false); hw_restart(l); }
             l->vram_bg = true; l->uploaded = true; l->overwritten = 0u;
             continue;
@@ -736,6 +973,7 @@ void psx_gpu_hw_covered(PsxGpu *gpu, unsigned x, unsigned y, unsigned w, unsigne
         {
             const HwRect c = { l->left, l->top, l->right, l->bottom };
             const PsxHwVertex p = { 0, 0, 0, 0, 0x80u, 0x80u, 0x80u };
+            hw_zone_add(l, &r);
             for (int y0 = r.t; y0 <= r.b; y0 = (y0 | 255) + 1) {
                 const int y1 = (y0 | 255) < r.b ? (y0 | 255) : r.b;
                 for (int x0 = r.l; x0 <= r.r; ) {
@@ -786,7 +1024,7 @@ void psx_gpu_hw_fill(PsxGpu *gpu, uint32_t command, uint32_t xy, uint32_t wh)
     PsxHwVertex p;
     if (w == 0u || h == 0u) return;
     psx_gpu_hw_texture_dirty(gpu, x, y, w, h);
-    if (!hw->cur_valid) { hw->cur = hw_select(gpu); hw->cur_valid = true; }      /* premier effacement d'un nouveau tampon */
+    if (!hw->cur_valid) hw_target(gpu);      /* premier effacement d'un nouveau tampon */
     memset(&p, 0, sizeof p);
     p.r = (uint8_t)(command & 0xffu); p.g = (uint8_t)((command >> 8u) & 0xffu); p.b = (uint8_t)((command >> 16u) & 0xffu);
     for (unsigned i = 0; i < PSX_HW_LISTS; ++i) {
@@ -797,6 +1035,7 @@ void psx_gpu_hw_fill(PsxGpu *gpu, uint32_t command, uint32_t xy, uint32_t wh)
         else l = hw_writable(hw, i);
         {
             const HwRect c = { l->left, l->top, l->right, l->bottom };
+            hw_zone_add(l, &r);
             hw_quad(gpu, l, (float)r.l, (float)r.t, (float)(r.r + 1), (float)(r.b + 1), &p, 0, 0, 0, 0, 0u, 0u, &c);
         }
     }
