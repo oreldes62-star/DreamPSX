@@ -12,6 +12,7 @@
 static uint64_t rs = 88172645463325252ull;
 static uint32_t rnd(void) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; return (uint32_t)(rs >> 16); }
 
+static bool gte;       /* + calcul 3D ; la reference est alors l'interpreteur rapide */
 static bool lite;      /* mode allege : blocs longs, adresses partagees, cache de registres (celui des jeux) */
 
 /* Instructions plus proches d'un vrai jeu : plusieurs acces par le meme registre, copies, constantes, boucles, appels. */
@@ -21,6 +22,15 @@ static uint32_t gen_game(void)
     static const uint8_t mem[] = { 0x23,0x23,0x23,0x2b,0x2b,0x2b,0x21,0x25,0x29,0x20,0x24,0x28,0x22,0x26,0x2a,0x2e };
     static const uint8_t fn[] = { 0,2,3,4,6,7,0x10,0x12,0x18,0x19,0x1a,0x21,0x21,0x21,0x23,0x24,0x25,0x25,0x26,0x27,0x2a,0x2b };
     const uint32_t r = rnd() % 32u;
+    if (gte && rnd() % 3u == 0u) {
+        static const uint32_t cmd[] = { 0x4a180001u, 0x4a280030u, 0x4b400006u, 0x4b58002du, 0x4b68002eu, 0x4a480012u, 0x4a486012u, 0x4a4a6012u, 0x4b08041bu, 0x4a780010u, 0x4b90003du, 0x4a98003du, 0x4bf00012u & ~0x01000000u };
+        const uint32_t k = rnd() % 8u, reg = rnd() % 32u;
+        if (k == 0u) return cmd[rnd() % 12u];
+        if (k < 3u) return 0x48800000u | b << 16 | reg << 11;                         /* MTC2 */
+        if (k < 5u) return 0x48000000u | b << 16 | reg << 11;                         /* MFC2 */
+        if (k == 5u) return (rnd() & 1u ? 0x48c00000u : 0x48400000u) | b << 16 | reg << 11;    /* CTC2 CFC2 */
+        return (rnd() & 1u ? 0xc8000000u : 0xe8000000u) | base << 21 | reg << 16 | (rnd() % 0x24u) * 4u;
+    }
     if (r < 12u) {
         const uint32_t op = mem[rnd() % sizeof mem];
         uint32_t off = rnd() % 0x90u;
@@ -94,16 +104,18 @@ static int run_one(uint64_t seed, uint32_t K, uint32_t *done_out, int verbose)
         B.lite = true;
     }
     A.cop0_status = B.cop0_status = 0u;
+    if (gte) { A.cop0_status = B.cop0_status = 0x40000000u; A.lite = true; A.gte.immediate = true; }
     if (verbose) printf("  init r8..r15: %08x %08x %08x %08x %08x %08x %08x %08x\n", A.cpu.gpr[8], A.cpu.gpr[9], A.cpu.gpr[10], A.cpu.gpr[11], A.cpu.gpr[12], A.cpu.gpr[13], A.cpu.gpr[14], A.cpu.gpr[15]);
     uint32_t done = 0;
     assert(psx_jit_run_ex(&B, 0x7fffffffu, K, &done));
-    for (uint32_t i = 0; i < done; i++) { if (verbose && i + 24u > done) printf("  %08x r10=%08x hi %08x lo %08x attente %d\n", A.cpu.pc, A.cpu.gpr[10], A.cpu.hi, A.cpu.lo, A.cpu.hilo_pending); assert(psx_machine_step(&A)); }
+    if (gte) { uint32_t d2 = 0; while (d2 < done) { uint32_t d = 0; assert(psx_fast_run_ex(&A, 0x7fffffffu, 1u, &d)); d2 += d ? d : 1u; if (d > 1u && verbose) printf("pas %u\n", d); } }
+    else for (uint32_t i = 0; i < done; i++) { if (verbose && i + 24u > done) printf("  %08x r10=%08x hi %08x lo %08x attente %d\n", A.cpu.pc, A.cpu.gpr[10], A.cpu.hi, A.cpu.lo, A.cpu.hilo_pending); assert(psx_machine_step(&A)); }
     psx_bus_drain_write_queue(&A.bus); psx_bus_drain_write_queue(&B.bus);
     /* le coeur precis range HI/LO apres la duree du calcul */
     if (A.cpu.hilo_pending) { A.cpu.hi = A.cpu.hilo_pending_hi; A.cpu.lo = A.cpu.hilo_pending_lo; A.cpu.hilo_pending = false; }
     /* mode allege : un chargement que l'instruction suivante ne lit pas est range tout de suite */
     if (lite && A.cpu.load_delay_pending && !B.cpu.load_delay_pending) { if (A.cpu.load_delay_register) A.cpu.gpr[A.cpu.load_delay_register] = A.cpu.load_delay_value; A.cpu.load_delay_pending = false; }
-    int bad = memcmp(A.memory.scratchpad, B.memory.scratchpad, sizeof A.memory.scratchpad) || memcmp(A.cpu.gpr, B.cpu.gpr, sizeof A.cpu.gpr) || A.cpu.hi != B.cpu.hi || A.cpu.lo != B.cpu.lo
+    int bad = (gte && (memcmp(A.gte.data, B.gte.data, sizeof A.gte.data) || memcmp(A.gte.control, B.gte.control, sizeof A.gte.control))) || memcmp(A.memory.scratchpad, B.memory.scratchpad, sizeof A.memory.scratchpad) || memcmp(A.cpu.gpr, B.cpu.gpr, sizeof A.cpu.gpr) || A.cpu.hi != B.cpu.hi || A.cpu.lo != B.cpu.lo
            || A.cpu.pc != B.cpu.pc || hash(ramA, 0x40000) != hash(ramB, 0x40000)
            || A.cpu.load_delay_pending != B.cpu.load_delay_pending
            || (A.cpu.load_delay_pending && (A.cpu.load_delay_register != B.cpu.load_delay_register || A.cpu.load_delay_value != B.cpu.load_delay_value));
@@ -119,6 +131,8 @@ static int run_one(uint64_t seed, uint32_t K, uint32_t *done_out, int verbose)
                hash(ramA,0x40000)==hash(ramB,0x40000), A.cpu.load_delay_pending, B.cpu.load_delay_pending);
         if (A.cpu.hi != B.cpu.hi || A.cpu.lo != B.cpu.lo) printf("  hi %08x/%08x lo %08x/%08x\n", A.cpu.hi, B.cpu.hi, A.cpu.lo, B.cpu.lo);
         for (unsigned i = 0; i < sizeof A.memory.scratchpad; i++) if (A.memory.scratchpad[i] != B.memory.scratchpad[i]) { printf("  memoire rapide %03x : %02x/%02x\n", i, A.memory.scratchpad[i], B.memory.scratchpad[i]); break; }
+        for (int r = 0; r < 32; r++) if (A.gte.data[r] != B.gte.data[r]) printf("  gte donnee %d %08x/%08x\n", r, A.gte.data[r], B.gte.data[r]);
+        for (int r = 0; r < 32; r++) if (A.gte.control[r] != B.gte.control[r]) printf("  gte controle %d %08x/%08x\n", r, A.gte.control[r], B.gte.control[r]);
         for (int r = 0; r < 32; r++) if (A.cpu.gpr[r] != B.cpu.gpr[r]) printf("  r%d %08x / %08x\n", r, A.cpu.gpr[r], B.cpu.gpr[r]);
         printf("  ld reg %u/%u val %08x/%08x\n", A.cpu.load_delay_register, B.cpu.load_delay_register, A.cpu.load_delay_value, B.cpu.load_delay_value);
         printf("  stats : blocs=%u runs=%u bails=%u pas_lents=%u\n", s.blocks_compiled, s.block_runs, s.bails, s.fallback_steps);
@@ -133,7 +147,8 @@ int main(int argc, char **argv)
     const unsigned rounds = argc > 1 ? (unsigned)atoi(argv[1]) : 200u;
     code = mmap(NULL, 1u << 20, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     assert(code != MAP_FAILED);
-    lite = getenv("LITE") != NULL;
+    gte = getenv("GTE") != NULL;                 /* GTE=1 : comparaison avec l'interpreteur rapide, calcul 3D compris */
+    lite = gte || getenv("LITE") != NULL;
     if (argc > 2) { uint32_t d; unsigned long long sd = strtoull(argv[2], NULL, 16); return run_one(sd, argc > 3 ? (uint32_t)atoi(argv[3]) : 1u, &d, 1); }
     unsigned fails = 0, ok = 0;
     uint64_t seedstate = 88172645463325252ull;

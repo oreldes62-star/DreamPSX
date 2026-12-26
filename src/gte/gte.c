@@ -596,14 +596,20 @@ static inline __attribute__((always_inline)) bool gte_rtps_fpu(PsxGte *gte, unsi
         const float h = gte->fp[0];
         const int32_t i0 = (int32_t)x, i1 = (int32_t)y;
         z = (float)i2;
-        /* 0 <= IR+32768 < 65536, 0 <= SZ < 32768, H < 2*SZ */
-        if (__builtin_expect((((uint32_t)i0 | (uint32_t)i1 | ((uint32_t)i2 << 1)) & 0xffff0000u) != 0u || h >= z + z, 0)) return false;
+        /* 0 <= IR+32768 < 65536 */
+        if (__builtin_expect((((uint32_t)i0 | (uint32_t)i1 | ((uint32_t)i2 + 32768u)) & 0xffff0000u) != 0u, 0)) return false;
         {
-            const float q = h / z;
+            const bool near = h >= z + z;                       /* trop pres ou derriere la camera : quotient au maximum, comme la PS1 */
+            const float q = near ? 131071.0f / 65536.0f : h / z;
             const float fx = (float)(i0 - 32768) * q + gte->fp[1], fy = (float)(i1 - 32768) * q + gte->fp[2];
-            const int32_t sx = (int32_t)fx, sy = (int32_t)fy;
-            uint32_t flags = *accumulated_flags;
-            if (__builtin_expect(fx < 0.0f || fy < 0.0f || (((uint32_t)sx | (uint32_t)sy) & ~2047u) != 0u, 0)) return false;
+            uint32_t flags = near ? *accumulated_flags | 0x80020000u : *accumulated_flags;
+            int32_t sx = (int32_t)fx, sy = (int32_t)fy;
+            if (__builtin_expect(fx < 0.0f || fy < 0.0f || (((uint32_t)sx | (uint32_t)sy) & ~2047u) != 0u, 0)) {
+                /* sommet hors de l'ecran : borne comme la PS1 (au-dela de 32 000 pixels, un autre debordement s'ajoute : version entiere) */
+                if (!(fx > -31000.0f && fx < 32000.0f && fy > -31000.0f && fy < 32000.0f)) return false;
+                if (fx < 0.0f) { sx = 0; flags |= 0x80004000u; } else if (sx > 2047) { sx = 2047; flags |= 0x80004000u; }
+                if (fy < 0.0f) { sy = 0; flags |= 0x80002000u; } else if (sy > 2047) { sy = 2047; flags |= 0x80002000u; }
+            }
             {
                 const float cue = q * gte->fp[3] + gte->fp[4];
                 const int32_t mac0 = (int32_t)cue, ir0 = mac0 >> 12;
@@ -611,7 +617,7 @@ static inline __attribute__((always_inline)) bool gte_rtps_fpu(PsxGte *gte, unsi
                 if (__builtin_expect((uint32_t)ir0 > 0x1000u, 0)) { flags |= 1u << 12; d[8] = ir0 < 0 ? 0u : 0x1000u; } else d[8] = (uint32_t)ir0;
             }
             d[25] = d[9] = (uint32_t)(i0 - 32768); d[26] = d[10] = (uint32_t)(i1 - 32768); d[27] = d[11] = (uint32_t)i2;
-            { const uint32_t a = d[17], b = d[18], e = d[19]; d[16] = a; d[17] = b; d[18] = e; d[19] = (uint32_t)i2; }
+            { const uint32_t a = d[17], b = d[18], e = d[19]; d[16] = a; d[17] = b; d[18] = e; d[19] = i2 < 0 ? 0u : (uint32_t)i2; }
             { const uint32_t a = d[13], b = d[14]; d[12] = a; d[13] = b; d[14] = (uint32_t)(uint16_t)(sx - 1024) | (uint32_t)(sy - 1024) << 16; }
             *accumulated_flags = flags;
             gte->control[31] = flags;
@@ -752,6 +758,27 @@ static void gte_execute_interpolate(PsxGte *gte, uint32_t instruction,
     int64_t mac[3];
     unsigned i;
 
+    /* Cas courant : sf = 1 et rien ne sature. (lointain * 4096 - source) >> 12 est alors exact en 32 bits, car source est un multiple de 4096. */
+    if (!PSX_GTE_NO_FAST && shift == 12u) {
+        int32_t m[3];
+        uint32_t bad = 0u;
+        for (i = 0u; i < 3u; ++i) {
+            const int32_t source = from_rgb ? (int32_t)(channels[i] << 4u) : gte_signed16(gte->data[9u + i]);
+            const uint32_t far = gte->control[21u + i];
+            const int32_t difference = (int32_t)(far - (uint32_t)source);
+            bad |= (far + 0x1000000u) & 0xfe000000u;
+            bad |= ((uint32_t)difference + 32768u) & 0xffff0000u;
+            m[i] = source + ((ir0 * (int32_t)(int16_t)difference) >> 12);
+            /* resultat dans 0..4095 : ni IR ni la couleur ne saturent, quel que soit lm */
+            bad |= (uint32_t)m[i] & 0xfffff000u;
+        }
+        if (__builtin_expect(bad == 0u, 1)) {
+            for (i = 0u; i < 3u; ++i) gte->data[25u + i] = gte->data[9u + i] = (uint32_t)m[i];
+            gte_push_rgb(gte, rgb | (uint32_t)(m[0] >> 4) | (uint32_t)(m[1] >> 4) << 8 | (uint32_t)(m[2] >> 4) << 16);
+            if (!accumulated_flags) gte->control[31] = 0u;
+            return;
+        }
+    }
     for (i = 0u; i < 3u; ++i) {
         int64_t source = from_rgb
             ? ((int64_t)channels[i] << 16u)

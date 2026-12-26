@@ -265,11 +265,21 @@ static void draw_pass(const PsxHwList *l, TexSlot *const *slot_of, unsigned pass
         }
         {
             const int last = t->n - 1;
-            for (int k = 0; k <= last; ++k) {                 /* ecrit directement dans la file d'attente du SH4 */
+            if (!s) for (int k = 0; k <= last; ++k) {         /* sans texture */
+                const PsxHwVertex *const p = &t->v[k];
+                pvr_vertex_t *const v = pvr_dr_target();
+                const uint32_t c = *(const uint32_t __attribute__((may_alias)) *)(const void *)&p->r;
+                v->flags = k == last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+                v->x = p->x * sx + ox;
+                v->y = p->y * sy + oy;
+                v->z = z;
+                v->argb = alpha | (c & 0x0000ff00u) | ((c & 0xffu) << 16u) | ((c >> 16u) & 0xffu);
+                pvr_dr_commit(v);
+            } else for (int k = 0; k <= last; ++k) {          /* ecrit directement dans la file d'attente du SH4 */
                 const PsxHwVertex *const p = &t->v[k];
                 pvr_vertex_t *const v = pvr_dr_target();
                 uint32_t c = *(const uint32_t __attribute__((may_alias)) *)(const void *)&p->r;          /* 00BBGGRR */
-                if (s) { const uint32_t high = (c >> 7u) & 0x00010101u; c = ((c & 0x007f7f7fu) << 1u) | (high * 255u); }     /* x2, plafonne a 255 */
+                { const uint32_t high = (c >> 7u) & 0x00010101u; c = ((c & 0x007f7f7fu) << 1u) | (high * 255u); }     /* x2, plafonne a 255 */
                 v->flags = k == last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
                 v->x = p->x * sx + ox;
                 v->y = p->y * sy + oy;

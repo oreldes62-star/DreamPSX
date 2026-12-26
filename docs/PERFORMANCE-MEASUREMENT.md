@@ -125,12 +125,18 @@ Mesure (qemu, bloc par bloc : `-DJIT_DEBUG_COST` avec `tools/jit_boot.c`) : 7,1 
 - Un seul controle « y a-t-il du code traduit ici ? » pour un groupe d'ecritures.
 - Code PS1 reecrit : seuls les blocs touches sont refaits, au lieu de vider tout le tampon.
 
-| Scene (Flycast, 200 MHz) | avant | apres |
+Meme jour : code des polygones recopie par genre (texture, Gouraud, 3 ou 4 sommets), sommets hors ecran ou derriere la camera gardes dans le FPU,
+DPCS/DPCT/INTPL en 32 bits, decoupe seulement contre les bords depasses, lectures 0xa0xxxxxx sans passer par le C.
+
+Mesures chronometrees (option `t` de `/cd/OPT.TXT` : temps PS1 et temps reel sur le port serie, donc memes scenes comparees) :
+
+| Scene (Flycast, 200 MHz) | version 7a95f6d | maintenant |
 |---|---|---|
-| Tekken 3, vrai combat | 50-55 % | 65-72 % |
-| Crash Bandicoot 2, ecran titre | 56 % | 58-61 % |
-| Crash Bandicoot 2, niveau de demonstration | 59-73 % | 58-73 % affiches, scene parcourue environ 10 % plus vite |
-| Tomb Raider, en jeu | 100 % | 95-100 % |
-| Snake, en jeu | 97-100 % | 99-100 % |
+| Crash Bandicoot 2, ecran titre | 56 % | 65 % |
+| Crash Bandicoot 2, niveau de demonstration | 63-64 % | 67-72 % |
+| Tekken 3, vrai combat (decor tire au hasard) | 48-55 % | 53-60 % |
+
+La version cbc909e avait un defaut : LWC2 hors de la RAM principale appelait l'aide des ecritures, et les combattants de Tekken 3 disparaissaient.
+Les vitesses mesurees sur elle pour ce jeu ne valent rien. `GTE=1` dans le test differentiel couvre maintenant toutes les instructions du GTE.
 
 Verification : `tools/test_jit_qemu.sh` compare le JIT au coeur precis sur des programmes aleatoires, maintenant aussi en mode allege (celui des jeux).

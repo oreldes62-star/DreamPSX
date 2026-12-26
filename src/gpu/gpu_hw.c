@@ -699,18 +699,15 @@ static void hw_push(PsxGpu *gpu, PsxHwList *l, const PsxHwVertex *src, int n, un
     const PsxHwVertex *o = src;
     int cnt = n;
     if (clip) {
-        /* cas courant : tout est deja dans la zone de dessin */
-        bool inside = true;
-        for (int i = 0; i < n && inside; ++i)
-            inside = src[i].x >= (float)area->l && src[i].x <= (float)(area->r + 1) && src[i].y >= (float)area->t && src[i].y <= (float)(area->b + 1);
-        clip = !inside;
-    }
-    if (clip) {
-        cnt = hw_clip_edge(src, cnt, b, 0, (float)area->l, 1);   if (cnt < 3) return;
-        cnt = hw_clip_edge(b, cnt, a, 0, (float)(area->r + 1), 0); if (cnt < 3) return;
-        cnt = hw_clip_edge(a, cnt, b, 1, (float)area->t, 1);    if (cnt < 3) return;
-        cnt = hw_clip_edge(b, cnt, a, 1, (float)(area->b + 1), 0); if (cnt < 3) return;
-        o = a;
+        /* ne decouper que contre les bords vraiment depasses (aucun dans le cas courant) */
+        const float l0 = (float)area->l, r0 = (float)(area->r + 1), t0 = (float)area->t, b0 = (float)(area->b + 1);
+        unsigned out = 0u;
+        for (int i = 0; i < n; ++i) out |= (src[i].x < l0 ? 1u : 0u) | (src[i].x > r0 ? 2u : 0u) | (src[i].y < t0 ? 4u : 0u) | (src[i].y > b0 ? 8u : 0u);
+        PsxHwVertex *spare = b, *used = a;
+#define HW_CUT(bit, axis, bound, greater) \
+        if (out & (bit)) { PsxHwVertex *const d_ = spare; cnt = hw_clip_edge(o, cnt, d_, axis, bound, greater); if (cnt < 3) return; spare = used; used = d_; o = d_; }
+        HW_CUT(1u, 0, l0, 1) HW_CUT(2u, 0, r0, 0) HW_CUT(4u, 1, t0, 1) HW_CUT(8u, 1, b0, 0)
+#undef HW_CUT
     }
     for (int i = 1; i + 1 < cnt; i += 2) {
         PsxHwTri *const t = hw_new_prim(gpu, l);
@@ -767,6 +764,16 @@ static bool hw_too_big(const PsxHwVertex *v)
 static void hw_quad(PsxGpu *gpu, PsxHwList *l, float x0, float y0, float x1, float y1, const PsxHwVertex *proto,
                     float u0, float v0, float u1, float v1, unsigned tex, unsigned blend, const HwRect *clip);
 
+/* Couleur 00BBGGRR rangee d'un coup (petit-boutiste), le quatrieme octet est inutilise. */
+static inline void hw_color(PsxHwVertex *v, uint32_t color)
+{
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    *(uint32_t __attribute__((may_alias)) *)(void *)&v->r = color & 0xffffffu;
+#else
+    v->r = (uint8_t)color; v->g = (uint8_t)(color >> 8u); v->b = (uint8_t)(color >> 16u);
+#endif
+}
+
 static void hw_vertex(PsxGpu *gpu, PsxHwVertex *v, uint32_t xy, uint32_t color)
 {
     v->x = (float)(hw_sign_extend_11(xy) + gpu->draw_offset_x);
@@ -779,11 +786,11 @@ static void hw_vertex(PsxGpu *gpu, PsxHwVertex *v, uint32_t xy, uint32_t color)
  * (un seul texel, comme la peau dans Tomb Raider) vise le centre ; les autres sont decalees d'un rien. */
 #define HW_TEXEL_BIAS(low, high) ((low) == (high) ? 0.5f : 0.03125f)
 
-bool psx_gpu_hw_poly(PsxGpu *gpu, const uint32_t *w)
+/* Recopiee pour chaque genre de polygone (n, gouraud, textured constants) : pas de question a se poser a chaque sommet. */
+static inline __attribute__((always_inline)) bool hw_poly(PsxGpu *gpu, const uint32_t *w, const unsigned n, const bool gouraud, const bool textured)
 {
     const uint32_t first = w[0], op = first >> 24u;
-    const bool gouraud = (op & 0x10u) != 0u, textured = (op & 4u) != 0u, raw = textured && (op & 1u) != 0u;
-    const unsigned n = (op & 8u) ? 4u : 3u;
+    const bool raw = textured && (op & 1u) != 0u;
     uint32_t c[4], uv[4];
     int x[4], y[4], x0, x1, y0, y1;
     unsigned tex = 0u, blend = 0u;
@@ -850,7 +857,7 @@ bool psx_gpu_hw_poly(PsxGpu *gpu, const uint32_t *w)
             const uint32_t color = raw ? 0x808080u : c[i];
             v[i].x = (float)x[i]; v[i].y = (float)y[i];
             if (textured) { v[i].u = (float)(uv[i] & 255u) + du; v[i].v = (float)((uv[i] >> 8u) & 255u) + dv; } else v[i].u = v[i].v = 0.0f;
-            v[i].r = (uint8_t)color; v[i].g = (uint8_t)(color >> 8u); v[i].b = (uint8_t)(color >> 16u);
+            hw_color(&v[i], color);
         }
         if (cut) {
             hw_push(gpu, l, tmp, 3, tex, blend, &area);
@@ -871,6 +878,23 @@ bool psx_gpu_hw_poly(PsxGpu *gpu, const uint32_t *w)
         }
     }
     return true;
+}
+
+static bool hw_poly_f3(PsxGpu *gpu, const uint32_t *w) { return hw_poly(gpu, w, 3u, false, false); }
+static bool hw_poly_ft3(PsxGpu *gpu, const uint32_t *w) { return hw_poly(gpu, w, 3u, false, true); }
+static bool hw_poly_f4(PsxGpu *gpu, const uint32_t *w) { return hw_poly(gpu, w, 4u, false, false); }
+static bool hw_poly_ft4(PsxGpu *gpu, const uint32_t *w) { return hw_poly(gpu, w, 4u, false, true); }
+static bool hw_poly_g3(PsxGpu *gpu, const uint32_t *w) { return hw_poly(gpu, w, 3u, true, false); }
+static bool hw_poly_gt3(PsxGpu *gpu, const uint32_t *w) { return hw_poly(gpu, w, 3u, true, true); }
+static bool hw_poly_g4(PsxGpu *gpu, const uint32_t *w) { return hw_poly(gpu, w, 4u, true, false); }
+static bool hw_poly_gt4(PsxGpu *gpu, const uint32_t *w) { return hw_poly(gpu, w, 4u, true, true); }
+
+bool psx_gpu_hw_poly(PsxGpu *gpu, const uint32_t *w)
+{
+    static bool (*const kind[8])(PsxGpu *, const uint32_t *) = {     /* bits texture, quad, Gouraud */
+        hw_poly_f3, hw_poly_ft3, hw_poly_f4, hw_poly_ft4, hw_poly_g3, hw_poly_gt3, hw_poly_g4, hw_poly_gt4
+    };
+    return kind[(w[0] >> 26u) & 7u](gpu, w);
 }
 
 void psx_gpu_hw_flat_tri(PsxGpu *gpu)

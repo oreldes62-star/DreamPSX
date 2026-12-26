@@ -170,7 +170,8 @@ static bool open_game(const char *path)
     return true;
 }
 
-/* Options d'experimentation : fichier /cd/OPT.TXT facultatif (lettres). n = sans son, x = coeur exact, g = lance le premier jeu sans passer par le menu. */
+/* Options d'experimentation : fichier /cd/OPT.TXT facultatif (lettres). n = sans son, x = coeur exact, g = lance le premier jeu sans passer par le menu,
+ * t = temps PS1 et temps reel sur le port serie (comparer deux versions sur la meme scene). */
 static char g_opt[16];
 static bool has_opt(char c) { for (const char *p = g_opt; *p; ++p) if (*p == c) return true; return false; }
 
@@ -187,6 +188,7 @@ static bool present_frame(void)
         const unsigned ps = (unsigned)((c1 - c0) / 33869u); c0 = c1;       /* temps PS1 reellement emule */
         snprintf(g_line_speed, sizeof g_line_speed, "vitesse: %u%% (%u ms/%u ms)", ms ? ps * 100u / ms : 0u, ms, ps);
         t0 = t1; n = 0;
+        if (has_opt('t')) dbgio_printf("T %u %u\n", (unsigned)(c1 / 33869u), (unsigned)t1);
     }
     if (g_settings.speed == 1u) {                                          /* seulement le pourcentage */
         static char s[24]; const char *const end = strchr(g_line_speed, '(');

@@ -777,13 +777,8 @@ void __attribute__((used)) dreampsx_h_code_range(uint32_t at, uint32_t mask, uin
 #define ALIGN4 "\ttst #3,r0\n\tbf 90f\n"
 #define ALIGN2 "\ttst #1,r0\n\tbf 90f\n"
 /* (memoire rapide attendue a tort : la RAM est lue ici aussi, meme methode que em_strip) */
-#ifdef DREAMPSX_KOS
-#define ASM_STRIP ""
-#define ASM_STRIP_LIT ""
-#else
-#define ASM_STRIP "\tmov.l 94f,r3\n\tand r3,r0\n"
+#define ASM_STRIP "\tmov.l 94f,r3\n\tand r3,r0\n"            /* les adresses 0xa0xxxxxx (sans cache sur PS1) passent par ici */
 #define ASM_STRIP_LIT "94:\t.long 0x1fffffff\n"
-#endif
 #define ACCESS_LOAD(name, op, ext, align, mask) \
     ACCESS_TEST("90f", ASM_SYM(name) ":\n" align) "\t" op " @(r0,r3),r1\n\t" ext "\n\trts\n\tmov #1,r0\n90:\tmov.l 92f,r3\n\ttst r0,r3\n\tbf 93f\n" ASM_STRIP "\t" op " @(r0,r10),r1\n\t" ext "\n\trts\n\tmov #1,r0\n93:\tbra 99f\n\tnop\n\t.align 2\n91:\t.long 0x1f800000\n92:\t.long " mask "\n" ASM_STRIP_LIT
 #define ACCESS_STORE(name, op, align) \
@@ -791,8 +786,8 @@ void __attribute__((used)) dreampsx_h_code_range(uint32_t at, uint32_t mask, uin
 #define SAVE47 "\tmov.l r4,@-r15\n\tmov.l r5,@-r15\n\tmov.l r6,@-r15\n\tmov.l r7,@-r15\n\tsts.l pr,@-r15\n"
 #define LOAD47 "\tlds.l @r15+,pr\n\tmov.l @r15+,r7\n\tmov.l @r15+,r6\n\tmov.l @r15+,r5\n\trts\n\tmov.l @r15+,r4\n"
 __asm__("\t.text\n"
-    ACCESS_LOAD(dreampsx_lw, "mov.l", "nop", ALIGN4, "0x7fe00003") ACCESS_LOAD(dreampsx_lh, "mov.w", "nop", ALIGN2, "0x7fe00001") ACCESS_LOAD(dreampsx_lhu, "mov.w", "extu.w r1,r1", ALIGN2, "0x7fe00001")
-    ACCESS_LOAD(dreampsx_lb, "mov.b", "nop", "", "0x7fe00000") ACCESS_LOAD(dreampsx_lbu, "mov.b", "extu.b r1,r1", "", "0x7fe00000")
+    ACCESS_LOAD(dreampsx_lw, "mov.l", "nop", ALIGN4, "0x5fe00003") ACCESS_LOAD(dreampsx_lh, "mov.w", "nop", ALIGN2, "0x5fe00001") ACCESS_LOAD(dreampsx_lhu, "mov.w", "extu.w r1,r1", ALIGN2, "0x5fe00001")
+    ACCESS_LOAD(dreampsx_lb, "mov.b", "nop", "", "0x5fe00000") ACCESS_LOAD(dreampsx_lbu, "mov.b", "extu.b r1,r1", "", "0x5fe00000")
     "\t.align 2\n99:\n" SAVE47 "\tsts pr,r6\n\tmov r0,r4\n\tmov.l 97f,r1\n\tjsr @r1\n\tmov r2,r5\n\tmov.l @(48,r11),r1\n" LOAD47 "\t.align 2\n97:\t.long " ASM_SYM(dreampsx_h_load) "\n"
     ACCESS_STORE(dreampsx_sw, "mov.l", ALIGN4) ACCESS_STORE(dreampsx_sh, "mov.w", ALIGN2) ACCESS_STORE(dreampsx_sb, "mov.b", "")
     "\t.align 2\n98:\n" SAVE47 "\tmov r1,r6\n\tmov r0,r4\n\tmov.l 97f,r1\n\tjsr @r1\n\tmov r2,r5\n" LOAD47 "\t.align 2\n97:\t.long " ASM_SYM(dreampsx_h_store) "\n"
@@ -1209,7 +1204,8 @@ static unsigned em_access(uint32_t ins, uint32_t pc, uint32_t ndone, uint32_t cy
         } else if (bits == 3u) em(OP_TST(12, 0));
         else { em_lit32(2, 0x7fe00000u | bits); em(OP_TST(2, 0)); }
         g = em_stub(true, J.m->lite ? (st ? S_STORE : S_LOAD) : S_BAIL);
-        E.stub[g].pc = pc; E.stub[g].info = bail_info(ndone, cyc, pend); E.stub[g].ins = ins;
+        E.stub[g].pc = pc; E.stub[g].info = bail_info(ndone, cyc, pend);
+        E.stub[g].ins = op == 0x32u ? (ins & 0x03ffffffu) | 0x8c000000u : ins;       /* LWC2 : l'aide lit un mot, comme LW */
         if (scratch) em(OP_LDL(3, 11, 13)); else em_strip();
         if (!h) h = dst_new(rt);
         em_mem(op, h, scratch ? 3u : 10u, 0, true);

@@ -8,3 +8,4 @@ SRC=$(ls "$R"/src/*/*.c)
 sh4-linux-gnu-gcc -O2 -g -static -I"$R/include" "$R/tests/test_jit_sh4.c" $SRC -o "$OUT/test_jit_sh4" -lm
 qemu-sh4 "$OUT/test_jit_sh4" "${1:-200}"
 LITE=1 qemu-sh4 "$OUT/test_jit_sh4" "${1:-200}"
+GTE=1 qemu-sh4 "$OUT/test_jit_sh4" "${1:-200}"
