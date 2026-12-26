@@ -27,3 +27,26 @@ Le BIOS integre de Flycast (HLE) cachait deux blocages, corriges le 26 decembre 
 - la police du BIOS reste verrouillee tant qu'un flux du lecteur est ouvert : elle est copiee en memoire au demarrage (`hw_pvr.c`).
 
 Crash Bandicoot 2, Tekken 3, Tomb Raider et Snake demarrent dans Flycast avec un vrai BIOS. Pas encore essaye sur une console.
+
+## Sauvegardes PS1
+
+Une carte mémoire PlayStation est toujours insérée dans le premier emplacement. Elle est propre à chaque jeu et gardée dans un fichier VMU nommé d'après le
+numéro du disque (`SLUS00402.PS`). Seuls les blocs occupés y sont écrits, compressés (Tekken 3 : 8 blocs VMU).
+
+- L'écriture commence 1,5 s après la dernière écriture du jeu, dans un fil à part ; un message l'annonce puis la confirme. Quitter ou recommencer un jeu attend la fin.
+- Le fichier va sur la VMU qui le contient déjà, sinon sur la première qui a la place.
+- Sans VMU, ou si elle est pleine, un message le dit, et le menu propose un second essai avant de quitter.
+- Limites : un seul emplacement ; un jeu en plusieurs disques a une carte par disque ; une carte très remplie peut ne pas tenir sur une VMU (200 blocs).
+
+Vérifié dans Flycast avec Tekken 3 : sauvegarde, arrêt complet, redémarrage, chargement ; et sans VMU. Crash Bandicoot 2 lit bien le répertoire de la carte.
+Pas encore essayé sur une vraie Dreamcast.
+
+## Images des jeux
+
+Le menu montre une image par jeu, cherchée dans cet ordre :
+
+1. une image du joueur à côté du jeu, de même nom (`Mon jeu.chd` et `Mon jeu.jpg`), ou `cover.jpg` dans le dossier du jeu. JPEG, PNG ou BMP, 600 pixels de côté au plus conseillés ;
+2. une illustration originale de DreamPSX (Crash Bandicoot 2, Tekken 3, Tomb Raider), dessinée par `tools/make_covers.py`. Ce ne sont pas les jaquettes des jeux ;
+3. un disque dont la couleur dépend du nom.
+
+Les images sont décodées par stb_image (domaine public, `third_party/stb`).

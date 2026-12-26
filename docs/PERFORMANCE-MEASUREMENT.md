@@ -158,3 +158,8 @@ Verification : `tools/test_jit_qemu.sh` compare le JIT au coeur precis sur des p
 | Crash Bandicoot 2, niveau de demonstration | 67 % (debut) | 70 % (debut) |
 | Tomb Raider, en jeu | 99-100 % | 99-100 % |
 
+
+## Crash Bandicoot 2 : attente d'image reconnue (26 decembre, fin)
+
+La boucle d'attente du retour d'image de Sony existe en plusieurs variantes selon la version du SDK. Celle de Crash Bandicoot 2 est maintenant reconnue et sautee.
+Flycast, meme scene : ecran titre 69 -> 71 %, debut du niveau 70 -> 76 %. Images identiques. Aucun autre travail inutile n'a ete trouve dans ce jeu.

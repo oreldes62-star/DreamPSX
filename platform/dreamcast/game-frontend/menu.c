@@ -6,6 +6,7 @@
 #include "menu.h"
 #include "menu_font.h"
 #include "hw_pvr.h"
+#include "covers.h"
 
 #define ARRAY_N(a) ((int)(sizeof(a) / sizeof(a)[0]))
 #define FONT_BIG 0
@@ -411,13 +412,14 @@ static void draw_games(void)
     }
     const GameEntry *const e = &g_games[g_sel];
     panel(424, 92, 176, 318, 10, C_CARD);
-    float y = paragraph(FONT_BIG, 440, 104, 144, 28, 4, C_TEXT, e->title) + 10.0f;
-    rect(440, y, 144, 1, C_LINE); y += 14.0f;
-    text(FONT_SMALL, 440, y, 0, C_DIM, "Format");       text(FONT_SMALL, 440, y + 21, 144, C_TEXT, format_name(e->format)); y += 54.0f;
-    if (e->size >= 10u * 1024u * 1024u) snprintf(s, sizeof s, "%u Mo", (unsigned)(e->size / 1048576u));
-    else snprintf(s, sizeof s, "%u Ko", (unsigned)((e->size + 1023u) / 1024u));
-    text(FONT_SMALL, 440, y, 0, C_DIM, "Taille");       text(FONT_SMALL, 440, y + 21, 144, C_TEXT, s); y += 54.0f;
-    if (y < 370.0f) { text(FONT_SMALL, 440, y, 0, C_DIM, "Support"); text(FONT_SMALL, 440, y + 21, 144, C_TEXT, strncmp(e->path, "/sd", 3) == 0 ? "Carte SD" : "Disque"); }
+    rect(432, 100, COVER_SIZE, COVER_SIZE, 0xff0d1122u);
+    if (covers_draw(432, 100)) begin();
+    paragraph(FONT_BIG, 436, 268, 152, 27, 3, C_TEXT, e->title);
+    rect(436, 354, 152, 1, C_LINE);
+    if (e->size >= 10u * 1024u * 1024u) snprintf(s, sizeof s, "%s, %u Mo", format_name(e->format), (unsigned)(e->size / 1048576u));
+    else snprintf(s, sizeof s, "%s, %u Ko", format_name(e->format), (unsigned)((e->size + 1023u) / 1024u));
+    text(FONT_SMALL, 436, 361, 152, C_DIM, s);
+    text(FONT_SMALL, 436, 382, 152, C_DIM, strncmp(e->path, "/sd", 3) == 0 ? "Carte SD" : "Disque");
     float x = hint(40, 430, "A", HINT_A, "Jouer");
     x = hint(x, 430, "X", HINT_X, "Réglages");
     hint(x, 430, "Y", HINT_Y, "Actualiser");
@@ -445,20 +447,27 @@ static void rescan(void)
 
 const GameEntry *menu_choose_game(void)
 {
+    int shown = -1, waiting = -1;
+    uint64_t since = 0u;
     g_fade = 1.0f;
+    (void)covers_open();
     rescan();
     forget_buttons();
     for (;;) {
         frame(draw_games);
+        if (g_game_count && g_sel != shown) {               /* l'image est lue quand la selection se pose, pour ne pas freiner le defilement */
+            if (g_sel != waiting) { waiting = g_sel; since = timer_ms_gettime64(); covers_forget(); }
+            else if (shown < 0 || timer_ms_gettime64() - since >= 160u) { covers_select(&g_games[g_sel]); shown = g_sel; }
+        } else waiting = shown;
         const uint32_t p = pressed();
         if (p & CONT_X) { options_screen(); continue; }
-        if (p & CONT_Y) { if (g_game_count) snprintf(g_keep, sizeof g_keep, "%s", g_games[g_sel].path); rescan(); forget_buttons(); continue; }
+        if (p & CONT_Y) { if (g_game_count) snprintf(g_keep, sizeof g_keep, "%s", g_games[g_sel].path); rescan(); forget_buttons(); covers_forget(); shown = waiting = -1; continue; }
         if (g_game_count == 0u) continue;
         g_sel = step_selection(g_sel, (int)g_game_count, p, ROWS);
         if (g_sel < g_top) g_top = g_sel;
         if (g_sel >= g_top + ROWS) g_top = g_sel - ROWS + 1;
         g_bar = approach(g_bar, (float)(g_sel - g_top) * ROW_H);
-        if (p & (CONT_A | CONT_START)) { snprintf(g_keep, sizeof g_keep, "%s", g_games[g_sel].path); return &g_games[g_sel]; }
+        if (p & (CONT_A | CONT_START)) { snprintf(g_keep, sizeof g_keep, "%s", g_games[g_sel].path); covers_close(); return &g_games[g_sel]; }
     }
 }
 

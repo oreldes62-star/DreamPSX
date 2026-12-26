@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "hw_pvr.h"
+#include "covers.h"
 #include "menu.h"
 #include "storage.h"
 #include "dreampsx/audio_buffer.h"
@@ -25,7 +26,8 @@
 
 static uint8_t ram[PSX_RAM_SIZE + PSX_RAM_MARGIN] __attribute__((aligned(32)));
 static uint8_t bios[PSX_BIOS_SIZE] __attribute__((aligned(32)));
-static uint16_t vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
+static uint16_t vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT] __attribute__((aligned(32)));
+static uint32_t jit_buf[(3u * 1024u * 1024u) / 4u] __attribute__((aligned(4096)));
 static PsxMachine machine;
 static PsxGameImage image;
 static PsxDiscImage disc;
@@ -260,7 +262,6 @@ static bool poll_pad(void)
 static const char *start_machine(const char *title)
 {
     static uint32_t jit_pad_a[4096 / 4] __attribute__((aligned(4096), used));
-    static uint32_t jit_buf[(3u * 1024u * 1024u) / 4u] __attribute__((aligned(4096)));
     static uint32_t jit_pad_b[4096 / 4] __attribute__((aligned(4096), used));
     (void)jit_pad_a; (void)jit_pad_b;
     memset(&machine, 0, sizeof machine);
@@ -415,6 +416,8 @@ int main(int argc, char **argv)
     (void)argc; (void)argv;
     vid_set_mode(DM_640x480, PM_RGB565);
     if (!hwpvr_init() || !menu_init()) fail_screen("affichage PowerVR indisponible");
+    covers_add_memory(jit_buf, sizeof jit_buf); covers_add_memory(ram, PSX_RAM_SIZE);
+    covers_add_memory(vram, sizeof vram); covers_add_memory(g_rc_data, sizeof g_rc_data);
     storage_init();
     settings_load();
     (void)storage_read_small("/cd/OPT.TXT", g_opt, sizeof g_opt);

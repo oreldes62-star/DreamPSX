@@ -38,7 +38,7 @@ CHD = ../../../third_party/libchdr
 CORE_SOURCES += $(wildcard $(CHD)/src/*.c $(CHD)/lzma/*.c $(CHD)/zlib/*.c)
 
 CORE_OBJECTS = $(CORE_SOURCES:.c=.o)
-FRONT_OBJECTS = main.o menu.o storage.o hw_pvr.o
+FRONT_OBJECTS = main.o menu.o covers.o storage.o hw_pvr.o
 CFLAGS += -I../../../include -DDREAMPSX_KOS -DJIT_BATCH_CYCLES=1024 -DDREAMPSX_CHD -DZ7_ST \
     -I$(CHD)/include -I$(CHD)/shim -I$(CHD)/lzma -I$(CHD)/zlib
 
