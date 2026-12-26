@@ -44,6 +44,9 @@ all: libdreampsx_game_core.a $(TARGET)
 
 include $(KOS_BASE)/Makefile.rules
 
+# un en-tete modifie : tout recompiler (des objets d'epoques differentes ne s'accordent pas sur la taille des structures)
+$(CORE_OBJECTS) $(FRONT_OBJECTS): $(wildcard ../../../include/dreampsx/*.h *.h)
+
 libdreampsx_game_core.a: $(CORE_OBJECTS)
 	kos-ar rcs $@ $(CORE_OBJECTS)
 
