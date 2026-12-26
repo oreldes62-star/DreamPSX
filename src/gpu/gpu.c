@@ -2059,7 +2059,19 @@ bool psx_gpu_gp0_service(PsxGpu *gpu, size_t max_words, size_t *serviced)
 
 bool psx_gpu_gp0_direct(PsxGpu *gpu, const uint32_t *words, uint32_t count)
 {
+    static const uint8_t length[8] = { 4u, 7u, 5u, 9u, 6u, 9u, 8u, 12u };          /* selon les bits texture, quad, Gouraud */
     if (!gpu || !gpu->initialized) return false;
+    /* Cas de loin le plus frequent : un paquet fait seulement de polygones, alors que rien n'est en cours et que le tampon vise est connu. */
+    if (gpu->hw && gpu->hw->cur_valid && gpu->hw->cur >= 0 && gpu->gp0_fifo_count == 0u && gpu->parameter_expected == 0u && !gpu->polyline_active &&
+        gpu->transfer_mode != PSX_GPU_TRANSFER_CPU_TO_VRAM && !gpu->gp0_fill_busy && !gpu->gp0_copy_busy && !gpu->gp0_rectangle_busy &&
+        !gpu->gp0_triangle_busy && !gpu->gp0_gouraud_triangle_busy && !gpu->gp0_textured_triangle_busy) {
+        while (count != 0u && (*words >> 29u) == 1u) {
+            const uint32_t size = length[(*words >> 26u) & 7u];
+            if (count < size || !psx_gpu_hw_poly(gpu, words)) break;
+            words += size; count -= size;
+        }
+        if (count == 0u) return true;
+    }
     for (unsigned guard = 0u; guard < 64u; ++guard) {            /* terminer d'abord ce qui est en cours, dans l'ordre */
         size_t serviced = 0u;
         if (!psx_gpu_advance_cycles_x100(gpu, (uint64_t)1u << 40)) return false;
@@ -2074,7 +2086,6 @@ bool psx_gpu_gp0_direct(PsxGpu *gpu, const uint32_t *words, uint32_t count)
         }
         /* polygone entier : directement vers la liste du PowerVR */
         if (gpu->hw && (*words >> 29u) == 1u && gpu->parameter_expected == 0u && !gpu->polyline_active && gpu->transfer_mode != PSX_GPU_TRANSFER_CPU_TO_VRAM) {
-            static const uint8_t length[8] = { 4u, 7u, 5u, 9u, 6u, 9u, 8u, 12u };          /* selon les bits texture, quad, Gouraud */
             const uint32_t size = length[(*words >> 26u) & 7u];
             if (count >= size && psx_gpu_hw_capture(gpu) && psx_gpu_hw_poly(gpu, words)) { words += size; count -= size; continue; }
         }

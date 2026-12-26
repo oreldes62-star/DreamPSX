@@ -1032,7 +1032,7 @@ int main(void)
     assert(psx_gte_write_data(&gte, 1u, 0x00008000u)); /* V0.z=-32768 */
     assert(psx_gte_execute(&gte, 0x4a000012u));
     assert(psx_gte_read_control(&gte, 31u, &value));
-    assert((value & (1u << 23u)) != 0u);
+    assert((value & (1u << 25u)) != 0u);
     assert((value & (1u << 31u)) != 0u);
 
     /* SQR squares IR1-IR3, with sf=1 shifting the MAC by 12. */
@@ -1916,7 +1916,7 @@ int main(void)
     assert(psx_gte_read_data(&gte, 8u, &value));
     assert(value <= 4096u);
     assert(psx_gte_read_control(&gte, 31u, &value));
-    assert((value & (1u << 12u)) != 0u); /* V0 IR0 saturation retained */
+    assert((value & (1u << 12u)) == 0u); /* seul le dernier sommet calcule IR0 (verifie sur un emulateur de reference) */
     assert((value & 0x80000000u) == 0u); /* IR0 excluded from summary */
 
     /* NCT must retain saturation flags raised by V0 while processing

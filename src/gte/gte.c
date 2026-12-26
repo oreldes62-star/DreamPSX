@@ -210,6 +210,7 @@ static int32_t gte_saturate_ir(int64_t mac, unsigned component, bool lm,
 
 static bool gte_mvmva_fast(PsxGte *gte, uint32_t instruction);
 static bool gte_nccs_fast(PsxGte *gte, uint32_t instruction);
+static void gte_execute_nccs(PsxGte *gte, uint32_t instruction);
 #ifndef PSX_GTE_NO_FAST
 #define PSX_GTE_NO_FAST 0      /* 1 : versions completes seulement (comparaison dans les tests) */
 #endif
@@ -374,6 +375,27 @@ static void gte_push_sz(PsxGte *gte, uint32_t value)
     gte->data[18] = gte->data[19];
     gte->data[19] = value & 0xffffu;
 }
+
+static inline __attribute__((unused)) int32_t gte_row(int32_t a, int32_t b, int32_t c, int32_t x, int32_t y, int32_t z, int32_t tr)
+{
+    const int32_t p = a * x, q = b * y, s = c * z;
+    return tr + (p >> 12) + (q >> 12) + (s >> 12) + (((p & 0xfff) + (q & 0xfff) + (s & 0xfff)) >> 12);
+}
+
+#if defined(DREAMPSX_KOS) && defined(__sh__)              /* qemu-sh4 8.2 execute mal MAC.W : la version ordinaire y sert */
+#define GTE_MACW 1
+/* Une ligne de matrice fois un vecteur, plus tr : trois multiplications-additions du SH4 sur 64 bits, donc exactes. m et v pointent des mots de 16 bits
+ * ranges comme dans les registres du GTE (char : le compilateur doit admettre qu'ils viennent d'etre ecrits par mots de 32) ; *m avance a la ligne suivante, v revient au debut. raw : la somme telle quelle (sf = 0). */
+static inline __attribute__((always_inline)) int32_t gte_row_macw(const int16_t **m, const int16_t *v, int32_t tr, bool raw)
+{
+    int32_t high;
+    uint32_t low;
+    __asm__("clrmac\n\tmac.w @%3+,@%2+\n\tmac.w @%3+,@%2+\n\tmac.w @%3+,@%2+\n\tsts mach,%0\n\tsts macl,%1\n\tadd #-6,%3"
+            : "=&r"(high), "=&r"(low), "+r"(*m), "+r"(v)
+            : "m"(*(const char (*)[6])*m), "m"(*(const char (*)[6])v) : "mach", "macl");
+    return raw ? (int32_t)low : tr + (int32_t)((uint32_t)high << 20 | low >> 12);
+}
+#endif
 
 /* RTPS en 32 bits (SH4) : resultat identique au bit pres a gte_execute_rtps quand sf=1 et que la translation reste sous 2^30, ce qui exclut
  * tout debordement de MAC1-3. (TR*4096 + somme) >> 12 = TR + (somme >> 12), et la somme de trois produits 16x16 est separee en deux. */
@@ -596,9 +618,14 @@ static inline __attribute__((always_inline)) bool gte_rtps_fpu(PsxGte *gte, unsi
     {
         /* La profondeur decide de l'ordre des polygones : elle doit etre exacte, sinon deux surfaces presque confondues s'echangent. */
         const uint32_t *const c = gte->control;
+#ifdef GTE_MACW
+        const int16_t *row = (const int16_t *)(const void *)&c[3];
+        const int32_t i2 = gte_row_macw(&row, (const int16_t *)(const void *)&d[vertex * 2u], (int32_t)c[7], false);
+#else
         const int32_t p = (int32_t)(int16_t)c[3] * (int16_t)vxy, q0 = ((int32_t)c[3] >> 16) * ((int32_t)vxy >> 16);
         const int32_t s0 = (int32_t)(int16_t)c[4] * (int16_t)d[vertex * 2u + 1u];
         const int32_t i2 = (int32_t)c[7] + (p >> 12) + (q0 >> 12) + (s0 >> 12) + (((p & 0xfff) + (q0 & 0xfff) + (s0 & 0xfff)) >> 12);
+#endif
         const float h = gte->fp[0];
         const int32_t i0 = (int32_t)x, i1 = (int32_t)y;
         z = (float)i2;
@@ -634,6 +661,64 @@ static inline __attribute__((always_inline)) bool gte_rtps_fpu(PsxGte *gte, unsi
 #endif
     return true;
 }
+/* RTPT, cas courant : trois sommets devant la camera et a l'ecran. Rien n'est ecrit avant d'en etre sur (faux : refaire un sommet a la fois). Meme
+ * calcul que gte_rtps_fpu, mais les files SXY et SZ sont remplies d'un coup, et seul le dernier sommet donne MAC, IR et l'attenuation. */
+static bool gte_rtpt_fpu(PsxGte *gte)
+{
+    uint32_t *const d = gte->data;
+    const float h = gte->fp[0], ox = gte->fp[1], oy = gte->fp[2];
+    uint32_t sxy[3], sz[3], flags = 0u;
+    int32_t i0 = 0, i1 = 0, i2 = 0;
+    float q = 0.0f;
+    for (unsigned k = 0u; k < 3u; ++k) {
+        const uint32_t vxy = d[k * 2u];
+        register float x __asm__("fr4") = (float)(int16_t)vxy;
+        register float y __asm__("fr5") = (float)((int32_t)vxy >> 16);
+        register float z __asm__("fr6") = (float)(int16_t)d[k * 2u + 1u];
+        register float w __asm__("fr7") = 1.0f;
+        int32_t sx, sy;
+#ifdef GTE_FPU_CHECK
+        {
+            const float *const m = gte_fp_matrix;
+            const float a = m[0] * x + m[4] * y + m[8] * z + m[12], b = m[1] * x + m[5] * y + m[9] * z + m[13], c = m[2] * x + m[6] * y + m[10] * z + m[14];
+            x = a; y = b; z = c; w = 1.0f;
+        }
+#else
+        __asm__("ftrv xmtrx,fv4" : "+f"(x), "+f"(y), "+f"(z), "+f"(w));
+#endif
+        i0 = (int32_t)x; i1 = (int32_t)y;
+#ifdef GTE_MACW
+        {
+            const int16_t *row = (const int16_t *)(const void *)&gte->control[3];
+            i2 = gte_row_macw(&row, (const int16_t *)(const void *)&d[k * 2u], (int32_t)gte->control[7], false);
+        }
+#else
+        i2 = gte_row((int16_t)gte->control[3], (int32_t)gte->control[3] >> 16, (int16_t)gte->control[4], (int16_t)vxy, (int32_t)vxy >> 16,
+                     (int16_t)d[k * 2u + 1u], (int32_t)gte->control[7]);
+#endif
+        if (__builtin_expect((((uint32_t)i0 | (uint32_t)i1 | ((uint32_t)i2 + 32768u)) & 0xffff0000u) != 0u, 0)) return false;
+        z = (float)i2;
+        if (__builtin_expect(h >= z + z, 0)) return false;
+        q = h / z;
+        x = (float)(i0 - 32768) * q + ox; y = (float)(i1 - 32768) * q + oy;
+        sx = (int32_t)x; sy = (int32_t)y;
+        if (__builtin_expect(x < 0.0f || y < 0.0f || (((uint32_t)sx | (uint32_t)sy) & ~2047u) != 0u, 0)) return false;
+        sxy[k] = (uint32_t)(uint16_t)(sx - 1024) | (uint32_t)(sy - 1024) << 16; sz[k] = (uint32_t)i2;
+    }
+    d[12] = sxy[0]; d[13] = sxy[1]; d[14] = sxy[2];
+    d[16] = d[19]; d[17] = sz[0]; d[18] = sz[1]; d[19] = sz[2];
+    d[25] = d[9] = (uint32_t)(i0 - 32768); d[26] = d[10] = (uint32_t)(i1 - 32768); d[27] = d[11] = (uint32_t)i2;
+    {
+        const int32_t mac0 = (int32_t)(q * gte->fp[3] + gte->fp[4]), ir0 = mac0 >> 12;
+        d[24] = (uint32_t)mac0;
+        if (__builtin_expect((uint32_t)ir0 > 0x1000u, 0)) { flags = 1u << 12; d[8] = ir0 < 0 ? 0u : 0x1000u; } else d[8] = (uint32_t)ir0;
+    }
+    gte->control[31] = flags;
+#ifdef GTE_FPU_CHECK
+    { extern unsigned long gte_fpu_hits; ++gte_fpu_hits; }
+#endif
+    return true;
+}
 #endif
 
 static void gte_execute_rtpt(PsxGte *gte, uint32_t instruction)
@@ -644,6 +729,7 @@ static void gte_execute_rtpt(PsxGte *gte, uint32_t instruction)
     if (gte->immediate && (instruction & ((1u << 19) | (1u << 10))) == (1u << 19)) {
         if (gte->fp_state == 0u) gte_fp_load(gte);
         if (gte->fp_state == 1u) {
+            if (gte_rtpt_fpu(gte)) return;
             for (vertex = 0u; vertex < 3u; ++vertex)
                 if (!gte_rtps_fpu(gte, vertex, vertex == 2u, &accumulated_flags)) gte_execute_rtps_fast(gte, instruction, vertex, vertex == 2u, &accumulated_flags);
             return;
@@ -665,7 +751,7 @@ static void gte_push_rgb(PsxGte *gte, uint32_t value)
     gte->data[22] = value;
 }
 
-static uint32_t gte_color_channel(int64_t mac, unsigned component, uint32_t *flags)
+static inline uint32_t gte_color_channel(int64_t mac, unsigned component, uint32_t *flags)
 {
     const int32_t channel = (int32_t)mac >> 4;
     if ((uint32_t)channel <= 255u) return (uint32_t)channel;
@@ -677,23 +763,31 @@ static uint32_t gte_color_channel(int64_t mac, unsigned component, uint32_t *fla
  * sous 2^30 (aucun debordement possible sur 44 bits). Verifie par tests/test_gte_fast.c. ---- */
 static inline bool gte_small(uint32_t v) { return v + 0x40000000u < 0x80000000u; }
 
-static inline int32_t gte_row(int32_t a, int32_t b, int32_t c, int32_t x, int32_t y, int32_t z, int32_t tr)
-{
-    const int32_t p = a * x, q = b * y, s = c * z;
-    return tr + (p >> 12) + (q >> 12) + (s >> 12) + (((p & 0xfff) + (q & 0xfff) + (s & 0xfff)) >> 12);
-}
 
-/* out = m * v + tr ; m : premier des cinq mots de la matrice */
-static inline void gte_matmul(const uint32_t *m, int32_t x, int32_t y, int32_t z, int32_t t0, int32_t t1, int32_t t2, int32_t *out)
+/* out = m * v + tr ; m : premier des cinq mots de la matrice, v : x, y, z sur 16 bits. raw : sans division par 4096 ni translation. */
+static inline __attribute__((always_inline)) void gte_matmul(const uint32_t *m, const uint32_t *v, int32_t t0, int32_t t1, int32_t t2, bool raw, int32_t *out)
 {
-    out[0] = gte_row((int16_t)m[0], (int32_t)m[0] >> 16, (int16_t)m[1], x, y, z, t0);
-    out[1] = gte_row((int32_t)m[1] >> 16, (int16_t)m[2], (int32_t)m[2] >> 16, x, y, z, t1);
-    out[2] = gte_row((int16_t)m[3], (int32_t)m[3] >> 16, (int16_t)m[4], x, y, z, t2);
+#ifdef GTE_MACW
+    const int16_t *row = (const int16_t *)(const void *)m;
+    const int16_t *const p = (const int16_t *)(const void *)v;
+    out[0] = gte_row_macw(&row, p, t0, raw);
+    out[1] = gte_row_macw(&row, p, t1, raw);
+    out[2] = gte_row_macw(&row, p, t2, raw);
+#else
+    const int32_t x = (int16_t)v[0], y = (int32_t)v[0] >> 16, z = (int16_t)v[1];
+    const int32_t a[9] = { (int16_t)m[0], (int32_t)m[0] >> 16, (int16_t)m[1], (int32_t)m[1] >> 16, (int16_t)m[2], (int32_t)m[2] >> 16,
+                           (int16_t)m[3], (int32_t)m[3] >> 16, (int16_t)m[4] };
+    for (unsigned i = 0u; i < 3u; ++i)
+        out[i] = raw ? (int32_t)((uint32_t)(a[3u * i] * x) + (uint32_t)(a[3u * i + 1u] * y) + (uint32_t)(a[3u * i + 2u] * z))
+                     : gte_row(a[3u * i], a[3u * i + 1u], a[3u * i + 2u], x, y, z, i == 0u ? t0 : i == 1u ? t1 : t2);
+#endif
 }
 
 static inline uint32_t gte_clamp3(int32_t *v, int32_t low)
 {
     uint32_t flags = 0u;
+    if (low == 0 && __builtin_expect((((uint32_t)v[0] | (uint32_t)v[1] | (uint32_t)v[2]) >> 15) == 0u, 1)) return 0u;       /* cas courant */
+    if (low != 0 && __builtin_expect(((((uint32_t)v[0] + 32768u) | ((uint32_t)v[1] + 32768u) | ((uint32_t)v[2] + 32768u)) >> 16) == 0u, 1)) return 0u;
     if (v[0] > 32767) { v[0] = 32767; flags |= 1u << 24; } else if (v[0] < low) { v[0] = low; flags |= 1u << 24; }
     if (v[1] > 32767) { v[1] = 32767; flags |= 1u << 23; } else if (v[1] < low) { v[1] = low; flags |= 1u << 23; }
     if (v[2] > 32767) { v[2] = 32767; flags |= 1u << 22; } else if (v[2] < low) { v[2] = low; flags |= 1u << 22; }
@@ -701,21 +795,28 @@ static inline uint32_t gte_clamp3(int32_t *v, int32_t low)
 }
 
 
-static bool gte_nccs_fast(PsxGte *gte, uint32_t instruction)
+static inline __attribute__((always_inline)) bool gte_nccs_core(PsxGte *gte, bool sf, const int32_t low)
 {
-    const uint32_t vxy = gte->data[0], rgbc = gte->data[6];
-    const int32_t low = (instruction & (1u << 10u)) ? 0 : -32768;
+    const uint32_t rgbc = gte->data[6];
     int32_t l[3], c[3];
-    uint32_t flags;
-    if (!(instruction & (1u << 19u)) || !gte_small(gte->control[13]) || !gte_small(gte->control[14]) || !gte_small(gte->control[15])) return false;
-    gte_matmul(&gte->control[8], (int16_t)vxy, (int32_t)vxy >> 16, (int16_t)gte->data[1], 0, 0, 0, l);
+    uint32_t flags, v[2];
+    if (!sf || !gte_small(gte->control[13]) || !gte_small(gte->control[14]) || !gte_small(gte->control[15])) return false;
+    gte_matmul(&gte->control[8], &gte->data[0], 0, 0, 0, false, l);
     flags = gte_clamp3(l, low);
-    gte_matmul(&gte->control[16], l[0], l[1], l[2], (int32_t)gte->control[13], (int32_t)gte->control[14], (int32_t)gte->control[15], c);
+    v[0] = (uint16_t)l[0] | (uint32_t)l[1] << 16; v[1] = (uint32_t)l[2];
+    gte_matmul(&gte->control[16], v, (int32_t)gte->control[13], (int32_t)gte->control[14], (int32_t)gte->control[15], false, c);
     flags |= gte_clamp3(c, low);
     c[0] = (int32_t)(rgbc & 0xffu) * c[0] >> 8;
     c[1] = (int32_t)((rgbc >> 8u) & 0xffu) * c[1] >> 8;
     c[2] = (int32_t)((rgbc >> 16u) & 0xffu) * c[2] >> 8;
     gte->data[25] = (uint32_t)c[0]; gte->data[26] = (uint32_t)c[1]; gte->data[27] = (uint32_t)c[2];
+    if (__builtin_expect((((uint32_t)c[0] | (uint32_t)c[1] | (uint32_t)c[2]) >> 12) == 0u, 1)) {          /* aucune couleur ne sature */
+        gte_push_rgb(gte, (uint32_t)(c[0] >> 4) | (uint32_t)(c[1] >> 4) << 8u | (uint32_t)(c[2] >> 4) << 16u | (rgbc & 0xff000000u));
+        gte->data[9] = (uint32_t)c[0]; gte->data[10] = (uint32_t)c[1]; gte->data[11] = (uint32_t)c[2];
+        if (flags & 0x7f87e000u) flags |= 0x80000000u;
+        gte->control[31] = flags;
+        return true;
+    }
     gte_push_rgb(gte, gte_color_channel(c[0], 0u, &flags) | gte_color_channel(c[1], 1u, &flags) << 8u | gte_color_channel(c[2], 2u, &flags) << 16u | (rgbc & 0xff000000u));
     flags |= gte_clamp3(c, low);
     gte->data[9] = (uint32_t)c[0]; gte->data[10] = (uint32_t)c[1]; gte->data[11] = (uint32_t)c[2];
@@ -724,26 +825,54 @@ static bool gte_nccs_fast(PsxGte *gte, uint32_t instruction)
     return true;
 }
 
-static bool gte_mvmva_fast(PsxGte *gte, uint32_t instruction)
+static bool gte_nccs_fast(PsxGte *gte, uint32_t instruction) { return gte_nccs_core(gte, (instruction & (1u << 19u)) != 0u, (instruction & (1u << 10u)) ? 0 : -32768); }
+static void gte_nccs_usual(PsxGte *gte, uint32_t instruction) { if (!gte_nccs_core(gte, true, 0)) gte_execute_nccs(gte, instruction); }     /* sf = 1, lm = 1 */
+
+/* Matrice et vecteur ordinaires ; raw : sf = 0, seulement sans translation. Les parametres sont des constantes dans les versions specialisees plus bas. */
+static inline __attribute__((always_inline)) bool gte_mvmva_core(PsxGte *gte, unsigned matrix, unsigned vector, unsigned translation, bool raw, int32_t low)
 {
-    const unsigned matrix = (instruction >> 17u) & 3u, vector = (instruction >> 15u) & 3u, translation = (instruction >> 13u) & 3u;
-    const uint32_t *t = &gte->control[5u + translation * 8u];
-    int32_t x, y, z, t0 = 0, t1 = 0, t2 = 0, o[3];
-    uint32_t flags;
-    if (!(instruction & (1u << 19u)) || matrix == 3u || translation == 2u) return false;
+    const uint32_t *const t = &gte->control[5u + translation * 8u];
+    int32_t t0 = 0, t1 = 0, t2 = 0, o[3];
+    uint32_t flags, ir[2];
+    const uint32_t *v = &gte->data[vector * 2u];
     if (translation != 3u) {
-        if (!gte_small(t[0]) || !gte_small(t[1]) || !gte_small(t[2])) return false;
         t0 = (int32_t)t[0]; t1 = (int32_t)t[1]; t2 = (int32_t)t[2];
+        if (!gte_small((uint32_t)t0) || !gte_small((uint32_t)t1) || !gte_small((uint32_t)t2)) return false;
     }
-    if (vector == 3u) { x = (int16_t)gte->data[9]; y = (int16_t)gte->data[10]; z = (int16_t)gte->data[11]; }
-    else { const uint32_t v = gte->data[vector * 2u]; x = (int16_t)v; y = (int32_t)v >> 16; z = (int16_t)gte->data[vector * 2u + 1u]; }
-    gte_matmul(&gte->control[matrix * 8u], x, y, z, t0, t1, t2, o);
+    if (vector == 3u) { ir[0] = (uint16_t)gte->data[9] | gte->data[10] << 16; ir[1] = gte->data[11]; v = ir; }
+    gte_matmul(&gte->control[matrix * 8u], v, t0, t1, t2, raw, o);
     gte->data[25] = (uint32_t)o[0]; gte->data[26] = (uint32_t)o[1]; gte->data[27] = (uint32_t)o[2];
-    flags = gte_clamp3(o, (instruction & (1u << 10u)) ? 0 : -32768);
+    flags = gte_clamp3(o, low);
     gte->data[9] = (uint32_t)o[0]; gte->data[10] = (uint32_t)o[1]; gte->data[11] = (uint32_t)o[2];
     if (flags & 0x7f800000u) flags |= 0x80000000u;
     gte->control[31] = flags;
     return true;
+}
+
+static bool gte_mvmva_fast(PsxGte *gte, uint32_t instruction)
+{
+    const unsigned matrix = (instruction >> 17u) & 3u, vector = (instruction >> 15u) & 3u, translation = (instruction >> 13u) & 3u;
+    if (!(instruction & (1u << 19u)) || matrix == 3u || translation == 2u) return false;
+    return gte_mvmva_core(gte, matrix, vector, translation, false, (instruction & (1u << 10u)) ? 0 : -32768);
+}
+
+/* Les formes que les jeux utilisent (lm = 0, avec TR ou sans translation), une fonction chacune : le code traduit les appelle directement. */
+#define GTE_MVMVA(m, v) \
+    static void gte_mvmva_##m##v##_tr(PsxGte *gte, uint32_t ins) { if (!gte_mvmva_core(gte, m##u, v##u, 0u, false, -32768)) gte_execute_mvmva(gte, ins); } \
+    static void gte_mvmva_##m##v##_no(PsxGte *gte, uint32_t ins) { (void)ins; (void)gte_mvmva_core(gte, m##u, v##u, 3u, false, -32768); } \
+    static void gte_mvmva_##m##v##_raw(PsxGte *gte, uint32_t ins) { (void)ins; (void)gte_mvmva_core(gte, m##u, v##u, 3u, true, -32768); }
+GTE_MVMVA(0, 0) GTE_MVMVA(0, 1) GTE_MVMVA(0, 2) GTE_MVMVA(0, 3) GTE_MVMVA(1, 0) GTE_MVMVA(1, 1) GTE_MVMVA(1, 2) GTE_MVMVA(1, 3)
+GTE_MVMVA(2, 0) GTE_MVMVA(2, 1) GTE_MVMVA(2, 2) GTE_MVMVA(2, 3)
+static PsxGteOperation gte_mvmva_special(uint32_t ins)
+{
+#define GTE_MVMVA_PAIR(m, v) { gte_mvmva_##m##v##_tr, gte_mvmva_##m##v##_no, gte_mvmva_##m##v##_raw }
+    static const PsxGteOperation table[12][3] = {
+        GTE_MVMVA_PAIR(0, 0), GTE_MVMVA_PAIR(0, 1), GTE_MVMVA_PAIR(0, 2), GTE_MVMVA_PAIR(0, 3), GTE_MVMVA_PAIR(1, 0), GTE_MVMVA_PAIR(1, 1),
+        GTE_MVMVA_PAIR(1, 2), GTE_MVMVA_PAIR(1, 3), GTE_MVMVA_PAIR(2, 0), GTE_MVMVA_PAIR(2, 1), GTE_MVMVA_PAIR(2, 2), GTE_MVMVA_PAIR(2, 3)
+    };
+    const unsigned kind = (ins >> 15u) & 15u, translation = (ins >> 13u) & 3u;
+    if (PSX_GTE_NO_FAST || (ins & (1u << 10u)) || kind >= 12u || (translation != 3u && (translation != 0u || !(ins & (1u << 19u))))) return gte_execute_mvmva;
+    return table[kind][translation == 0u ? 0 : (ins & (1u << 19u)) ? 1 : 2];
 }
 
 static void gte_execute_interpolate(PsxGte *gte, uint32_t instruction,
@@ -1271,6 +1400,18 @@ static void gte_execute_gpf(PsxGte *gte, uint32_t instruction)
     uint32_t flags = 0u, rgb = gte->data[6] & 0xff000000u;
     unsigned i;
 
+    if (!PSX_GTE_NO_FAST && shift != 0u) {                      /* un produit 16x16 divise par 4096 ne deborde jamais, seul IR peut saturer */
+        int32_t o[3];
+        for (i = 0u; i < 3u; ++i) o[i] = (ir0 * gte_signed16(gte->data[9u + i])) >> 12;
+        gte->data[25] = (uint32_t)o[0]; gte->data[26] = (uint32_t)o[1]; gte->data[27] = (uint32_t)o[2];
+        rgb |= gte_color_channel(o[0], 0u, &flags) | gte_color_channel(o[1], 1u, &flags) << 8u | gte_color_channel(o[2], 2u, &flags) << 16u;
+        gte_push_rgb(gte, rgb);
+        flags |= gte_clamp3(o, lm ? 0 : -32768);
+        gte->data[9] = (uint32_t)o[0]; gte->data[10] = (uint32_t)o[1]; gte->data[11] = (uint32_t)o[2];
+        if (flags & 0x7f87e000u) flags |= 0x80000000u;
+        gte->control[31] = flags;
+        return;
+    }
     for (i = 0u; i < 3u; ++i) {
         int32_t ir = gte_signed16(gte->data[9u + i]);
         int64_t mac = (int64_t)ir0 * ir;
@@ -1435,11 +1576,11 @@ PsxGteOperation psx_gte_operation(uint32_t instruction)
     case 0x0cu: return gte_execute_op;
     case 0x10u: return gte_execute_dpcs;
     case 0x11u: return gte_execute_intpl;
-    case 0x12u: return gte_execute_mvmva;
+    case 0x12u: return gte_mvmva_special(instruction);
     case 0x13u: return gte_execute_ncds;
     case 0x14u: return gte_execute_cdp;
     case 0x16u: return gte_execute_ncdt;
-    case 0x1bu: return gte_execute_nccs;
+    case 0x1bu: return !PSX_GTE_NO_FAST && (instruction & 0x80400u) == 0x80400u ? gte_nccs_usual : gte_execute_nccs;
     case 0x1cu: return gte_execute_cc;
     case 0x1eu: return gte_execute_ncs;
     case 0x20u: return gte_execute_nct;
