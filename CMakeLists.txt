@@ -27,6 +27,7 @@ add_library(dreampsx_core STATIC
     src/gpu/gpu_hw.c
     src/media/iso9660.c
     src/media/disc_image.c
+    src/media/game_image.c
     src/media/xa_adpcm.c
     src/media/mdec.c
     src/media/boot_config.c
@@ -36,6 +37,16 @@ add_library(dreampsx_core STATIC
     src/jit/jit.c
     src/system/timers.c
 )
+
+# Lecture des CHD (libchdr, copie reduite)
+file(GLOB DREAMPSX_CHD_SOURCES third_party/libchdr/src/*.c third_party/libchdr/lzma/*.c third_party/libchdr/zlib/*.c)
+add_library(dreampsx_chd STATIC ${DREAMPSX_CHD_SOURCES})
+target_include_directories(dreampsx_chd PUBLIC third_party/libchdr/include
+    PRIVATE third_party/libchdr/shim third_party/libchdr/lzma third_party/libchdr/zlib)
+target_compile_definitions(dreampsx_chd PRIVATE Z7_ST)
+set_target_properties(dreampsx_chd PROPERTIES C_EXTENSIONS ON)
+target_link_libraries(dreampsx_core PUBLIC dreampsx_chd)
+target_compile_definitions(dreampsx_core PRIVATE DREAMPSX_CHD)
 
 target_include_directories(dreampsx_core
     PUBLIC
@@ -119,6 +130,14 @@ foreach(test_name IN LISTS DREAMPSX_TESTS)
     target_compile_options(${test_name} PRIVATE -UNDEBUG)   # les tests utilisent assert() : jamais desactive, meme en Release
     add_test(NAME ${test_name} COMMAND ${test_name})
 endforeach()
+
+add_executable(test_game_image tests/test_game_image.c)
+target_link_libraries(test_game_image PRIVATE dreampsx_core)
+target_compile_options(test_game_image PRIVATE -UNDEBUG)
+add_test(NAME test_game_image COMMAND test_game_image ${CMAKE_CURRENT_SOURCE_DIR}/tests/data ${CMAKE_CURRENT_BINARY_DIR})
+
+add_executable(game_image_check tools/game_image_check.c)
+target_link_libraries(game_image_check PRIVATE dreampsx_core)
 
 # If CI (or a developer) generated the redistributable test image first,
 # boot that exact CUE/BIN payload through the machine's file-backed reader.

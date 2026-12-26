@@ -1,3 +1,4 @@
+#include "stdio_game_io.h"
 /* Banc de verification du rendu materiel : execute le BIOS avec la capture de polygones, rasterise la liste avec un
  * rasteriseur de reference tres simple et ecrit une image PPM (affichage sans/avec rendu materiel). */
 #include "dreampsx/machine.h"
@@ -124,7 +125,7 @@ static uint16_t play_buttons(double t)
     return (uint16_t)~b;
 }
 
-/* hw_dump bios.bin secondes 0|1 image.ppm [jeu.cue jeu.bin]
+/* hw_dump bios.bin secondes 0|1 image.ppm [jeu.cue|bin|iso|chd]
  * variables : PLAY (manette), EVERY=n (une image toutes les n secondes : image.ppm.NNN), LITE=1, PCS=1 (echantillons du compteur ordinal),
  * RAMOUT=fichier (RAM a la fin), VRAMOUT=image de la VRAM */
 int main(int argc, char **argv)
@@ -139,11 +140,9 @@ int main(int argc, char **argv)
     psx_machine_init(&m, ram, sizeof ram, bios, sizeof bios, vram, PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT);
     psx_machine_reset(&m);
     psx_cdrom_set_command_latency(&m.cdrom, 50000u); psx_sio0_set_ack_delay(&m.sio, 300u);
-    if (argc > 6) {
-        static PsxDiscImage disc; static char cue[4096]; FILE *c = fopen(argv[5], "rb"); size_t n = c ? fread(cue, 1, sizeof cue - 1, c) : 0u; if (c) fclose(c);
-        g_bin = fopen(argv[6], "rb"); if (!g_bin) return 1;
-        fseek(g_bin, 0, SEEK_END);
-        if (!psx_disc_mount_cue_reader(&disc, cue, n, (size_t)ftell(g_bin), rd, NULL) || !psx_cdrom_mount_disc(&m.cdrom, &disc)) return 1;
+    if (argc > 5) {
+        static PsxDiscImage disc; static PsxGameImage gi;
+        if (!psx_game_image_open(&gi, &stdio_io, argv[5]) || !psx_disc_mount_cue_reader(&disc, gi.cue, gi.cue_size, gi.size, psx_game_image_read, &gi) || !psx_cdrom_mount_disc(&m.cdrom, &disc)) return 1;
         psx_irq_set_line(&m.irq, 2u, psx_cdrom_irq_output(&m.cdrom)); psx_machine_refresh_interrupts(&m);
     }
     m.lite = getenv("LITE") != NULL;

@@ -50,7 +50,10 @@ static bool key_eq(const PsxHwTexKey *a, const PsxHwTexKey *b)
            a->win_off_x == b->win_off_x && a->win_off_y == b->win_off_y;
 }
 
-bool hwpvr_init(PsxMachine *m)
+static void (*g_overlay)(void);
+void hwpvr_set_overlay(void (*draw)(void)) { g_overlay = draw; }
+
+bool hwpvr_init(void)
 {
     pvr_init_params_t p;
     memset(&p, 0, sizeof p);
@@ -68,11 +71,20 @@ bool hwpvr_init(PsxMachine *m)
     g_fb_tex = pvr_mem_malloc(FB_TEX_W * FB_TEX_H * 2u);
     g_txt_tex = pvr_mem_malloc(512u * 128u * 2u);
     if (!g_fb_tex || !g_txt_tex) return false;
+    return true;
+}
+
+static void slot_free(TexSlot *s);
+
+/* Nouveau jeu : oublie les textures et les listes du precedent. */
+void hwpvr_attach(PsxMachine *m)
+{
+    pvr_wait_ready();
+    for (unsigned i = 0; i < TEX_SLOTS; ++i) if (g_slot[i].used) slot_free(&g_slot[i]);
     memset(g_slot, 0, sizeof g_slot);
     memset(g_hash, 0, sizeof g_hash);
     psx_gpu_hw_init(&g_hw);
     m->gpu.hw = &g_hw;
-    return true;
 }
 
 static unsigned key_hash(const PsxHwTexKey *k)
@@ -272,6 +284,7 @@ static void draw_pass(const PsxHwList *l, TexSlot *const *slot_of, unsigned pass
     }
     if (pass == 1u && g_txt_ready)
         draw_quad(list_id, g_txt_tex, PVR_TXRFMT_ARGB1555 | PVR_TXRFMT_NONTWIDDLED, 512, 128, 8.0f, 8.0f, 520.0f, 136.0f, 1.0f, 1.0f, 0.9f, true);
+    if (pass == 2u && g_overlay) g_overlay();
     pvr_list_finish();
 }
 

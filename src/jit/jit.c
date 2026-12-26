@@ -1261,6 +1261,7 @@ static bool compile_len(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_
 
 /* Boucle VSync() du kit Sony (libetc), reconnue par sa forme et non par son adresse : elle est dans la plupart des jeux.
  *   do { if (--essais == -1) erreur(); } while (compteur_vblank < a0);     essais = mot de la pile */
+static uint32_t probe_wait, probe_backoff, idle_run, idle_left, probe_known[64];
 static uint32_t hle_vs_pc[4];
 static unsigned hle_vs_n;
 
@@ -1325,6 +1326,13 @@ bool psx_jit_init(PsxMachine *m, void *code_buffer, size_t code_size)
 {
     if (!m || !code_buffer || code_size < 65536u || ((uintptr_t)code_buffer & 3u)) return false;
     memset(&J, 0, sizeof J);
+    /* un autre jeu a pu tourner avant : oublier ce qui avait ete reconnu dans son code */
+    memset(&idle_io, 0, sizeof idle_io);
+    memset(probe_known, 0, sizeof probe_known);
+    memset(hle_vs_pc, 0, sizeof hle_vs_pc);
+    probe_wait = probe_backoff = idle_run = idle_left = 0u;
+    hle_vs_n = 0u;
+    idle_wanted = flush_wanted = false;
     m->fast_timing = true;
     J.m = m;
     J.code = (uint16_t *)code_buffer;
@@ -1650,7 +1658,6 @@ static int idle_probe(PsxMachine *m, uint32_t *ins, uint32_t *cyc)
 
 bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, uint32_t *instructions_done)
 {
-    static uint32_t probe_wait, probe_backoff, idle_run, idle_left, probe_known[64];
     if (!m || !J.ready || m != J.m) return psx_fast_run_ex(m, cycles, max_instructions, instructions_done);
     PsxCpu *c = &m->cpu;
     const uint64_t target = m->elapsed_system_cycles + cycles;

@@ -21,6 +21,7 @@ CORE_SOURCES = \
     ../../../src/gpu/gpu_hw.c \
     ../../../src/media/iso9660.c \
     ../../../src/media/disc_image.c \
+    ../../../src/media/game_image.c \
     ../../../src/media/xa_adpcm.c \
     ../../../src/media/mdec.c \
     ../../../src/media/boot_config.c \
@@ -31,8 +32,13 @@ CORE_SOURCES = \
     ../../../src/system/timers.c \
     ../../../src/platform/dreamcast/kos_audio_backend.c
 
+CHD = ../../../third_party/libchdr
+CORE_SOURCES += $(wildcard $(CHD)/src/*.c $(CHD)/lzma/*.c $(CHD)/zlib/*.c)
+
 CORE_OBJECTS = $(CORE_SOURCES:.c=.o)
-CFLAGS += -I../../../include -DDREAMPSX_KOS -DJIT_BATCH_CYCLES=1024 -DDREAMPSX_HWGPU
+FRONT_OBJECTS = main.o menu.o storage.o hw_pvr.o
+CFLAGS += -I../../../include -DDREAMPSX_KOS -DJIT_BATCH_CYCLES=1024 -DDREAMPSX_CHD -DZ7_ST \
+    -I$(CHD)/include -I$(CHD)/shim -I$(CHD)/lzma -I$(CHD)/zlib
 
 all: libdreampsx_game_core.a $(TARGET)
 
@@ -41,10 +47,10 @@ include $(KOS_BASE)/Makefile.rules
 libdreampsx_game_core.a: $(CORE_OBJECTS)
 	kos-ar rcs $@ $(CORE_OBJECTS)
 
-$(TARGET): main.o hw_pvr.o libdreampsx_game_core.a
-	kos-cc -Wl,--wrap=cdrom_read_toc -o $@ main.o hw_pvr.o libdreampsx_game_core.a
+$(TARGET): $(FRONT_OBJECTS) libdreampsx_game_core.a
+	kos-cc -Wl,--wrap=cdrom_read_toc -Wl,--gc-sections -o $@ $(FRONT_OBJECTS) libdreampsx_game_core.a -lkosfat
 
 clean:
-	-rm -f $(TARGET) main.o hw_pvr.o libdreampsx_game_core.a $(CORE_OBJECTS)
+	-rm -f $(TARGET) $(FRONT_OBJECTS) libdreampsx_game_core.a $(CORE_OBJECTS)
 
 .PHONY: all clean
