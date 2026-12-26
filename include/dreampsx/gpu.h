@@ -158,6 +158,10 @@ bool psx_gpu_gp0_write(PsxGpu *gpu, uint32_t value);
  * The legacy immediate write API remains available during integration.
  */
 /* Mode allege : execute tout de suite des mots GP0 consecutifs (la file d'attente est d'abord videe). */
+/* Vrai si rien n'est en cours et que le tampon d'image vise est connu : les polygones peuvent alors aller droit a psx_gpu_hw_poly, et tant qu'il n'y a que
+ * des polygones cela reste vrai. */
+bool psx_gpu_gp0_polys_only(const PsxGpu *gpu);
+extern const uint8_t psx_gpu_poly_words[8];      /* nombre de mots, selon les bits 26 a 28 de la commande */
 bool psx_gpu_gp0_direct(PsxGpu *gpu, const uint32_t *words, uint32_t count);
 bool psx_gpu_gp0_enqueue(PsxGpu *gpu, uint32_t value);
 bool psx_gpu_gp0_service(PsxGpu *gpu, size_t max_words, size_t *serviced);

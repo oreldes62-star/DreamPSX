@@ -1,5 +1,6 @@
 #include <string.h>
 #include "dreampsx/dma.h"
+#include "dreampsx/gpu_hw.h"
 
 static inline bool dma_read32(const PsxMemory *memory, uint32_t address, uint32_t *value)
 {
@@ -732,6 +733,7 @@ bool psx_dma_execute_gpu_linked_list_fifo_window(PsxDmaController *dma,
     if (dma->direct && !dma->gpu_linked_fifo_active) {
         /* toute la liste d'un coup ; une liste sans fin (bug du jeu) est simplement coupee */
         uint32_t address = channel->madr & 0x00fffffcu, packets = 0u, words = 0u;
+        bool polys = psx_gpu_gp0_polys_only(gpu);
         while (!dma_list_end(address) && packets < 65536u && words < 1048576u) {
             const uint32_t *node = (const uint32_t *)(const void *)(memory->ram + (address & (PSX_RAM_SIZE - 4u)));
             uint32_t header = *node, count;
@@ -743,8 +745,18 @@ bool psx_dma_execute_gpu_linked_list_fifo_window(PsxDmaController *dma,
             }
             count = header >> 24u;
             if (count != 0u) {
-                if ((address & (PSX_RAM_SIZE - 1u)) + 4u + count * 4u > PSX_RAM_SIZE || !psx_gpu_gp0_direct(gpu, node + 1, count)) return false;
+                if ((address & (PSX_RAM_SIZE - 1u)) + 4u + count * 4u > PSX_RAM_SIZE) return false;
                 words += count;
+                ++node;
+                while (polys && count != 0u && (*node >> 29u) == 1u) {
+                    const uint32_t size = psx_gpu_poly_words[(*node >> 26u) & 7u];
+                    if (count < size || !psx_gpu_hw_poly(gpu, node)) break;
+                    node += size; count -= size;
+                }
+                if (count != 0u) {
+                    if (!psx_gpu_gp0_direct(gpu, node, count)) return false;
+                    polys = psx_gpu_gp0_polys_only(gpu);
+                }
             }
             address = header & 0x00ffffffu;
             if (!dma_list_end(address)) address &= 0x00fffffcu;
