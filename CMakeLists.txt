@@ -36,6 +36,7 @@ add_library(dreampsx_core STATIC
     src/fast/fast_cpu.c
     src/jit/jit.c
     src/system/timers.c
+    src/system/tweaks.c
 )
 
 # Lecture des CHD (libchdr, copie reduite)
@@ -89,6 +90,7 @@ set(DREAMPSX_TESTS
     test_gpu
     test_gpu_hw
     test_gte_fast
+    test_tweaks
     test_gpu_texture_clip
     test_gpu_texture_wrap
     test_gpu_raw_texture

@@ -142,3 +142,19 @@ Les vitesses mesurees sur elle pour ce jeu ne valent rien. `GTE=1` dans le test 
 Tomb Raider place sa pile dans la derniere copie de la RAM (0x807fxxxx) : le compilateur l'accepte maintenant directement (`guard_mask`). En jeu : 99-100 %.
 
 Verification : `tools/test_jit_qemu.sh` compare le JIT au coeur precis sur des programmes aleatoires, maintenant aussi en mode allege (celui des jeux).
+
+## Reglages par jeu et sorties de bloc (26 decembre, suite)
+
+- `src/system/tweaks.c` : le numero du disque (SYSTEM.CNF) choisit de petites retouches, retrouvees par la forme du code et jamais par une adresse
+  seule. Tekken 3 : le raccourcissement facultatif de la chaine de dessin pendant l'attente du VBlank n'est plus appele (environ 30 000 instructions par image).
+- Ecritures dans les registres, MFC0, MTC0 et RFE faites dans les blocs traduits : un quart de retours au dispatcher en moins.
+- Adresses de la memoire rapide mieux devinees (`likely_scratch`).
+- Mesures reproductibles : `/cd/PLAY.TXT` (boutons au temps PS1) et options `t` (chronometre) et `r` (sans reglages par jeu) de `/cd/OPT.TXT`.
+
+| Scene (Flycast, 200 MHz) | avant | apres |
+|---|---|---|
+| Tekken 3, vrai combat (l'adversaire et le decor changent) | 52-60 % | 63-66 % (58-61 % sans le reglage propre au jeu) |
+| Crash Bandicoot 2, ecran titre | 65-67 % | 69-70 % |
+| Crash Bandicoot 2, niveau de demonstration | 67 % (debut) | 70 % (debut) |
+| Tomb Raider, en jeu | 99-100 % | 99-100 % |
+

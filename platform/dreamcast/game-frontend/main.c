@@ -1,10 +1,12 @@
 /* DreamPSX sur Dreamcast : menu, puis boucle d'emulation d'un jeu, puis retour au menu. */
 #include "dreampsx/fast_cpu.h"
 #include "dreampsx/jit.h"
+#include "dreampsx/tweaks.h"
 #include <kos.h>
 #include <dc/cdrom.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "hw_pvr.h"
 #include "menu.h"
@@ -27,6 +29,7 @@ static uint16_t vram[PSX_GPU_VRAM_WIDTH * PSX_GPU_VRAM_HEIGHT];
 static PsxMachine machine;
 static PsxGameImage image;
 static PsxDiscImage disc;
+static PsxTweaks tweaks;
 static PsxDreamcastAudioStream audio_stream;
 static PsxKosAudioBackend audio_backend;
 static char g_line_speed[40], g_prof2[64], g_prof3[64], g_prof4[80];
@@ -171,9 +174,26 @@ static bool open_game(const char *path)
 }
 
 /* Options d'experimentation : fichier /cd/OPT.TXT facultatif (lettres). n = sans son, x = coeur exact, g = lance le premier jeu sans passer par le menu,
- * t = temps PS1 et temps reel sur le port serie (comparer deux versions sur la meme scene). */
+ * r = sans les reglages propres au jeu, t = temps PS1 et temps reel sur le port serie (comparer deux versions sur la meme scene). */
 static char g_opt[16];
 static bool has_opt(char c) { for (const char *p = g_opt; *p; ++p) if (*p == c) return true; return false; }
+
+/* Mesures reproductibles : /cd/PLAY.TXT facultatif, « instant:boutons:duree » separes par des virgules (centiemes de seconde PS1, boutons en
+ * hexadecimal, 1 = appuye), comme la variable PLAY des outils de bureau. */
+static char g_play[400];
+static uint16_t script_buttons(void)
+{
+    const uint32_t now = (uint32_t)(machine.elapsed_system_cycles / 338688u);
+    uint32_t b = 0u;
+    for (const char *p = g_play; *p; ) {
+        char *e;
+        const uint32_t at = strtoul(p, &e, 10), mask = *e == ':' ? strtoul(e + 1, &e, 16) : 0u, len = *e == ':' ? strtoul(e + 1, &e, 10) : 0u;
+        if (now >= at && now < at + len) b |= mask;
+        if (*e != ',') break;
+        p = e + 1;
+    }
+    return (uint16_t)~b;
+}
 
 static bool g_speed_reset;          /* apres une pause : recommencer la mesure de vitesse */
 static bool present_frame(void)
@@ -231,6 +251,7 @@ static bool poll_pad(void)
             else if (now - since >= MENU_HOLD_US) { menu = true; since = 0u; b = 0xffffu; }
         } else since = 0u;
     }
+    b &= script_buttons();
     psx_sio0_set_buttons(&machine.sio, b);
     return menu;
 }
@@ -252,6 +273,8 @@ static const char *start_machine(void)
     psx_cdrom_set_command_latency(&machine.cdrom, 50000u);
     psx_sio0_set_ack_delay(&machine.sio, 300u);
     if (!psx_cdrom_mount_disc(&machine.cdrom, &disc)) return "Le disque n'a pas pu être inséré";
+    psx_tweaks_init(&tweaks, &disc);
+    if (has_opt('r')) tweaks.id[0] = 0;
     psx_irq_set_line(&machine.irq, 2u, psx_cdrom_irq_output(&machine.cdrom));
     psx_machine_refresh_interrupts(&machine);
     if (!psx_dreamcast_audio_stream_init(&audio_stream, &machine.audio_output)) return "Le son n'a pas pu être préparé";
@@ -296,6 +319,7 @@ static PauseChoice run_game(const char *title, const char **error)
             *error = "Le jeu a fait quelque chose que DreamPSX ne sait pas encore émuler.";
             return PAUSE_QUIT;
         }
+        psx_tweaks_run(&tweaks, &machine);
         uint64_t tb = timer_us_gettime64();
         /* Son : seulement si l'emulation tient la cadence en moyenne (un seul pas rapide ne suffit pas), sinon il hacherait et ferait lire la
          * musique du disque pour rien. speed_pct = vitesse moyenne en %, mise a jour toutes les 20 mesures. */
@@ -372,6 +396,7 @@ int main(int argc, char **argv)
     storage_init();
     settings_load();
     (void)storage_read_small("/cd/OPT.TXT", g_opt, sizeof g_opt);
+    (void)storage_read_small("/cd/PLAY.TXT", g_play, sizeof g_play);
     if (has_opt('g')) { storage_scan(); if (g_game_count) next = &g_games[0]; }
     bool have_bios = storage_load_bios(bios);
     for (;;) {

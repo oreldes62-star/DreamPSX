@@ -5,6 +5,7 @@
 #include "dreampsx/gpu_hw.h"
 #include "dreampsx/jit.h"
 #include "dreampsx/machine.h"
+#include "dreampsx/tweaks.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,6 +53,8 @@ int main(int c, char **v)
     static PsxGpuHw hw; if (getenv("HW")) { psx_gpu_hw_init(&hw); m.gpu.hw = &hw; }
     const unsigned a = (unsigned)(atof(v[4]) * 100), b = a + (unsigned)(atof(v[5]) * 100);
     const unsigned st = c > 6 ? (unsigned)(atof(v[6]) * 100) : 0xffffffffu;
+    static PsxTweaks tweaks; if (!getenv("NOTWEAK")) psx_tweaks_init(&tweaks, &disc);
+    fprintf(stderr, "disque %s\n", tweaks.id);
     PsxJitStats s0 = {0}, s1; double t0 = 0;
     for (unsigned i = 0; i < b; i++) {
         if (i == a) { psx_jit_get_stats(&s0);
@@ -64,6 +67,7 @@ int main(int c, char **v)
             t0 = now(); }
         psx_sio0_set_buttons(&m.sio, i >= st && i < st + 20u ? (getenv("X") ? 0xbfffu : 0xfff7u) : play(i / 100.0));
         if (getenv("PROG") && i % 100 == 0) { PsxJitStats q; psx_jit_get_stats(&q); fprintf(stderr, "%u s pc=%08x cpu %.1f traduits=%lu vidages=%lu/%lu blocs=%lu lents=%lu abandons=%lu\n", i / 100, m.cpu.pc, now(), (unsigned long)q.blocks_compiled, (unsigned long)q.flushes, (unsigned long)q.invalidations, (unsigned long)q.block_runs, (unsigned long)q.fallback_steps, (unsigned long)q.bails); }
+        { const uint32_t was = tweaks.active; psx_tweaks_run(&tweaks, &m); if (tweaks.active != was) fprintf(stderr, "%u s : retouche %x a %08x\n", i / 100u, tweaks.active, tweaks.at[0]); }
         if (!psx_jit_run(&m, 338688u)) { printf("ARRET pc=%08x i=%u\n", m.cpu.pc, i); break; }
     }
     const double t = now() - t0; psx_jit_get_stats(&s1);

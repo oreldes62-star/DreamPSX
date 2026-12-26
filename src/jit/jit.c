@@ -116,6 +116,7 @@ static struct {
     Node *page[PSX_RAM_SIZE >> 8];
     unsigned ndead;
     bool flush_all;
+    uint32_t base, flushed;        /* temps en attente au debut du bloc ; part deja donnee a la machine pendant le bloc */
     bool mirror;                   /* le jeu utilise les copies de la RAM : voir guard_mask */
     char pad1[4096];
     JrSlot jr[JR_SLOTS];           /* cibles recentes des sauts par registre */
@@ -256,6 +257,7 @@ static struct {
     uint32_t pmask[NSLOT];      /* ecritures prevues */
     uint32_t known, value[32];  /* registres dont la valeur est connue a la traduction */
     uint32_t written;   /* registres PS1 modifies depuis le debut du bloc */
+    uint32_t scratchy;  /* registres qui visent sans doute la memoire rapide (voir hint_after) */
     uint32_t noptr;     /* registres de base qui ne visent pas la RAM */
     bool commit;        /* le chargement en cours peut etre ecrit tout de suite */
     bool fused;         /* l'instruction suivante est deja faite */
@@ -341,6 +343,7 @@ static unsigned writes_of(uint32_t ins)
     if (op == 3u) return 31u;
     if ((op >= 8u && op <= 15u) || (op >= 0x20u && op <= 0x26u)) return rt;
     if (op == 0x12u && !(ins & 0x02000000u) && ((ins >> 21) & 31u) < 4u) return rt;
+    if (op == 0x10u && ((ins >> 21) & 31u) == 0u) return rt;
     return 0u;
 }
 
@@ -499,7 +502,7 @@ static unsigned em_guard(bool ok_if_t, uint32_t pc, uint32_t ndone, uint32_t cyc
 /* ------------------------------------------------------------------------------------------------ */
 /* Classification                                                                                      */
 
-typedef enum { K_UNSUP, K_ALU, K_ALU_TRAP, K_LOAD, K_STORE, K_BRANCH, K_GTE, K_UNALIGNED } Kind;
+typedef enum { K_UNSUP, K_ALU, K_ALU_TRAP, K_LOAD, K_STORE, K_BRANCH, K_GTE, K_UNALIGNED, K_COP0 } Kind;
 
 static uint32_t special_zero_mask(uint32_t fn)
 {
@@ -545,6 +548,11 @@ static Kind kind_of(uint32_t ins)
         if (ins & 0x02000000u) return psx_gte_command_cycles(ins) ? K_GTE : K_UNSUP;
         if (ins & 0x7ffu) return K_UNSUP;
         { const uint32_t sub = (ins >> 21) & 31u; return (sub == 0u || sub == 2u || sub == 4u || sub == 6u) ? K_GTE : K_UNSUP; }
+    case 0x10:                                                    /* COP0 : etat, cause, retour d'interruption */
+        if (!J.m->lite) return K_UNSUP;
+        if (ins == 0x42000010u) return K_COP0;                    /* RFE */
+        if (ins & 0x7ffu) return K_UNSUP;
+        { const uint32_t sub = (ins >> 21) & 31u, rd = (ins >> 11) & 31u; return (sub == 0u && rd >= 12u && rd <= 14u) || (sub == 4u && rd == 12u) ? K_COP0 : K_UNSUP; }
     case 0x32: case 0x3a: return (J.m->lite && (J.m->cop0_status & 0x40000000u)) ? K_GTE : K_UNSUP;
     default: return K_UNSUP;
     }
@@ -641,6 +649,11 @@ static void h_divu(uint32_t a, uint32_t b)
     PsxCpu *c = &J.m->cpu;
     if (b == 0u) { c->lo = 0xffffffffu; c->hi = a; } else { c->lo = a / b; c->hi = a % b; }
 }
+static uint32_t h_cause(void) { psx_machine_refresh_interrupts(J.m); return J.m->cop0_cause; }
+static bool idle_wanted, flush_wanted;
+/* l'etat a change : verifier les interruptions des la fin du bloc */
+static void h_status(uint32_t v) { J.m->cop0_status = v; flush_wanted = true; J.ctx.lim = 0u; }
+static void h_rfe(void) { h_status((J.m->cop0_status & ~15u) | ((J.m->cop0_status >> 2) & 15u)); }
 static uint32_t h_gte_rd(uint32_t i) { uint32_t v = 0u; (void)psx_gte_read_data(&J.m->gte, (uint8_t)i, &v); return v; }
 static void h_gte_wd(uint32_t i, uint32_t v) { (void)psx_gte_write_data(&J.m->gte, (uint8_t)i, v); }
 static void h_gte_wc(uint32_t i, uint32_t v) { (void)psx_gte_write_control(&J.m->gte, (uint8_t)i, v); }
@@ -690,7 +703,7 @@ static void em_gte_write(unsigned i, unsigned v)          /* v : registre SH4 (n
 typedef struct { uint32_t pc, val; uint32_t gpr[32]; uint8_t other; bool valid, copied; } IdleState;
 static IdleState idle_io;
 static bool idle_same(IdleState *s, const PsxCpu *c, uint32_t pc, uint32_t val);
-static bool idle_wanted, flush_wanted;
+static bool jit_is_clean(const PsxMachine *m);
 
 static inline bool slow_register(uint32_t ph)
 {
@@ -747,6 +760,19 @@ uint32_t __attribute__((used)) dreampsx_h_store(uint32_t ea, uint32_t ins, uint3
         if (ph < 0x1f801078u) { flush_wanted = true; J.ctx.lim = 0u; }          /* une interruption est peut-etre devenue possible */
         return 1u;
     }
+    if (ph - 0x1f801000u < 0x2000u) {
+        /* autre registre : mettre d'abord la machine a l'heure (le cumul des blocs est dans ctx->acc), puis ecrire comme le dispatcher */
+        const uint32_t now = J.base + (J.ctx.acc >> ACC_SHIFT);
+        bool ok;
+        if (m->defer_advance || !jit_is_clean(m)) return 0u;
+        if (now > J.flushed) { const uint32_t d = now - J.flushed; J.flushed = now; if (!psx_machine_advance_system_cycles(m, d)) return 0u; if (!jit_is_clean(m)) { J.ctx.lim = 0u; return 0u; } }
+        ok = mask == 0u ? psx_bus_write8(&m->bus, ea, (uint8_t)v) : mask == 1u ? psx_bus_write16(&m->bus, ea, (uint16_t)v) : psx_bus_cpu_write32(&m->bus, ea, v);
+        if (!ok) return 0u;
+        J.st.mmio_fast++;
+        idle_io.valid = false;
+        if (!jit_is_clean(m)) J.ctx.lim = 0u;
+        return 1u;
+    }
     if (ph < PSX_RAM_MIRROR_END && ea < 0xc0000000u) { p = m->memory.ram + (ph & (PSX_RAM_SIZE - 1u)); dreampsx_h_code_hit(ph & (PSX_RAM_SIZE - 1u)); }
     else if (ph - PSX_SCRATCH_BASE < PSX_SCRATCH_SIZE && ea < 0xa0000000u) p = (uint8_t *)m->memory.scratchpad + (ph - PSX_SCRATCH_BASE);
     else return 0u;
@@ -791,7 +817,7 @@ __asm__("\t.text\n"
     ACCESS_LOAD(dreampsx_lb, "mov.b", "nop", "", "0x5f800000") ACCESS_LOAD(dreampsx_lbu, "mov.b", "extu.b r1,r1", "", "0x5f800000")
     "\t.align 2\n99:\n" SAVE47 "\tsts pr,r6\n\tmov r0,r4\n\tmov.l 97f,r1\n\tjsr @r1\n\tmov r2,r5\n\tmov.l @(48,r11),r1\n" LOAD47 "\t.align 2\n97:\t.long " ASM_SYM(dreampsx_h_load) "\n"
     ACCESS_STORE(dreampsx_sw, "mov.l", ALIGN4) ACCESS_STORE(dreampsx_sh, "mov.w", ALIGN2) ACCESS_STORE(dreampsx_sb, "mov.b", "")
-    "\t.align 2\n98:\n" SAVE47 "\tmov r1,r6\n\tmov r0,r4\n\tmov.l 97f,r1\n\tjsr @r1\n\tmov r2,r5\n" LOAD47 "\t.align 2\n97:\t.long " ASM_SYM(dreampsx_h_store) "\n"
+    "\t.align 2\n98:\n" SAVE47 "\tmov.l r14,@(36,r11)\n\tmov r1,r6\n\tmov r0,r4\n\tmov.l 97f,r1\n\tjsr @r1\n\tmov r2,r5\n" LOAD47 "\t.align 2\n97:\t.long " ASM_SYM(dreampsx_h_store) "\n"
     "\t.align 2\n" ASM_SYM(dreampsx_code_hit) ":\n" SAVE47 "\tmov r0,r6\n\tmov.l 97f,r0\n\tmov r2,r5\n\tjsr @r0\n\tmov r1,r4\n" LOAD47 "\t.align 2\n97:\t.long " ASM_SYM(dreampsx_h_code_range) "\n");
 extern char dreampsx_code_hit[];
 
@@ -1064,6 +1090,28 @@ static unsigned em_code_check(void)
     return em_stub(true, S_HIT);
 }
 
+/* Quels registres visent la memoire rapide ? Le bloc est traduit juste avant sa premiere execution : les registres d'entree le disent, et l'indice
+ * se transmet aux adresses calculees a partir d'eux (tableau + indice). Une erreur ne coute que du temps : le controle reste fait. */
+static bool near_scratch(uint32_t v) { return v - (PSX_SCRATCH_BASE - 0x1000u) < 0x2000u; }
+static void hint_init(void) { for (unsigned g = 1u; g < 32u; ++g) if (near_scratch(J.m->cpu.gpr[g])) E.scratchy |= 1u << g; }
+static void hint_after(uint32_t ins)
+{
+    const unsigned w = writes_of(ins);
+    const uint32_t op = ins >> 26, fn = ins & 63u, rs = (ins >> 21) & 31u, rt = (ins >> 16) & 31u;
+    bool h = false;
+    if (w == 0u) return;
+    if (is_known(w)) h = near_scratch(known_value(w));
+    else if (op == 8u || op == 9u) h = (E.scratchy >> rs) & 1u;
+    else if (op == 0u && (fn == 0x20u || fn == 0x21u || fn == 0x25u)) h = ((E.scratchy >> rs) | (E.scratchy >> rt)) & 1u;
+    if (h) E.scratchy |= 1u << w; else E.scratchy &= ~(1u << w);
+}
+/* adresse effective probable dans la memoire rapide ? */
+static bool likely_scratch(uint32_t rs, int32_t simm)
+{
+    if ((E.written >> rs) & 1u) return (E.scratchy >> rs) & 1u;
+    return J.m->cpu.gpr[rs] + (uint32_t)simm - PSX_SCRATCH_BASE < PSX_SCRATCH_SIZE;
+}
+
 /* Adresse SH4 prete a l'emploi pour l'acces en cours (registre de base rs) : numero de case, ou NSLOT s'il faut un acces isole.
  * Regarde les acces suivants par le meme registre : un seul controle pour tous. */
 static unsigned ptr_for(uint32_t ins, uint32_t pc, uint32_t ndone, uint32_t cyc, const Pend *pend)
@@ -1119,8 +1167,7 @@ static unsigned ptr_for(uint32_t ins, uint32_t pc, uint32_t ndone, uint32_t cyc,
     }
     bytes = align != 3u;
     {
-        const uint32_t now = J.m->cpu.gpr[rs] + (uint32_t)lo;
-        const bool scratch = !((E.written >> rs) & 1u) && (now & 0x1fffffffu) - PSX_SCRATCH_BASE < PSX_SCRATCH_SIZE;
+        const bool scratch = likely_scratch(rs, lo);
         const unsigned i = slot_alloc(true), p = HOST[i];
         unsigned st;
         ldg(0, rs); em_addi(0, lo);
@@ -1202,8 +1249,7 @@ static unsigned em_access(uint32_t ins, uint32_t pc, uint32_t ndone, uint32_t cy
     {
         /* Le bloc est traduit juste avant sa premiere execution : si le registre de base vise maintenant la memoire rapide, il la visera
          * presque toujours. On teste alors ce cas d'abord ; les autres passent par l'aide. */
-        const uint32_t now = J.m->cpu.gpr[rs] + (uint32_t)simm;
-        const bool scratch = J.m->lite && now - PSX_SCRATCH_BASE < PSX_SCRATCH_SIZE && !((E.written >> rs) & 1u);
+        const bool scratch = J.m->lite && likely_scratch(rs, simm);
         if (scratch) {
             em_lit32(3, PSX_SCRATCH_BASE); em(OP_XOR(3, 0));
             em_lit32(2, ~(PSX_SCRATCH_SIZE - 1u) | bits); em(OP_TST(2, 3));
@@ -1237,6 +1283,7 @@ static uint32_t reads_of(uint32_t ins)
     if (op == 4u || op == 5u) return s | t;
     if (op == 0x20u || op == 0x21u || op == 0x23u || op == 0x24u || op == 0x25u || op == 0x32u || op == 0x3au) return s;
     if (op == 0x22u || op == 0x26u || (op >= 0x28u && op <= 0x2bu) || op == 0x2eu) return s | t;
+    if (op == 0x10u) return ((ins >> 21) & 31u) == 4u ? t : 0u;                                  /* COP0 */
     if (op == 0x12u) return (ins & 0x02000000u) ? 0u : (((ins >> 21) & 31u) >= 4u ? t : 0u);       /* GTE */
     return 0xffffffffu;
 }
@@ -1275,7 +1322,7 @@ static void mark_code(uint32_t pc)
 
 static bool is_delayed(uint32_t ins, Kind k)          /* chargement avec delai : LB..LW, MFC2, CFC2 */
 {
-    return k == K_LOAD || (k == K_GTE && (ins >> 26) == 0x12u && !(ins & 0x02000000u) && ((ins >> 21) & 31u) < 4u);
+    return k == K_LOAD || (k == K_COP0 && ((ins >> 21) & 31u) == 0u) || (k == K_GTE && (ins >> 26) == 0x12u && !(ins & 0x02000000u) && ((ins >> 21) & 31u) < 4u);
 }
 static bool first_reads(const PsxMachine *m, uint32_t pc, unsigned g) { const uint8_t *p = fetch_ptr(m, pc); return !p || ((reads_of(rd32(p)) >> g) & 1u); }
 static bool seen(uint32_t pc) { for (unsigned i = 0u; i < E.ntr; ++i) if (E.tr[i].pc == pc) return true; return false; }
@@ -1314,6 +1361,7 @@ static void build_trace(PsxMachine *m, uint32_t pc0, unsigned entry_ld, uint32_t
             } else pend = 0u;
             if (writes_of(ins) == 31u) ra_known = false;
             E.ntr++; pc += 4u;
+            if (k == K_COP0 && !is_delayed(ins, k)) break;                  /* etat change (memoire isolee, interruptions) : rendre la main */
             continue;
         }
         /* la branche + son delai doivent tenir dans le bloc ; le delai doit etre un calcul sans piege */
@@ -1323,7 +1371,7 @@ static void build_trace(PsxMachine *m, uint32_t pc0, unsigned entry_ld, uint32_t
         if (dk == K_UNSUP || dk == K_BRANCH || (dk == K_UNALIGNED && (dins >> 26) < 0x28u)) break;
         const bool dl = is_delayed(dins, dk);
         const unsigned dr = (dins >> 16) & 31u;
-        const bool room = m->lite && branches < JIT_FOLLOW && E.ntr + 4u < max;
+        const bool room = dk != K_COP0 && m->lite && branches < JIT_FOLLOW && E.ntr + 4u < max;
         bool always = false, reg = false;
         t->taken = pc + 4u + ((uint32_t)(int32_t)(int16_t)ins << 2); t->next = pc + 8u;
         if (op == 2u || op == 3u) { t->taken = ((pc + 4u) & 0xf0000000u) | ((ins & 0x03ffffffu) << 2); always = true; }
@@ -1376,6 +1424,10 @@ static void em_plain(uint32_t ins, uint32_t pc, Kind k, uint32_t n, uint32_t *cy
         const bool commit = E.commit && rt && !(pend->valid && pend->reg == rt);    /* l'instruction suivante ne lit pas ce registre */
         unsigned h = 1u;
         if (k == K_LOAD) { h = em_access(ins, pc, n, *cyc, pend, commit ? 0u : 1u); *cyc += PSX_LOAD_CYCLES; }
+        else if (k == K_COP0) {
+            if (rd == 13u) { rc_clear(); em_call((const void *)h_cause); if (commit) h = dst_new(rt); em(OP_MOV(h, 0)); }
+            else { if (commit) h = dst_new(rt); em_lit32(2, (uint32_t)(uintptr_t)(rd == 12u ? &J.m->cop0_status : &J.m->cop0_epc)); em(OP_LDL_AT(h, 2)); }
+        }
         else if (commit) h = em_gte_read(sub == 0u ? rd : 32u + rd, rt); else (void)em_gte_read(sub == 0u ? rd : 32u + rd, 0u);
         *cyc += 1u;
         if (commit) { put(rt, h); pend_apply(pend); return; }
@@ -1410,7 +1462,8 @@ static void em_plain(uint32_t ins, uint32_t pc, Kind k, uint32_t n, uint32_t *cy
         else if (op == 0x12u) em_gte_write(sub == 4u ? rd : 32u + rd, src(rt));                     /* MTC2 CTC2 */
         else if (op == 0x32u) { (void)em_access(ins, pc, n, *cyc, pend, 1u); em_gte_write(rt, 1u); *cyc += 1u; } /* LWC2 */
         else { (void)em_gte_read(rt, 0u); (void)em_access(ins, pc, n, *cyc, pend, 1u); }             /* SWC2 */
-    } else if (k == K_STORE) (void)em_access(ins, pc, n, *cyc, pend, src(rt));
+    } else if (k == K_COP0) { rc_clear(); if (ins == 0x42000010u) em_call((const void *)h_rfe); else { ldg(4, rt); em_call((const void *)h_status); } }
+    else if (k == K_STORE) (void)em_access(ins, pc, n, *cyc, pend, src(rt));
     else em_alu(ins, pc, n, *cyc, pend);
     if (pend->valid) { if (pend->reg != dst) pend_apply(pend); pend->valid = false; }
     *cyc += 1u + extra_cycles(ins);
@@ -1655,6 +1708,7 @@ static bool compile_len(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_
     E.pc0 = pc0; E.nshare = nshare;
     build_trace(m, pc0, entry_ld, max_insns);
     if (E.ntr == 0u) return false;
+    hint_init();
 
     uint32_t n = 0u, cyc = 0u, pc_end = pc0;
     /* entree avec un chargement en attente (registre entry_ld, valeur dans ctx->slot[0]) : il devient visible apres la 1re instruction */
@@ -1680,6 +1734,7 @@ static bool compile_len(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_
         if (t->kind != K_BRANCH) {
             E.commit = t->commit;
             em_plain(ins, t->pc, (Kind)t->kind, n, &cyc, &pend, &next_slot);
+            hint_after(ins);
             n += 1u; pc_end = t->pc + 4u;
             continue;
         }
@@ -1717,6 +1772,7 @@ static bool compile_len(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_
         /* delai : l'abandon dans le delai laisse le coeur precis en "delai de branchement" (voir psx_jit_run_ex) */
         E.in_delay = true; E.cur = i + 1u; E.commit = d->commit;
         em_plain(d->ins, d->pc, (Kind)d->kind, n, &cyc, &pend, &next_slot);
+        hint_after(d->ins);
         E.in_delay = false;
         n += 1u; i += 1u; pc_end = t->follow == F_JUMP ? t->taken : t->pc + 8u;
         E.locked = 0u;
@@ -2463,7 +2519,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
             uint32_t fpc = c->pc;
             uint32_t fpend = pending, fsince = since_flush, fins = insns, runs = 0u;
             const uint64_t room64 = target > m->elapsed_system_cycles ? target - m->elapsed_system_cycles : 0u;
-            const uint32_t room = room64 > 0x7fffffffu ? 0x7fffffffu : (uint32_t)room64;
+            uint32_t room = room64 > 0x7fffffffu ? 0x7fffffffu : (uint32_t)room64;
             Entry *e;
             bool jumped = true;
             for (;;) {
@@ -2477,6 +2533,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
                 uint32_t lim = batch - fsince, lim2 = room - fpend;
                 if (lim2 < lim) lim = lim2;
                 J.ctx.lim = lim << ACC_SHIFT;
+                J.base = fpend; J.flushed = 0u;
 #ifdef JIT_HOT
                 { extern unsigned long hot_pc[1u << 22]; hot_pc[((fpc >> 2) & 0xfffffu) | ((fpc >> 31) << 20)]++; }
 #endif
@@ -2494,7 +2551,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
                 J.ctx.acc = 0u; J.ctx.link = 0u;
                 const uint32_t cyc_ = acc >> ACC_SHIFT, nin_ = acc & ((1u << ACC_SHIFT) - 1u);
                 fpc = J.ctx.next_pc;
-                fpend += cyc_; fsince += cyc_; fins += nin_;
+                fpend += cyc_ - J.flushed; room = room > J.flushed ? room - J.flushed : 0u; fsince += cyc_; fins += nin_;
                 if (m->gte.busy_cycles) psx_gte_advance_cycles(&m->gte, cyc_);
                 jumped = lk == 0u;
                 if (lk) {
@@ -2664,6 +2721,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
             if (r64 < lim) lim = (uint32_t)r64;
             if (lim == 0u || bounded) lim = 1u;
             J.ctx.lim = lim << ACC_SHIFT;
+            J.base = pending; J.flushed = 0u;
         }
         rc = ent->fn(c->gpr, RAM_ARG(m), &J.ctx);
         const uint32_t tl3_ = JNOW();
@@ -2674,7 +2732,7 @@ run_done:
             const uint32_t acc = J.ctx.acc;
             const uint32_t cyc_acc = acc >> ACC_SHIFT, nin_acc = acc & ((1u << ACC_SHIFT) - 1u), ldi = J.ctx.ldinfo;
             J.ctx.acc = 0u; J.ctx.link = 0u; J.ctx.ldinfo = 0u;
-            pending += cyc_acc; since_flush += cyc_acc; insns += nin_acc;
+            pending += cyc_acc - J.flushed; since_flush += cyc_acc; insns += nin_acc;
             J.st.insns_in_blocks += nin_acc;
             if (m->gte.busy_cycles && cyc_acc) psx_gte_advance_cycles(&m->gte, cyc_acc);
             if (rc == 0u) {
