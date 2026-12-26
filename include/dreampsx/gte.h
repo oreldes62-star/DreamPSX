@@ -13,6 +13,8 @@ typedef struct PsxGte {
     uint32_t pending_control[PSX_GTE_REGISTER_COUNT];
     uint8_t busy_cycles;
     bool pending;
+    uint8_t fp_state; /* SH4 : 0 = matrice et projection a recharger dans le FPU, 1 = pretes, 2 = valeurs trop grandes pour lui */
+    float fp[5];      /* H, OFX, OFY, DQA, DQB convertis */
     bool immediate;   /* mode allege : les commandes donnent leur resultat tout de suite */
 } PsxGte;
 

@@ -155,6 +155,7 @@ bool psx_gte_write_control(PsxGte *gte, uint8_t index, uint32_t value)
         value = sign_extend_16(value);
     if (index == 31u) value &= 0x7ffff000u;
     gte->control[index] = value;
+    if (index < 8u || (index >= 24u && index < 29u)) gte->fp_state = 0u;
     if (index == 31u && (value & 0x7f87e000u) != 0u)
         gte->control[index] |= 0x80000000u;
     return true;
@@ -531,10 +532,106 @@ static void gte_execute_rtps(PsxGte *gte, uint32_t instruction,
     gte->control[31] = *accumulated_flags;
 }
 
+/* ------------------------------------------------------------------------------------------------------------------
+ * RTPS par le FPU du SH4 : une seule instruction (FTRV) multiplie le sommet par la matrice, puis une vraie division. Le cas courant seulement :
+ * tout ce qui sature ou deborde repasse par la version entiere. L'ecart avec la PS1 est au plus d'une unite dans de rares arrondis. */
+#if defined(__SH4_SINGLE__) || defined(__SH4_SINGLE_ONLY__)
+#define GTE_FPU 1
+#define FP_BIAS 32768.0f
+#define FP_EPS  (1.0f / 128.0f)
+
+static float gte_fp_matrix[16] __attribute__((aligned(32)));
+static __attribute__((noinline)) void gte_fp_load(PsxGte *gte)
+{
+    float *const m = gte_fp_matrix;
+    const uint32_t *const c = gte->control;
+    const float k = 1.0f / 4096.0f;
+    gte->fp_state = 2u;
+    for (unsigned i = 5u; i < 8u; ++i) if (c[i] + (1u << 21) >= (1u << 22)) return;       /* il ne resterait pas assez de bits pour les fractions */
+    if (c[24] + (1u << 28) >= (1u << 29) || c[25] + (1u << 28) >= (1u << 29)) return;
+    m[0] = (float)(int16_t)c[0] * k;  m[4] = (float)((int32_t)c[0] >> 16) * k; m[8] = (float)(int16_t)c[1] * k;  m[12] = (float)(int32_t)c[5] + FP_BIAS + FP_EPS;
+    m[1] = (float)((int32_t)c[1] >> 16) * k; m[5] = (float)(int16_t)c[2] * k;  m[9] = (float)((int32_t)c[2] >> 16) * k; m[13] = (float)(int32_t)c[6] + FP_BIAS + FP_EPS;
+    m[2] = (float)(int16_t)c[3] * k;  m[6] = (float)((int32_t)c[3] >> 16) * k; m[10] = (float)(int16_t)c[4] * k; m[14] = (float)(int32_t)c[7] + FP_EPS;
+    m[3] = m[7] = m[11] = 0.0f; m[15] = 1.0f;
+    {
+        const float *p = m;
+        __asm__ __volatile__("frchg\n\t"
+            "fmov.s @%0+,fr0\n\tfmov.s @%0+,fr1\n\tfmov.s @%0+,fr2\n\tfmov.s @%0+,fr3\n\t"
+            "fmov.s @%0+,fr4\n\tfmov.s @%0+,fr5\n\tfmov.s @%0+,fr6\n\tfmov.s @%0+,fr7\n\t"
+            "fmov.s @%0+,fr8\n\tfmov.s @%0+,fr9\n\tfmov.s @%0+,fr10\n\tfmov.s @%0+,fr11\n\t"
+            "fmov.s @%0+,fr12\n\tfmov.s @%0+,fr13\n\tfmov.s @%0+,fr14\n\tfmov.s @%0+,fr15\n\tfrchg" : "+r"(p) : : "memory");
+    }
+    gte->fp[0] = (float)(uint16_t)c[26];
+    gte->fp[1] = (float)(int32_t)c[24] * (1.0f / 65536.0f) + 1024.0f + 1.0f / 2048.0f;
+    gte->fp[2] = (float)(int32_t)c[25] * (1.0f / 65536.0f) + 1024.0f + 1.0f / 2048.0f;
+    gte->fp[3] = (float)(int16_t)c[27] * 65536.0f;
+    gte->fp[4] = (float)(int32_t)c[28];
+    gte->fp_state = 1u;
+}
+
+/* Faux : rien n'a ete modifie, a refaire en entiers. */
+static inline __attribute__((always_inline)) bool gte_rtps_fpu(PsxGte *gte, unsigned vertex, uint32_t *accumulated_flags)
+{
+    uint32_t *const d = gte->data;
+    const uint32_t vxy = d[vertex * 2u];
+    register float x __asm__("fr4") = (float)(int16_t)vxy;
+    register float y __asm__("fr5") = (float)((int32_t)vxy >> 16);
+    register float z __asm__("fr6") = (float)(int16_t)d[vertex * 2u + 1u];
+    register float w __asm__("fr7") = 1.0f;
+#ifdef GTE_FPU_CHECK      /* qemu-sh4 n'execute pas FTRV correctement : meme calcul en C */
+    {
+        const float *const m = gte_fp_matrix;
+        const float a = m[0] * x + m[4] * y + m[8] * z + m[12], b = m[1] * x + m[5] * y + m[9] * z + m[13], c = m[2] * x + m[6] * y + m[10] * z + m[14];
+        x = a; y = b; z = c; w = 1.0f;
+    }
+#else
+    __asm__("ftrv xmtrx,fv4" : "+f"(x), "+f"(y), "+f"(z), "+f"(w));
+#endif
+    {
+        const float h = gte->fp[0];
+        const int32_t i0 = (int32_t)x, i1 = (int32_t)y, i2 = (int32_t)z;
+        /* 0 <= IR+32768 < 65536, 0 <= SZ < 32768, H < 2*SZ */
+        if (__builtin_expect((((uint32_t)i0 | (uint32_t)i1 | ((uint32_t)i2 << 1)) & 0xffff0000u) != 0u || h >= z + z - 1.0f, 0)) return false;
+        {
+            const float q = h / (float)i2;
+            const float fx = (float)(i0 - 32768) * q + gte->fp[1], fy = (float)(i1 - 32768) * q + gte->fp[2];
+            const int32_t sx = (int32_t)fx, sy = (int32_t)fy;
+            uint32_t flags = *accumulated_flags;
+            if (__builtin_expect(fx < 0.0f || fy < 0.0f || (((uint32_t)sx | (uint32_t)sy) & ~2047u) != 0u, 0)) return false;
+            {
+                const float cue = q * gte->fp[3] + gte->fp[4];
+                const int32_t mac0 = (int32_t)cue, ir0 = mac0 >> 12;
+                d[24] = (uint32_t)mac0;
+                if (__builtin_expect((uint32_t)ir0 > 0x1000u, 0)) { flags |= 1u << 12; d[8] = ir0 < 0 ? 0u : 0x1000u; } else d[8] = (uint32_t)ir0;
+            }
+            d[25] = d[9] = (uint32_t)(i0 - 32768); d[26] = d[10] = (uint32_t)(i1 - 32768); d[27] = d[11] = (uint32_t)i2;
+            { const uint32_t a = d[17], b = d[18], e = d[19]; d[16] = a; d[17] = b; d[18] = e; d[19] = (uint32_t)i2; }
+            { const uint32_t a = d[13], b = d[14]; d[12] = a; d[13] = b; d[14] = (uint32_t)(uint16_t)(sx - 1024) | (uint32_t)(sy - 1024) << 16; }
+            *accumulated_flags = flags;
+            gte->control[31] = flags;
+        }
+    }
+#ifdef GTE_FPU_CHECK
+    { extern unsigned long gte_fpu_hits; ++gte_fpu_hits; }
+#endif
+    return true;
+}
+#endif
+
 static void gte_execute_rtpt(PsxGte *gte, uint32_t instruction)
 {
     uint32_t accumulated_flags = 0u;
     unsigned vertex;
+#ifdef GTE_FPU
+    if (gte->immediate && (instruction & ((1u << 19) | (1u << 10))) == (1u << 19)) {
+        if (gte->fp_state == 0u) gte_fp_load(gte);
+        if (gte->fp_state == 1u) {
+            for (vertex = 0u; vertex < 3u; ++vertex)
+                if (!gte_rtps_fpu(gte, vertex, &accumulated_flags)) gte_execute_rtps_fast(gte, instruction, vertex, &accumulated_flags);
+            return;
+        }
+    }
+#endif
     if (gte_rtps_can_be_fast(gte, instruction)) {
         for (vertex = 0u; vertex < 3u; ++vertex) gte_execute_rtps_fast(gte, instruction, vertex, &accumulated_flags);
         return;
@@ -1277,6 +1374,12 @@ static void gte_execute_nclip(PsxGte *gte, uint32_t instruction)
 static void gte_execute_rtps_one(PsxGte *gte, uint32_t instruction)
 {
     uint32_t accumulated_flags = 0u;
+#ifdef GTE_FPU
+    if (gte->immediate && (instruction & ((1u << 19) | (1u << 10))) == (1u << 19)) {
+        if (gte->fp_state == 0u) gte_fp_load(gte);
+        if (gte->fp_state == 1u && gte_rtps_fpu(gte, 0u, &accumulated_flags)) return;
+    }
+#endif
     if (gte_rtps_can_be_fast(gte, instruction)) gte_execute_rtps_fast(gte, instruction, 0u, &accumulated_flags);
     else gte_execute_rtps(gte, instruction, 0u, &accumulated_flags);
 }
@@ -1380,6 +1483,8 @@ bool psx_gte_issue(PsxGte *gte, uint32_t instruction)
     if (gte->busy_cycles == 0u) {
         memcpy(gte->data, gte->pending_data, sizeof(gte->data));
         memcpy(gte->control, gte->pending_control, sizeof(gte->control));
+    gte->fp_state = 0u;
+        gte->fp_state = 0u;
         gte->pending = false;
     }
     return true;
