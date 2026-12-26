@@ -106,6 +106,7 @@ Mesures dans Flycast (SH-4 a 200 MHz, profil par echantillonnage) :
 |---|---|---|
 | Tekken 3, vrai combat | 42-46 % selon le decor | 50-55 % |
 | Crash Bandicoot 2, titre | 45-46 % | 56 % |
+| Crash Bandicoot 2, niveau de demonstration | 49-58 % | 59-73 % |
 
 - Jeux a 60 images par seconde en retard : une image sur deux n'est pas preparee (elle n'aurait pas eu le temps d'etre montree).
 - Horloge paresseuse : `machine_quiet` calcule le prochain evenement ; d'ici la, avancer le temps est une addition. Memoire PS1 identique au bit
