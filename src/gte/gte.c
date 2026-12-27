@@ -661,7 +661,7 @@ static inline __attribute__((always_inline)) bool gte_rtps_fpu(PsxGte *gte, unsi
 #endif
     return true;
 }
-/* RTPT, cas courant : trois sommets devant la camera et a l'ecran. Rien n'est ecrit avant d'en etre sur (faux : refaire un sommet a la fois). Meme
+/* RTPT : les trois sommets d'un coup. Rien n'est ecrit en cas de debordement rare (faux : refaire un sommet a la fois). Meme
  * calcul que gte_rtps_fpu, mais les files SXY et SZ sont remplies d'un coup, et seul le dernier sommet donne MAC, IR et l'attenuation. */
 static bool gte_rtpt_fpu(PsxGte *gte)
 {
@@ -698,12 +698,16 @@ static bool gte_rtpt_fpu(PsxGte *gte)
 #endif
         if (__builtin_expect((((uint32_t)i0 | (uint32_t)i1 | ((uint32_t)i2 + 32768u)) & 0xffff0000u) != 0u, 0)) return false;
         z = (float)i2;
-        if (__builtin_expect(h >= z + z, 0)) return false;
-        q = h / z;
+        if (__builtin_expect(h >= z + z, 0)) { q = 131071.0f / 65536.0f; flags |= i2 < 0 ? 0x80060000u : 0x80020000u; }       /* trop pres ou derriere */
+        else q = h / z;
         x = (float)(i0 - 32768) * q + ox; y = (float)(i1 - 32768) * q + oy;
         sx = (int32_t)x; sy = (int32_t)y;
-        if (__builtin_expect(x < 0.0f || y < 0.0f || (((uint32_t)sx | (uint32_t)sy) & ~2047u) != 0u, 0)) return false;
-        sxy[k] = (uint32_t)(uint16_t)(sx - 1024) | (uint32_t)(sy - 1024) << 16; sz[k] = (uint32_t)i2;
+        if (__builtin_expect(x < 0.0f || y < 0.0f || (((uint32_t)sx | (uint32_t)sy) & ~2047u) != 0u, 0)) {                    /* hors de l'ecran */
+            if (!(x > -31000.0f && x < 32000.0f && y > -31000.0f && y < 32000.0f)) return false;
+            if (x < 0.0f) { sx = 0; flags |= 0x80004000u; } else if (sx > 2047) { sx = 2047; flags |= 0x80004000u; }
+            if (y < 0.0f) { sy = 0; flags |= 0x80002000u; } else if (sy > 2047) { sy = 2047; flags |= 0x80002000u; }
+        }
+        sxy[k] = (uint32_t)(uint16_t)(sx - 1024) | (uint32_t)(sy - 1024) << 16; sz[k] = i2 < 0 ? 0u : (uint32_t)i2;
     }
     d[12] = sxy[0]; d[13] = sxy[1]; d[14] = sxy[2];
     d[16] = d[19]; d[17] = sz[0]; d[18] = sz[1]; d[19] = sz[2];
@@ -711,7 +715,7 @@ static bool gte_rtpt_fpu(PsxGte *gte)
     {
         const int32_t mac0 = (int32_t)(q * gte->fp[3] + gte->fp[4]), ir0 = mac0 >> 12;
         d[24] = (uint32_t)mac0;
-        if (__builtin_expect((uint32_t)ir0 > 0x1000u, 0)) { flags = 1u << 12; d[8] = ir0 < 0 ? 0u : 0x1000u; } else d[8] = (uint32_t)ir0;
+        if (__builtin_expect((uint32_t)ir0 > 0x1000u, 0)) { flags |= 1u << 12; d[8] = ir0 < 0 ? 0u : 0x1000u; } else d[8] = (uint32_t)ir0;
     }
     gte->control[31] = flags;
 #ifdef GTE_FPU_CHECK

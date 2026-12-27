@@ -20,6 +20,9 @@ unsigned long mmio_hist[2048][2];
 #ifdef JIT_DEBUG_COST
 extern struct { uint32_t runs, pc; uint16_t n, host; uint32_t ins[24]; } J_cost[];      /* tools/jit_cost.py */
 #endif
+#ifndef CODE_BYTES
+#define CODE_BYTES (17u << 18)       /* tampon de code, comme sur Dreamcast ; plus petit, il tourne plus vite sur lui-meme */
+#endif
 static double now(void) { struct timespec t; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t); return (double)t.tv_sec + t.tv_nsec * 1e-9; }
 /* PLAY="t:masque:duree,..." : boutons PS1 (hexa, 1 = appuye) a la seconde t, comme hw_dump */
 static uint16_t play(double t)
@@ -47,8 +50,8 @@ int main(int c, char **v)
     psx_cdrom_set_command_latency(&m.cdrom, 50000u); psx_sio0_set_ack_delay(&m.sio, 300u);
     if (!psx_disc_mount_cue_reader(&disc, cue, n, sz, rd, NULL) || !psx_cdrom_mount_disc(&m.cdrom, &disc)) return 5;
     psx_irq_set_line(&m.irq, 2u, psx_cdrom_irq_output(&m.cdrom)); psx_machine_refresh_interrupts(&m);
-    code = mmap(NULL, 17u << 18, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (!psx_jit_init(&m, code, 17u << 18)) return 6;
+    code = mmap(NULL, CODE_BYTES, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (!psx_jit_init(&m, code, CODE_BYTES)) return 6;
     m.lite = !getenv("EXACT"); m.audio_muted = getenv("MUTE") != NULL;
     static PsxGpuHw hw; if (getenv("HW")) { psx_gpu_hw_init(&hw); m.gpu.hw = &hw; }
     const unsigned a = (unsigned)(atof(v[4]) * 100), b = a + (unsigned)(atof(v[5]) * 100);
@@ -66,7 +69,7 @@ int main(int c, char **v)
 #endif
             t0 = now(); }
         psx_sio0_set_buttons(&m.sio, i >= st && i < st + 20u ? (getenv("X") ? 0xbfffu : 0xfff7u) : play(i / 100.0));
-        if (getenv("PROG") && i % 100 == 0) { PsxJitStats q; psx_jit_get_stats(&q); fprintf(stderr, "%u s pc=%08x cpu %.1f traduits=%lu vidages=%lu/%lu blocs=%lu lents=%lu abandons=%lu\n", i / 100, m.cpu.pc, now(), (unsigned long)q.blocks_compiled, (unsigned long)q.flushes, (unsigned long)q.invalidations, (unsigned long)q.block_runs, (unsigned long)q.fallback_steps, (unsigned long)q.bails); }
+        if (getenv("PROG") && i % 100 == 0) { PsxJitStats q; psx_jit_get_stats(&q); fprintf(stderr, "%u s pc=%08x cpu %.1f traduits=%lu segments=%lu vidages=%lu/%lu blocs=%lu lents=%lu abandons=%lu\n", i / 100, m.cpu.pc, now(), (unsigned long)q.blocks_compiled, (unsigned long)q.evictions, (unsigned long)q.flushes, (unsigned long)q.invalidations, (unsigned long)q.block_runs, (unsigned long)q.fallback_steps, (unsigned long)q.bails); }
         { const uint32_t was = tweaks.active; psx_tweaks_run(&tweaks, &m); if (tweaks.active != was) fprintf(stderr, "%u s : retouche %x a %08x\n", i / 100u, tweaks.active, tweaks.at[0]); }
         if (!psx_jit_run(&m, 338688u)) { printf("ARRET pc=%08x i=%u\n", m.cpu.pc, i); break; }
     }

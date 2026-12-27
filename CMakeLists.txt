@@ -39,6 +39,7 @@ add_library(dreampsx_core STATIC
     src/system/timers.c
     src/system/tweaks.c
     src/system/native.c
+    src/system/native_crash2.c
 )
 
 # Lecture des CHD (libchdr, copie reduite)

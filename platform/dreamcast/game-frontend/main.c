@@ -349,9 +349,9 @@ static PauseChoice run_game(const char *title, const char **error)
         uint64_t tb = timer_us_gettime64();
         if (g_rc_log && tb - ta > 40000u) {                     /* t : un pas de 10 ms qui en prend plus de 40 */
             PsxJitStats is; psx_jit_get_stats(&is);
-            dbgio_printf("G %u pas %u ms, disque %u ms, blocs +%u, vidages +%u, code reecrit %u fois, tours +%u\n", (unsigned)(machine.elapsed_system_cycles / 33869u),
+            dbgio_printf("G %u pas %u ms, disque %u ms, blocs +%u, vidages +%u, segments +%u, code reecrit %u fois, tours +%u\n", (unsigned)(machine.elapsed_system_cycles / 33869u),
                          (unsigned)((tb - ta) / 1000u), (unsigned)((g_rc_us - rc_before) / 1000u), (unsigned)(is.blocks_compiled - before.blocks_compiled),
-                         (unsigned)(is.flushes - before.flushes), (unsigned)(is.invalidations - before.invalidations), (unsigned)(is.block_runs - before.block_runs));
+                         (unsigned)(is.flushes - before.flushes), (unsigned)(is.evictions - before.evictions), (unsigned)(is.invalidations - before.invalidations), (unsigned)(is.block_runs - before.block_runs));
         }
         /* Son : seulement si l'emulation tient la cadence en moyenne (un seul pas rapide ne suffit pas), sinon il hacherait et ferait lire la
          * musique du disque pour rien. speed_pct = vitesse moyenne en %, mise a jour toutes les 20 mesures. */

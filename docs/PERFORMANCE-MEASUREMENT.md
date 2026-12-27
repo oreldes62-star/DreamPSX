@@ -197,3 +197,13 @@ Tekken 3, coups varies en continu : le tampon de code traduit (3 Mio) debordait 
 - hw_settle : empreinte de tous les sommets (fin de manche de Tekken 3 : 310 -> 119 ms).
 - CHD : codes correcteurs non recalcules (DREAMPSX_CHD_NO_ECC), attentes 25 a 45 % plus courtes. La somme de controle des blocs n'est alors plus verifiee.
 - Option `t` de `/cd/OPT.TXT` : `L` = attente du disque, `G` = pas de plus de 40 ms, avec sa cause probable.
+
+## Crash Bandicoot 2 natif, et derniers gels de Tekken 3 (27 decembre)
+
+- `src/system/native_crash2.c` : boucles des personnages (0x8003e3dc), du decor (0x8004204c) et de la pluie (0x80045060) de Crash 2 (SCUS-94154), comparees a l'original
+  par `tools/native_compare.c` sur des extraits du titre et du niveau : aucune difference. RTPT : les sommets hors ecran ou trop proches restent sur la voie rapide.
+  Flycast 200 MHz : titre 74 -> 88 %, niveau (fin de la demo) 82 -> 89 %, debut de la demo inchange (81 %).
+- Tampon de code plein : seul le plus ancien huitieme est libere (`next_segment`), au lieu de tout vider. Pire cas mesure : 116 ms, contre plus de 500.
+- Liste de dessin qui boucle sur elle-meme (Tekken 3, coup final) : 65 536 paquets suivis avant l'abandon, soit 0,3 s par image. Boucle reconnue et coupee
+  (`src/bus/dma.c`). L'origine de la boucle n'est pas expliquee : elle apparait aussi avec le coeur exact.
+- Longue partie de Tekken 3 (62 a 340 s de temps PS1), a-coups de plus de 100 ms hors disque : 12 -> 2 (maximum 319 -> 170 ms).

@@ -731,12 +731,16 @@ bool psx_dma_execute_gpu_linked_list_fifo_window(PsxDmaController *dma,
         return true;
     if (!dma_gpu_accepts_ram(gpu)) return false;
     if (dma->direct && !dma->gpu_linked_fifo_active) {
-        /* toute la liste d'un coup ; une liste sans fin (bug du jeu) est simplement coupee */
+        /* Toute la liste d'un coup. Une liste qui revient sur elle-meme est coupee des que la boucle est reconnue (repere pose de plus en plus loin,
+         * methode de Brent) : Tekken 3 en fabrique une au moment du K.O., et la suivre jusqu'a la limite figeait le jeu 0,3 s. */
         uint32_t address = channel->madr & 0x00fffffcu, packets = 0u, words = 0u;
+        uint32_t mark = 0xffffffffu, span = 512u, left = 512u;
         bool polys = psx_gpu_gp0_polys_only(gpu);
         while (!dma_list_end(address) && packets < 65536u && words < 1048576u) {
             const uint32_t *node = (const uint32_t *)(const void *)(memory->ram + (address & (PSX_RAM_SIZE - 4u)));
             uint32_t header = *node, count;
+            if (address == mark) { address = 0x00ffffffu; break; }
+            if (--left == 0u) { mark = address; span *= 2u; left = span; }
             ++packets;
             while ((header >> 24u) == 0u && !dma_list_end(header) && packets < 65536u) {      /* case vide de la table de profondeur */
                 address = header & 0x00fffffcu;

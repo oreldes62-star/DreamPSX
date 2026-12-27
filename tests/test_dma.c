@@ -571,6 +571,27 @@ int main(void)
         assert((gpu_dma.channel[2].chcr & (1u << 24u)) != 0u);
         assert((gpu_dma.dicr & (1u << 26u)) == 0u);
 
+        /* Mode allege : une liste de trois paquets qui tourne en rond est coupee apres quelques tours, et le transfert se termine
+         * (Tekken 3 au moment du K.O.). */
+        {
+            bool finished = false;
+            psx_dma_reset(&gpu_dma);
+            gpu_dma.direct = true;
+            assert(psx_gpu_gp1_write(&gpu, 0x00000000u));
+            assert(psx_gpu_gp1_write(&gpu, 0x04000002u));
+            for (uint32_t k = 0u; k < 3u; ++k) {
+                assert(psx_memory_write32(&gpu_memory, 0x100u + 8u * k, (1u << 24u) | (k == 2u ? 0x100u : 0x108u + 8u * k)));
+                assert(psx_memory_write32(&gpu_memory, 0x104u + 8u * k, 0xe1000000u));
+            }
+            assert(psx_dma_write32(&gpu_dma, PSX_DMA_DPCR_ADDR, gpu_dma.dpcr | (1u << 11u)));
+            assert(psx_dma_write32(&gpu_dma, PSX_DMA_BASE_ADDR + 0x20u, 0x100u));
+            assert(psx_dma_write32(&gpu_dma, PSX_DMA_BASE_ADDR + 0x28u, (1u << 24u) | (2u << 9u) | 1u));
+            assert(psx_dma_execute_gpu_linked_list_fifo_window(&gpu_dma, &gpu_memory, &gpu, 16u, &finished));
+            assert(finished && (gpu_dma.channel[2].chcr & (1u << 24u)) == 0u);
+            assert(psx_dma_linked_list_headers_read(&gpu_dma) < 1024u);
+            gpu_dma.direct = false;
+        }
+
         /* A two-header cycle must also abort without replaying the first
          * packet a second time. */
         psx_dma_reset(&gpu_dma);

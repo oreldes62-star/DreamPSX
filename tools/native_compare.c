@@ -44,8 +44,13 @@ static uint16_t buttons(double t)
 
 static bool read_image(void *context, size_t offset, void *out, size_t size) { (void)context; return psx_game_image_read(&image, offset, out, size); }
 
-/* v0, v1, t0-t9 : temporaires, que l'appelant ne relit pas ; signales mais pas comptes comme differences. */
-static bool temporary(unsigned r) { return r == 2u || r == 3u || (r >= 8u && r <= 15u) || r == 24u || r == 25u; }
+/* Registres que la suite du code ne relit pas ; signales mais pas comptes comme differences. En general v0, v1, t0-t9. Boucle du decor de Crash 2 :
+ * tout ce que 8004204c-800421a8 recharge avant de s'en servir, et que la fin de la fonction reprend de la pile. */
+static bool temporary(uint32_t entry, unsigned r)
+{
+    if (entry == 0x8004204cu) return ((0x8323e1f6u >> r) & 1u) != 0u;
+    return r == 2u || r == 3u || (r >= 8u && r <= 15u) || r == 24u || r == 25u;
+}
 
 int main(int argc, char **argv)
 {
@@ -77,21 +82,22 @@ int main(int argc, char **argv)
             memcpy(&native, &m, sizeof m); memcpy(ram_native, ram, sizeof ram_native);
             memcpy(&m, &before, sizeof m); memcpy(ram, ram_before, sizeof ram_before);
             m.cop0_status &= ~1u;                                          /* pas d'interruption au milieu */
-            while (m.cpu.pc != back || m.cpu.delay_slot_pending) {
+            while (ran ? took < cycles || (m.cpu.pc != next && took < cycles + 64u) : m.cpu.pc != back) {            /* la sortie, a la duree annoncee */
                 took += cost(*(const uint32_t *)(const void *)(ram + (m.cpu.pc & 0x1ffffcu)));
                 (void)psx_fast_run_ex(&m, 1u << 30, 1u, &done);
             }
             m.cop0_status = status;
-            ++calls; total += took;
-            if (!ran) { ++refused; continue; }
-            for (unsigned r = 0u; r < 32u; ++r) if (m.cpu.gpr[r] != native.cpu.gpr[r]) { if (temporary(r)) ++temporaries; else same = false; }
+            if (m.gte.busy_cycles != 0u) psx_gte_advance_cycles(&m.gte, m.gte.busy_cycles);          /* resultat encore en route */
+            ++calls; if (!ran) { ++refused; continue; }
+            total += took;
+            for (unsigned r = 0u; r < 32u; ++r) if (m.cpu.gpr[r] != native.cpu.gpr[r]) { if (temporary(entry, r)) ++temporaries; else same = false; }
             for (unsigned r = 0u; r < 32u; ++r) {
                 uint32_t a = 0u, b = 0u;
                 (void)psx_gte_read_data(&m.gte, (uint8_t)r, &a); (void)psx_gte_read_data(&native.gte, (uint8_t)r, &b);
                 if (a != b) same = false;
             }
             if (memcmp(ram_native, ram, sizeof ram_native) || memcmp(native.memory.scratchpad, m.memory.scratchpad, 1024) ||
-                memcmp(native.gte.control, m.gte.control, sizeof m.gte.control) || took != cycles || next != back) same = false;
+                memcmp(native.gte.control, m.gte.control, sizeof m.gte.control) || took != cycles || m.cpu.pc != next) same = false;
             if (!same && different++ < 8u) printf("difference : routine %08x a %.3f s, duree %u / %u\n", (unsigned)entry, (double)m.elapsed_system_cycles / CLOCK, took, cycles);
             continue;
         }

@@ -88,13 +88,16 @@ typedef struct { uint32_t pc; JitFn fn; uint16_t cycles; uint8_t ninsn; uint8_t 
 /* Disposition memoire : les donnees ecrites en permanence (ctx, compteurs) sont isolees sur leurs propres pages de 4 Kio,
  * jamais voisines du tampon de code. Sous Flycast (et tout emulateur qui detecte le code auto-modifiable par page), une ecriture
  * sur une page contenant du code deja traduit declenche une invalidation tres couteuse. */
-typedef struct { uint32_t target; uint32_t *lit; uint32_t done; } Link;
+typedef struct { uint32_t target; uint32_t *lit; uint32_t stub; } Link;     /* *lit : ou va ce saut ; stub : son retour au dispatcher, tant qu'il n'est relie a rien */
 /* Fiche d'un bloc, rangee juste apres son code : mots de RAM dont il depend. Une fiche figure dans la liste de chaque page de 256 octets touchee. */
 typedef struct { uint32_t low, high; } Run;
 typedef struct { uint16_t *body; uint32_t pc; uint8_t entld, dead, nrun, pad; Run run[]; } Meta;
 typedef struct Node { struct Node *next; Meta *meta; } Node;
 #define MAX_RUN 24u
 #define LINK_MAX 24576u
+#ifndef SEG_MAX
+#define SEG_MAX 8u
+#endif
 
 /* Sauts par registre (retours de fonction surtout) : le code genere cherche lui-meme sa cible ici, sans repasser par le dispatcher. */
 typedef struct { uint32_t pc, body; } JrSlot;
@@ -108,12 +111,13 @@ static struct {
     bool ready;
     PsxMachine *m;
     uint16_t *code;
-    size_t cap_hw, used_hw;
+    size_t cap_hw, used_hw, end_hw;  /* end_hw : fin du segment en cours */
     Entry tbl[TBL_SIZE];
     uint8_t map[MAP_SIZE];
     uint8_t near[PSX_RAM_SIZE >> 8];  /* 1 : du code traduit dans ces 256 octets ou les suivants */
     Link links[LINK_MAX];
-    unsigned nlinks;
+    unsigned nlinks, end_links;
+    unsigned seg, nseg;             /* le tampon est rempli segment par segment ; plein, seul le plus ancien est libere (next_segment) */
     Node *page[PSX_RAM_SIZE >> 8];
     unsigned ndead;
     bool flush_all;
@@ -1329,7 +1333,7 @@ static bool first_reads(const PsxMachine *m, uint32_t pc, unsigned g) { const ui
 static bool seen(uint32_t pc) { for (unsigned i = 0u; i < E.ntr; ++i) if (E.tr[i].pc == pc) return true; return false; }
 static inline bool hle_pc(uint32_t pc);
 /* Routines de jeu remplacees par du code natif (native.h). Leur code est marque comme traduit : une reecriture les fait oublier. */
-#define NATIVE_MAX 4u
+#define NATIVE_MAX 8u
 static PsxNative natives[NATIVE_MAX];
 static unsigned native_n;
 static void native_learn(const PsxMachine *m, uint32_t pc)
@@ -1339,7 +1343,7 @@ static void native_learn(const PsxMachine *m, uint32_t pc)
     for (unsigned i = 0u; i < native_n; ++i) if (natives[i].pc == pc) return;
     if (!psx_native_find(m, pc, &found)) return;
     natives[native_n++] = found;
-    for (uint32_t a = found.pc; a < found.end; a += 4u) mark_code(a);
+    for (unsigned n = 0u; n < PSX_NATIVE_SPANS && found.span[n].from != 0u; ++n) for (uint32_t a = found.span[n].from; a < found.span[n].to; a += 4u) mark_code(a);
 }
 
 /* Le bloc traverse les sauts dont la cible est connue et les branches vers l'avant (supposees non prises : sortie de cote). */
@@ -1519,7 +1523,7 @@ static void em_link_jump(uint32_t target, unsigned last)
     if (k >= MAX_EXIT) { E.fail = true; return; }
     E.nexit++;
     E.exit_link[k] = J.nlinks++;
-    J.links[E.exit_link[k]].target = target; J.links[E.exit_link[k]].lit = NULL; J.links[E.exit_link[k]].done = 0u;
+    J.links[E.exit_link[k]].target = target; J.links[E.exit_link[k]].lit = NULL; J.links[E.exit_link[k]].stub = 0u;
     em_lit32_uniq(0, k); em(OP_JMP(0)); em(last);
 }
 
@@ -1666,14 +1670,17 @@ static void patch_stale(const Meta *t)
     sync_code(o, 20u);
 }
 
+#define META_ROOM 1600u             /* demi-mots : fiche du bloc, rangee derriere lui */
 #define CODE_ROOM 6000u             /* demi-mots : la taille la plus grande qu'un bloc puisse demander */
+
+static inline bool has_room(void) { return J.end_hw - J.used_hw >= CODE_ROOM + META_ROOM && J.nlinks + 2u * MAX_EXIT <= J.end_links; }
 
 /* Range la fiche du bloc qui vient d'etre emis. Les blocs perimes de la meme adresse renvoient maintenant vers lui. */
 static void add_meta(PsxMachine *m, uint32_t pc0, unsigned entry_ld, uint16_t *body)
 {
     Run run[MAX_RUN];
     unsigned nrun = 0u;
-    const size_t limit = J.cap_hw - 1200u;
+    const size_t limit = J.end_hw - 1200u;
     (void)m;
     for (unsigned i = 0u; i < E.ntr; ++i) {
         uint32_t at[3]; unsigned n = 0u;
@@ -1717,8 +1724,8 @@ static bool compile_len(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_
 {
     memset(&E, 0, offsetof(__typeof__(E), tr));
     E.buf = J.code + J.used_hw;
-    E.cap = J.cap_hw - J.used_hw;
-    if (E.cap < CODE_ROOM) return false;                                  /* demande de vidage par l'appelant */
+    if (!has_room()) return false;                                  /* l'appelant change de segment avant */
+    E.cap = J.end_hw - J.used_hw - META_ROOM;
     E.pc0 = pc0; E.nshare = nshare;
     build_trace(m, pc0, entry_ld, max_insns);
     if (E.ntr == 0u) return false;
@@ -1891,7 +1898,7 @@ static bool compile_len(PsxMachine *m, uint32_t pc0, Entry *ent, unsigned entry_
     for (unsigned k = 0; k < E.nexit; k++) {
         uint32_t *lp = (uint32_t *)(void *)(E.buf + E.uniq_at[k]);
         *lp = (uint32_t)(uintptr_t)(E.buf + E.exit_at[k]);
-        J.links[E.exit_link[k]].lit = lp;
+        J.links[E.exit_link[k]].lit = lp; J.links[E.exit_link[k]].stub = *lp;
     }
     sync_code(E.buf, E.n * 2u);
     ent->body = (uint32_t)(uintptr_t)(E.buf + body_start);
@@ -1996,16 +2003,17 @@ static uint32_t cold_length(const PsxMachine *m, uint32_t pc)
 
 static void flush_cache(void)
 {
-    /* tampon plein : ce qui etait chaud le reste, inutile de le remettre a l'epreuve */
-    if (J.used_hw < J.cap_hw / 2u) memset(heat, 0, sizeof heat);
+    memset(heat, 0, sizeof heat);
     hle_vs_n = 0u; native_n = 0u;
     memset(J.tbl, 0, sizeof J.tbl);
     memset(J.map, 0, sizeof J.map);
     memset(J.near, 0, sizeof J.near);
     memset(J.jr, 0, sizeof J.jr);
     memset(J.jr_load, 0, sizeof J.jr_load);
-    J.used_hw = 0u;
-    J.nlinks = 0u;
+    memset(J.links, 0, sizeof J.links);
+    J.seg = 0u;
+    J.used_hw = 0u; J.end_hw = J.cap_hw / J.nseg & ~(size_t)1u;
+    J.nlinks = 0u; J.end_links = LINK_MAX / J.nseg;
     memset(J.page, 0, sizeof J.page);
     J.ndead = 0u; J.flush_all = false;
     J.ctx.acc = 0u; J.ctx.link = 0u; J.ctx.ldinfo = 0u;
@@ -2014,6 +2022,31 @@ static void flush_cache(void)
 }
 
 /* Du code traduit a ete reecrit (nouveau morceau de programme charge, le plus souvent) : seuls les blocs touches sont perimes. */
+/* Segment plein : passer au suivant, apres en avoir retire les blocs qui s'y trouvent, les plus anciens. Tout vider obligeait a retraduire d'un coup
+ * tout ce que le jeu utilise (plus d'une demi-seconde d'arret). Aucun bloc n'est en cours d'execution ici. */
+static void next_segment(void)
+{
+    const size_t size = J.cap_hw / J.nseg & ~(size_t)1u;
+    const unsigned nl = LINK_MAX / J.nseg;
+    uint32_t from, to;
+    if (J.nseg == 1u) { flush_cache(); return; }
+    J.seg = (J.seg + 1u) % J.nseg;
+    J.used_hw = J.seg * size; J.end_hw = J.used_hw + size;
+    J.nlinks = J.seg * nl; J.end_links = J.nlinks + nl;
+    from = (uint32_t)(uintptr_t)(J.code + J.used_hw); to = from + (uint32_t)size * 2u;
+    J.st.evictions++;
+    for (unsigned i = 0u; i < TBL_SIZE; ++i) if (J.tbl[i].state == 1u && J.tbl[i].body - from < to - from) J.tbl[i].state = 0u;
+    memset(&J.links[J.nlinks], 0, nl * sizeof J.links[0]);
+    for (unsigned i = 0u; i < LINK_MAX; ++i) {                              /* sauts des autres segments vers celui-ci */
+        Link *const l = &J.links[i];
+        if (l->lit && *l->lit - from < to - from) { *l->lit = l->stub; sync_code(l->lit, 4u); }
+    }
+    for (unsigned p = 0u; p < sizeof J.page / sizeof J.page[0]; ++p)
+        for (Node **q = &J.page[p]; *q; ) if ((uint32_t)(uintptr_t)*q - from < to - from) *q = (*q)->next; else q = &(*q)->next;
+    memset(J.jr, 0, sizeof J.jr);
+    memset(J.jr_load, 0, sizeof J.jr_load);
+    J.ctx.link = 0u;
+}
 static void invalidate_code(PsxMachine *m)
 {
     const uint32_t low = m->memory.code_low & ~3u, high = (m->memory.code_high | 3u) & (PSX_RAM_SIZE - 1u);
@@ -2040,12 +2073,16 @@ static void invalidate_code(PsxMachine *m)
         if (off <= high && off + 96u > low) hle_vs_pc[i] = hle_vs_pc[--hle_vs_n]; else ++i;
     }
     for (unsigned i = 0u; i < native_n; ) {
-        const uint32_t from = natives[i].pc & (PSX_RAM_SIZE - 1u), to = from + (natives[i].end - natives[i].pc);
-        if (from <= high && to > low) natives[i] = natives[--native_n]; else ++i;
+        bool hit = false;
+        for (unsigned n = 0u; n < PSX_NATIVE_SPANS && natives[i].span[n].from != 0u; ++n) {
+            const uint32_t from = natives[i].span[n].from & (PSX_RAM_SIZE - 1u);
+            if (from <= high && from + (natives[i].span[n].to - natives[i].span[n].from) > low) hit = true;
+        }
+        if (hit) natives[i] = natives[--native_n]; else ++i;
     }
     J.st.invalidations++;
-    /* un nouveau niveau vient d'etre charge et le tampon est deja bien rempli : autant repartir de zero maintenant, plutot qu'en pleine partie */
-    if (J.ndead > 200u && J.used_hw > J.cap_hw / 2u) J.flush_all = true;
+    /* du code nouveau : lui aussi doit faire ses preuves avant d'etre traduit */
+    if (high - low >= 2048u) for (uint32_t a = low; a <= high; a += 4u) *heat_of(0x80000000u | a) = 0u;
 }
 
 /* Une entree « rien a traduire ici » reste valable tant que ces mots et le coprocesseur ne changent pas. */
@@ -2071,7 +2108,8 @@ static void noptr_seen(PsxMachine *m, uint32_t pc)
     if (noptr_pc[i] != pc) { noptr_pc[i] = pc; noptr_count[i] = 0u; }
     if (noptr_count[i] >= NOPTR_MAX || ++noptr_count[i] < NOPTR_MAX) return;
     e = tbl_find(pc, 0u);
-    if (e->pc != pc || e->state != 1u || e->entld != 0u || J.cap_hw - J.used_hw < CODE_ROOM || J.nlinks + 2u * MAX_EXIT > LINK_MAX) { J.flush_all = true; return; }
+    if (!has_room()) { next_segment(); e = tbl_find(pc, 0u); }
+    if (e->pc != pc || e->state != 1u || e->entld != 0u) return;                 /* parti entre-temps : la prochaine traduction en tiendra compte */
     o = (uint16_t *)(uintptr_t)e->body;
     if (!compile(m, pc, e, 0u)) { J.flush_all = true; return; }
     patch_jump(o, (uint16_t *)(uintptr_t)e->body);
@@ -2097,6 +2135,8 @@ bool psx_jit_init(PsxMachine *m, void *code_buffer, size_t code_size)
     J.m = m;
     J.code = (uint16_t *)code_buffer;
     J.cap_hw = code_size / 2u;
+    J.nseg = (unsigned)(J.cap_hw / 65536u); if (J.nseg > SEG_MAX) J.nseg = SEG_MAX; if (J.nseg == 0u) J.nseg = 1u;
+    J.end_hw = J.cap_hw / J.nseg & ~(size_t)1u; J.end_links = LINK_MAX / J.nseg;
     J.ctx.codemap = (uint32_t)(uintptr_t)J.map;
     J.ctx.jr = (uint32_t)(uintptr_t)J.jr;
     J.ctx.jr_load = (uint32_t)(uintptr_t)J.jr_load;
@@ -2613,8 +2653,8 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
                 if (lk) {
                     Link *L = (Link *)(uintptr_t)lk;
                     Entry *B = tbl_find(fpc, 0u);
-                    if (!L->done && L->lit && L->target == fpc && !(m->lite && hle_pc(fpc)) && B->pc == fpc && B->state == 1u && B->entld == 0u) {
-                        *L->lit = B->body; sync_code(L->lit, 4u); L->done = 1u; J.st.links++;
+                    if (L->lit && *L->lit == L->stub && L->target == fpc && !(m->lite && hle_pc(fpc)) && B->pc == fpc && B->state == 1u && B->entld == 0u) {
+                        *L->lit = B->body; sync_code(L->lit, 4u); J.st.links++;
                     }
                 }
             }
@@ -2666,7 +2706,7 @@ bool psx_jit_run_ex(PsxMachine *m, uint32_t cycles, uint32_t max_instructions, u
 
         if (!step_only) {
             if (ent->state == 0u || ent->pc != pc || ent->entld != entry_ld || (ent->state == 2u && ent->body != dead_end_key(m, pc))) {
-                if (J.cap_hw - J.used_hw < CODE_ROOM || J.nlinks + 2u * MAX_EXIT > LINK_MAX) { flush_cache(); ent = tbl_find(pc, entry_ld); }
+                if (!has_room()) { next_segment(); ent = tbl_find(pc, entry_ld); }
                 ent->pc = pc;
                 ent->entld = (uint8_t)entry_ld;
                 const uint32_t t3_ = JNOW();

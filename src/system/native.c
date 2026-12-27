@@ -1,6 +1,7 @@
 #include "dreampsx/native.h"
 #include <stddef.h>
 #include "dreampsx/gte.h"
+#include "native_routines.h"
 
 /* ------------------------------------------------------------------------------------------------ Tekken 3 : dessin d'un maillage
  * Appelee pour chaque partie de personnage et de decor : melange de tables de sommets, projection, eclairage, puis polygones dans la chaine de dessin.
@@ -404,21 +405,26 @@ done:
     return true;
 }
 
-static const struct { uint32_t words, hash, first, sixth; bool (*run)(PsxMachine *, uint32_t *, uint32_t *, uint32_t *, uint32_t *); } routines[] = {
-    { 730u, 0x9520abdcu, 0x27bdfff0u, 0x361001b6u, tekken_mesh },                   /* Tekken 3 (SLUS-00402) */
+/* Le code d'origine, y compris les fonctions que la routine appelle : tout doit avoir l'empreinte attendue. */
+static const struct { PsxNativeSpan span[PSX_NATIVE_SPANS]; uint32_t hash, first; bool (*run)(PsxMachine *, uint32_t *, uint32_t *, uint32_t *, uint32_t *); } routines[] = {
+    { { { 0x80036cacu, 0x80037814u } }, 0x9520abdcu, 0x27bdfff0u, tekken_mesh },                                                      /* Tekken 3 (SLUS-00402) */
+    { { { 0x8003e3dcu, 0x8003e4ecu }, { 0x8003dd14u, 0x8003ded8u }, { 0x8003ebc4u, 0x8003ed14u }, { 0x80041b80u, 0x80041d14u } },
+      0xf739b5cfu, 0x000825c0u, psx_native_crash2_strip },                                                                           /* Crash Bandicoot 2 (SCUS-94154) */
+    { { { 0x8004204cu, 0x8004299cu }, { 0x800429d0u, 0x80042c70u } }, 0x6cbf964cu, 0x8e9f0280u, psx_native_crash2_scenery },
+    { { { 0x80045060u, 0x800451b0u } }, 0x3451882fu, 0x0016ce00u, psx_native_crash2_rain },
 };
 
 bool psx_native_find(const PsxMachine *m, uint32_t pc, PsxNative *found)
 {
-    const uint32_t at = pc & 0x1fffffffu;
-    if ((pc & 3u) || at + 0x4000u > PSX_RAM_SIZE) return false;
+    if (pc & 3u) return false;
     for (unsigned k = 0u; k < sizeof routines / sizeof routines[0]; ++k) {
-        const uint32_t *const w = (const uint32_t *)(const void *)(m->memory.ram + at);
+        const PsxNativeSpan *const span = routines[k].span;
         uint32_t h = 2166136261u;
-        if (w[0] != routines[k].first || w[6] != routines[k].sixth) continue;
-        for (uint32_t i = 0u; i < routines[k].words; ++i) h = (h ^ w[i]) * 16777619u;
+        if (pc != span[0].from || *(const uint32_t *)(const void *)(m->memory.ram + (pc & (PSX_RAM_SIZE - 1u))) != routines[k].first) continue;
+        for (unsigned n = 0u; n < PSX_NATIVE_SPANS && span[n].from != 0u; ++n)
+            for (uint32_t a = span[n].from; a < span[n].to; a += 4u) h = (h ^ *(const uint32_t *)(const void *)(m->memory.ram + (a & (PSX_RAM_SIZE - 1u)))) * 16777619u;
         if (h != routines[k].hash) continue;
-        found->pc = pc; found->end = pc + routines[k].words * 4u; found->kind = k;
+        found->pc = pc; found->span = span; found->kind = k;
         return true;
     }
     return false;
@@ -426,5 +432,6 @@ bool psx_native_find(const PsxMachine *m, uint32_t pc, PsxNative *found)
 
 bool psx_native_run(PsxMachine *m, const PsxNative *n, uint32_t *pc, uint32_t *cycles, uint32_t *low, uint32_t *high)
 {
+    if (m->gte.busy_cycles != 0u) psx_gte_advance_cycles(&m->gte, m->gte.busy_cycles);          /* commande lancee par l'interpreteur : la terminer */
     return routines[n->kind].run(m, pc, cycles, low, high);
 }
