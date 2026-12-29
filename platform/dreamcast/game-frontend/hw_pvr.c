@@ -68,6 +68,7 @@ bool hwpvr_init(void)
     p.dma_enabled = 0;
     p.fsaa_enabled = 0;
     p.autosort_disabled = 1;
+    p.opb_overflow_count = 3;   /* vraie console : sans cette reserve, les triangles en trop dans une tuile de 32x32 disparaissent (Flycast ne le montre pas) */
     if (pvr_init(&p) != 0) return false;
     pvr_set_bg_color(0.0f, 0.0f, 0.0f);
     g_fb_tex = pvr_mem_malloc(FB_TEX_W * FB_TEX_H * 2u);
